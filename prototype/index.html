@@ -1,0 +1,1146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Focus Interaction Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;700&amp;display=swap">
+<style>
+/* Layout idea: the terminal is the subject, at full working size; a quiet side rail holds the
+   tasks to try, the cost meter, the interaction variants and the saved runs. One dark world. */
+:root {
+  --page: #0B0D10;
+  --term: #0E1013;
+  --panel: #15181D;
+  --raised: #1D222A;
+  --line: #262B33;
+  --ink: #D6D9DE;
+  --mute: #8F96A1;
+  --amber: #F2B25C;
+  --red: #FF7B72;
+  --blue: #6CB6FF;
+  --green: #7EC699;
+  --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--page); color: var(--ink); font-family: var(--sans); }
+body { min-height: 100%; }
+header.top { max-width: 1480px; margin: 0 auto; padding: 20px 24px 8px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; }
+header.top h1 { margin: 0; font-size: 18px; font-weight: 600; text-wrap: balance; }
+header.top p { margin: 0; color: var(--mute); font-size: 14px; max-width: 75ch; }
+.layout { max-width: 1480px; margin: 0 auto; padding: 12px 24px 32px; display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+@media (max-width: 1100px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- terminal ---------- */
+.termwrap { position: relative; min-width: 0; overflow-x: auto; }
+.term { position: relative; min-width: 860px; height: 640px; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--term); border: 1px solid var(--line); border-radius: 10px; font-family: var(--mono); font-size: 13px; line-height: 20px; outline: none; }
+.term:focus-visible { box-shadow: 0 0 0 2px var(--blue); }
+.chrome { height: 30px; flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--line); color: var(--mute); font-size: 12px; }
+.chrome .dot { width: 11px; height: 11px; border-radius: 6px; background: #3A3F47; }
+.chrome .ttl { flex-grow: 1; text-align: center; }
+.body { flex: 1 1 auto; min-height: 0; display: flex; position: relative; }
+.pane { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+.pane + .pane { border-left: 1px solid var(--line); }
+.pane.peek { flex: 0 0 46%; }
+.pane.zoomed { flex: 1 1 auto; }
+.phead { flex-shrink: 0; display: flex; align-items: baseline; gap: 14px; padding: 6px 12px; border-bottom: 1px dashed var(--line); color: var(--mute); }
+.phead b { color: var(--ink); font-weight: 700; }
+.tab { color: var(--mute); }
+.tab.on { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
+.list { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 4px 0; }
+.sec { padding: 8px 12px 2px; color: var(--mute); font-size: 11px; letter-spacing: 0.08em; }
+.row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; column-gap: 8px; padding: 2px 12px; white-space: nowrap; cursor: default; }
+.row.sel { background: var(--raised); box-shadow: inset 2px 0 0 var(--ink); }
+.row .t { overflow: hidden; text-overflow: ellipsis; }
+.row .sub { grid-column: 2 / 4; color: var(--mute); overflow: hidden; text-overflow: ellipsis; }
+.row .r { text-align: right; }
+.amber { color: var(--amber); } .red { color: var(--red); } .blue { color: var(--blue); } .green { color: var(--green); } .mute { color: var(--mute); }
+.peekbody { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 10px 14px; display: flex; flex-direction: column; gap: 10px; }
+.peekbody .h { font-weight: 700; white-space: normal; }
+.code { background: #0A0C0F; border: 1px solid var(--line); padding: 6px 10px; white-space: pre-wrap; }
+.lines { white-space: pre-wrap; }
+.acts { margin-top: auto; color: var(--mute); display: flex; flex-wrap: wrap; gap: 6px 16px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.k { display: inline-block; padding: 0 5px; margin-right: 4px; border-radius: 3px; background: #2C323B; color: var(--ink); }
+.reply { border: 1px solid var(--blue); padding: 4px 8px; white-space: pre-wrap; }
+.caret { display: inline-block; width: 8px; height: 16px; vertical-align: -3px; background: var(--ink); animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .caret { animation: none; } }
+.hints { height: 26px; flex-shrink: 0; display: flex; align-items: center; gap: 14px; padding: 0 12px; border-top: 1px solid var(--line); color: var(--mute); white-space: nowrap; overflow: hidden; }
+.cmdline { height: 26px; flex-shrink: 0; display: flex; align-items: center; padding: 0 12px; border-top: 1px solid var(--line); white-space: pre; }
+.status { height: 24px; flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 0 12px; background: var(--panel); border-top: 1px solid var(--line); white-space: nowrap; }
+.mode { padding: 0 6px; font-weight: 700; color: var(--term); background: var(--mute); }
+.mode.ins { background: var(--blue); }
+.mode.att { background: var(--green); }
+.status .grow { flex-grow: 1; }
+.toast { position: absolute; right: 12px; bottom: 10px; max-width: 70%; padding: 6px 10px; background: var(--raised); border: 1px solid var(--line); white-space: normal; z-index: 3; }
+.ov { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(8, 10, 12, 0.74); z-index: 4; }
+.box { background: var(--panel); border: 1px solid var(--line); padding: 14px 18px; min-width: 520px; max-width: 86%; max-height: 92%; overflow: hidden; display: flex; flex-direction: column; gap: 8px; }
+.box h3 { margin: 0; font-size: 13px; }
+.field { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 10px; padding: 2px 6px; }
+.field.on { background: var(--raised); }
+.helpgrid { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 2px 14px; }
+.attach { flex: 1 1 auto; display: flex; flex-direction: column; padding: 10px 14px; overflow: hidden; min-width: 0; }
+.attach .lines { flex: 1 1 auto; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+.dialog { border: 1px solid var(--amber); padding: 6px 10px; margin: 6px 0; white-space: pre-wrap; }
+.editor { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
+.editor .buf { flex: 1 1 auto; padding: 6px 0; overflow: hidden; }
+.editor .ln { display: grid; grid-template-columns: 48px minmax(0, 1fr); white-space: pre; }
+.editor .ln .n { color: #5B626D; text-align: right; padding-right: 10px; }
+.editor .ln.cur { background: var(--raised); }
+.editor .bar { padding: 0 12px; background: var(--panel); border-top: 1px solid var(--line); white-space: pre; }
+.blurnote { position: absolute; top: 40px; left: 50%; transform: translateX(-50%); padding: 4px 12px; background: var(--raised); border: 1px solid var(--line); color: var(--mute); font: 12px var(--mono); pointer-events: none; z-index: 5; }
+.away { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(11, 13, 16, 0.9); z-index: 6; border-radius: 10px; }
+.awaybox { max-width: 440px; padding: 20px 24px; background: #171B21; border: 1px solid var(--line); border-radius: 10px; font-family: var(--sans); display: flex; flex-direction: column; gap: 10px; }
+.awaybox p { margin: 0; color: var(--mute); }
+
+/* ---------- side rail ---------- */
+.side { display: flex; flex-direction: column; gap: 16px; font-size: 14px; }
+.card { background: #12151A; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.card h2 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); }
+.tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.tasks li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; }
+.tasks .tk { color: var(--mute); font-family: var(--mono); }
+.tasks li.done .tk { color: var(--green); }
+.tasks .lab { font-weight: 500; }
+.tasks .hint, .tasks .cost { display: block; font-size: 12.5px; color: var(--mute); }
+.tasks li.done .cost { color: var(--green); }
+.meter { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.tile .v { font-family: var(--mono); font-size: 20px; font-variant-numeric: tabular-nums; }
+.tile .l { font-size: 12px; color: var(--mute); }
+fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+legend { font-weight: 500; margin-bottom: 4px; padding: 0; }
+.opt { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; color: var(--ink); }
+.opt input { margin-top: 3px; accent-color: var(--blue); }
+.btns { display: flex; flex-wrap: wrap; gap: 8px; }
+button { font: 500 13.5px var(--sans); color: var(--ink); background: var(--raised); border: 1px solid #3A414C; border-radius: 6px; padding: 7px 12px; cursor: pointer; }
+button:hover { background: #262C36; }
+button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+button.primary { background: #23415F; border-color: #3B6896; }
+table.runs { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+table.runs th, table.runs td { text-align: left; padding: 4px 6px 4px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.runs th { color: var(--mute); font-weight: 500; }
+.small { font-size: 12.5px; color: var(--mute); margin: 0; }
+
+/* ---------- notification ---------- */
+.notif { position: fixed; top: 16px; right: 16px; width: 340px; padding: 12px 14px; background: #20252D; border: 1px solid #3A414C; border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); font-family: var(--sans); z-index: 20; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 4px 10px; text-align: left; }
+.notif[hidden] { display: none; }
+.notif .ic { grid-row: 1 / 3; width: 28px; height: 28px; border-radius: 7px; background: var(--amber); color: var(--term); font: 700 13px var(--mono); display: flex; align-items: center; justify-content: center; }
+.notif .nt { font-weight: 600; font-size: 13.5px; }
+.notif .nb { grid-column: 2 / 4; font-size: 13px; color: #C9CDD3; }
+.notif .open { all: unset; cursor: pointer; position: absolute; inset: 0; border-radius: 12px; }
+.notif .open:focus-visible { outline: 2px solid var(--blue); }
+.notif .x { position: relative; z-index: 1; background: none; border: 0; padding: 0 2px; color: var(--mute); font-size: 16px; line-height: 1; }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Focus interaction prototype</h1>
+  <p>Click the terminal and drive it with the keyboard. Agents block, fail and finish on their own; the meter shows what each interaction costs you.</p>
+</header>
+<main class="layout">
+  <section class="termwrap" aria-label="Focus terminal">
+    <div id="term" class="term" tabindex="0" role="application" aria-label="Focus prototype. Press question mark for keys."></div>
+    <div id="blurnote" class="blurnote" hidden>Focus is in the background · click the terminal to bring it to the front</div>
+    <div id="away" class="away" hidden>
+      <div class="awaybox">
+        <strong>You're in another app</strong>
+        <p>Focus is in the background, so it will notify you when an agent needs you. Choose the notification to jump straight to that session.</p>
+        <p id="awaymsg"></p>
+        <div class="btns"><button id="comeback" type="button">Come back without a notification</button></div>
+      </div>
+    </div>
+  </section>
+  <aside class="side">
+    <section class="card" aria-labelledby="h-meter">
+      <h2 id="h-meter">This run</h2>
+      <div class="meter">
+        <div class="tile"><div class="v" id="m-keys">0</div><div class="l">keys pressed</div></div>
+        <div class="tile"><div class="v" id="m-wait">0s</div><div class="l">agents waited on you</div></div>
+        <div class="tile"><div class="v" id="m-now">0</div><div class="l">need you now</div></div>
+      </div>
+      <p class="small">Agent wait adds up every second a session sits Blocked or Failed. It is the time Focus is meant to save.</p>
+    </section>
+    <section class="card" aria-labelledby="h-tasks">
+      <h2 id="h-tasks">Try these</h2>
+      <ol class="tasks" id="tasks"></ol>
+    </section>
+    <section class="card" aria-labelledby="h-var">
+      <h2 id="h-var">Interaction choices to compare</h2>
+      <div id="variants"></div>
+      <p class="small">Change a choice, then restart to compare runs fairly.</p>
+    </section>
+    <section class="card" aria-labelledby="h-runs">
+      <h2 id="h-runs">Runs</h2>
+      <div class="btns">
+        <button id="awaybtn" type="button">Step away</button>
+        <button id="saverun" class="primary" type="button">Save run and restart</button>
+        <button id="restart" type="button">Restart</button>
+      </div>
+      <div id="runs"></div>
+    </section>
+  </aside>
+</main>
+<div id="notif" class="notif" hidden role="status">
+  <span class="ic" aria-hidden="true">F</span>
+  <span class="nt" id="n-title">Focus</span>
+  <button class="x" id="n-close" type="button" aria-label="Dismiss notification">×</button>
+  <span class="nb" id="n-body"></span>
+  <button class="open" id="n-open" type="button" aria-label="Open this session in Focus"></button>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+// ---------- helpers ----------
+const T = () => performance.now() / 1000;
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = secs => { secs = Math.max(0, Math.floor(secs)); const m = Math.floor(secs / 60), s = secs % 60; return m ? m + 'm ' + String(s).padStart(2, '0') + 's' : s + 's'; };
+const k = key => '<span class="k">' + esc(key) + '</span>';
+const loadLS = (key, d) => { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
+const saveLS = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } };
+
+const PROJECTS = [
+  { id: 'acme', name: 'acme-checkout', repos: ['acme-checkout', 'acme-api'] },
+  { id: 'focus', name: 'focus', repos: ['focus'] },
+];
+const MODELS = { claude: ['opus', 'sonnet', 'haiku'], codex: ['default', 'high effort'] };
+
+const TASKS = [
+  { id: 'find', label: 'Find what needs you', hint: 'Start in the Projects view and reach the first blocked session.' },
+  { id: 'approve', label: 'Approve #38’s dry run', hint: 'A permission prompt is waiting in acme-checkout.', unblock: true },
+  { id: 'answer', label: 'Answer an agent’s question', hint: '#12 and #42 will each ask you something soon.', unblock: true },
+  { id: 'resume', label: 'Resume the failed session', hint: '#31 crashed a minute ago.', unblock: true },
+  { id: 'check', label: 'Send #45’s failing check to its agent', hint: 'Open its diff; the checks are at the top.' },
+  { id: 'dispatch', label: 'Dispatch #47', hint: 'It is in the acme-checkout backlog.' },
+  { id: 'choice', label: 'Answer a pick-one prompt', hint: '#47’s agent will ask you to choose. The panel only approves or denies.', unblock: true },
+  { id: 'attach', label: 'Attach, then come back', hint: 'Ctrl-C twice quickly, or Ctrl-], returns to Focus.' },
+  { id: 'away', label: 'Answer a ping while away', hint: 'Press Step away and wait for a notification.', unblock: true },
+];
+
+const VARIANTS = {
+  peek: { label: 'Peek panel', options: [['enter', 'Opens on Enter; a attaches'], ['always', 'Always beside the list; Enter attaches']] },
+  after: { label: 'After you answer', options: [['stay', 'Stay on that session'], ['next', 'Jump to the next one that needs you']] },
+  reply: { label: 'Replying to a question', options: [['key', 'Press r, then type'], ['direct', 'Type at once when you jump to a question']] },
+};
+
+// ---------- the world: projects, sessions, backlog, scripted events ----------
+const H = (at, line, lines) => ({ at, line, lines });
+const F = (path, add, del, hunks) => ({ path, add, del, hunks });
+function sess(o) {
+  return Object.assign({ archived: false, origin: 'focus', cleaned: false, pr: null, ahead: 0, group: null, wait: null, waitSince: null,
+    notified: false, diff: { worktree: [] }, lines: [], summary: '', input: '' }, o);
+}
+
+let W, S;
+
+function freshWorld() {
+  const t = T();
+  const w = { t0: t, events: [], seq: 1 };
+  w.sessions = [
+    sess({ id: 's42', project: 'acme', ticket: { n: 42, title: 'Rate-limit the login endpoint', repo: 'acme-checkout' }, agent: 'claude', model: 'opus', branch: 'pr-#42',
+      state: 'working', summary: 'Editing src/middleware/auth.ts',
+      lines: ['› Work on acme-checkout#42: Rate-limit the login endpoint', '● Read src/middleware/auth.ts', '● Edit src/middleware/auth.ts  +14 −2', '● Write test/auth.rate-limit.test.ts  +31', '● Bash npm test -- auth', '  └ 48 passed · 0 failed'],
+      diff: { worktree: [
+        F('src/middleware/auth.ts', 14, 2, [H('@@ -38,7 +38,12 @@', 38, [' export function auth(req, res, next) {', '-  return session(req, res, next)', '+  if (!limiter.allow(req.ip)) {', "+    res.set('Retry-After', String(limiter.windowSecs))", '+    return res.status(429).end()', '+  }', '+  return session(req, res, next)', ' }'])]),
+        F('test/auth.rate-limit.test.ts', 31, 0, [H('@@ -0,0 +1,31 @@', 1, ["+test('sixth login in a minute gets 429', async () => {", '+  for (let i = 0; i < 5; i++) await login(app)', '+  const res = await login(app)', '+  expect(res.status).toBe(429)', '+})'])]),
+      ] } }),
+    sess({ id: 's38', project: 'acme', ticket: { n: 38, title: 'Orders v2 migration', repo: 'acme-api' }, agent: 'codex', model: 'default', branch: 'pr-#38',
+      state: 'blocked', waitSince: t - 252, summary: 'Wants to run the migration as a dry run',
+      wait: { kind: 'permission', tool: 'Bash', cmd: 'npm run db:migrate -- --dry-run', text: 'Run the orders v2 migration as a dry run?' },
+      lines: ['› Work on acme-api#38: Orders v2 migration', '● Write migrations/0007_orders_v2.sql  +48', '● Edit src/orders/repo.ts  +12 −9', 'I need to run the migration as a dry run to check the plan.'],
+      diff: { worktree: [
+        F('migrations/0007_orders_v2.sql', 48, 0, [H('@@ -0,0 +1,48 @@', 1, ['+CREATE TABLE orders_v2 (', '+  id          bigint PRIMARY KEY,', '+  customer_id bigint NOT NULL,', '+  total_cents integer NOT NULL,', '+  created_at  timestamptz NOT NULL DEFAULT now()', '+);'])]),
+        F('src/orders/repo.ts', 12, 9, [H('@@ -3,6 +3,6 @@', 3, [" import { db } from '../db'", "-const TABLE = 'orders'", "+const TABLE = process.env.ORDERS_V2 ? 'orders_v2' : 'orders'", ' export async function findOrder(id) {'])]),
+      ] } }),
+    sess({ id: 's45', project: 'acme', ticket: { n: 45, title: 'Coupon stacking rules', repo: 'acme-checkout' }, agent: 'claude', model: 'sonnet', branch: 'pr-#45',
+      state: 'review', summary: 'Opened PR #482',
+      pr: { n: 482, review: 'no review yet', checks: [{ name: 'lint', ok: true }, { name: 'unit', ok: false, log: 'FAIL test/coupons.test.ts › stacks percent and fixed\n  Expected: 15.3\n  Received: 15.29' }, { name: 'e2e', ok: true }] },
+      lines: ['› Work on acme-checkout#45: Coupon stacking rules', '● Edit src/cart/coupons.ts  +22 −6', '● Write test/coupons.test.ts  +40', '● Bash gh pr create --draft', '  └ PR #482 opened', 'Fixed coupons now apply before percentage ones. PR #482 is open as a draft.'],
+      diff: { worktree: [
+        F('src/cart/coupons.ts', 22, 6, [H('@@ -12,4 +12,8 @@', 12, [' export function applyCoupons(total, coupons) {', '-  return coupons.reduce((t, c) => t - c.amount, total)', "+  const fixed = coupons.filter(c => c.kind === 'fixed')", "+  const pct = coupons.filter(c => c.kind === 'percent')", '+  let t = fixed.reduce((t, c) => t - c.amount, total)', '+  for (const c of pct) t = t * (1 - c.rate)', '+  return Math.floor(t * 100) / 100', ' }'])]),
+        F('test/coupons.test.ts', 40, 0, [H('@@ -0,0 +1,40 @@', 1, ["+test('stacks percent and fixed', () => {", '+  const t = applyCoupons(20, [fixed(2), percent(0.15)])', '+  expect(t).toBe(15.3)', '+})'])]),
+      ] } }),
+    sess({ id: 's31', project: 'acme', ticket: { n: 31, title: 'Guest checkout redirect', repo: 'acme-checkout' }, agent: 'claude', model: 'opus', branch: 'pr-#31',
+      state: 'failed', waitSince: t - 74, summary: 'Exited with code 1',
+      wait: { kind: 'error', text: 'The agent exited with code 1.', out: ['Error: ENOSPC: no space left on device, write', '    at writeFileSync (node:fs:2389:20)', 'Process exited with code 1'] },
+      lines: ['› Work on acme-checkout#31: Guest checkout redirect', '● Edit src/checkout/guest.ts  +9 −3', 'Error: ENOSPC: no space left on device, write'],
+      diff: { worktree: [F('src/checkout/guest.ts', 9, 3, [H('@@ -20,4 +20,4 @@', 20, [' export function afterGuestCheckout(order) {', "-  return redirect('/account')", '+  return redirect(`/orders/${order.id}/thanks`)', ' }'])])] } }),
+    sess({ id: 's29', project: 'acme', ticket: { n: 29, title: 'Tax rounding on refunds', repo: 'acme-api' }, agent: 'claude', model: 'sonnet', branch: 'pr-#29',
+      state: 'done', summary: 'PR #475 merged', pr: { n: 475, merged: true, review: 'approved', checks: [{ name: 'lint', ok: true }, { name: 'unit', ok: true }] },
+      lines: ['● PR #475 merged'], diff: { worktree: [F('src/refunds/tax.ts', 6, 4, [H('@@ -8,3 +8,3 @@', 8, ['-  return Math.round(tax)', '+  return roundHalfEven(tax)'])])] } }),
+    sess({ id: 's12', project: 'focus', ticket: { n: 12, title: 'Parse Codex hook payloads', repo: 'focus' }, agent: 'codex', model: 'default', branch: 'pr-#12',
+      state: 'working', summary: 'Writing internal/agent/codex/hooks.go',
+      lines: ['› Work on focus#12: Parse Codex hook payloads', '● Read testdata/codex/stop.json', '● Write internal/agent/codex/hooks.go  +64'],
+      diff: { worktree: [F('internal/agent/codex/hooks.go', 64, 0, [H('@@ -0,0 +1,64 @@', 1, ['+func ParseHook(event string, payload []byte) (Event, error) {', '+\tvar h hookInput', '+\tif err := json.Unmarshal(payload, &h); err != nil {', '+\t\treturn Event{}, err', '+\t}', '+\treturn Event{Kind: kindFor(event), Session: h.SessionID}, nil', '+}'])])] } }),
+    sess({ id: 'o1', project: 'acme', origin: 'outside', ticket: null, agent: 'claude', model: 'sonnet', branch: 'main', where: 'iTerm2, window 1, tab 3', folder: '~/code/acme-api',
+      state: 'working', summary: 'Explaining the webhook retry logic', lines: ['› how do webhook retries work here?', '● Read src/webhooks/retry.ts', 'Retries back off exponentially, up to 6 attempts…'] }),
+    sess({ id: 'o2', project: null, origin: 'outside', ticket: null, agent: 'claude', model: 'haiku', branch: 'main', where: 'Terminal.app, window 2', folder: '~/scratch/blog',
+      state: 'working', summary: 'Drafting a post outline', lines: ['● Write outline.md  +30'] }),
+  ];
+  w.backlog = [
+    { n: 47, project: 'acme', title: 'Add Apple Pay to checkout', repo: 'acme-checkout', labels: ['payments'], body: 'Show Apple Pay on the payment step for Safari users. Keep card entry as the fallback.' },
+    { n: 48, project: 'acme', title: 'Retry failed webhook deliveries', repo: 'acme-api', labels: ['backend'], body: 'Retry with backoff for up to 24 hours; alert after the last failure.' },
+    { n: 50, project: 'acme', title: 'Empty-cart illustration', repo: 'acme-checkout', labels: ['ui'], body: 'Replace the plain text with the new illustration and a link back to the catalog.' },
+    { n: 51, project: 'acme', title: 'Upgrade to Node 22', repo: 'acme-api', labels: ['chore'], body: 'Bump the runtime, fix deprecations, update CI images.' },
+    { n: 14, project: 'focus', title: 'Load the keymap file', repo: 'focus', labels: ['keys'], body: 'Read keymap.toml at start; unknown actions are reported, not ignored.' },
+    { n: 15, project: 'focus', title: 'Doctor checks hook trust', repo: 'focus', labels: ['setup'], body: 'Warn when a Codex session sends no hook events within 30 seconds.' },
+  ];
+  return w;
+}
+
+function freshState(keepVariants) {
+  return {
+    view: 'projects', projectId: 'acme', page: 'work', selKey: 'project:acme', projSel: 0,
+    peekOpen: false, zoom: false, filter: '',
+    mode: 'normal', input: null, overlay: null, disp: null, diffv: null, att: null, ed: null,
+    toast: null, lastG: 0, redispatch: null,
+    termFocused: document.activeElement === term, away: false, notif: null,
+    keys: 0, keysAtLast: 0, waitTotal: 0, lastSecond: Math.floor(T()),
+    done: {}, variants: keepVariants || loadLS('focus-proto-variants', { peek: 'enter', after: 'stay', reply: 'key' }),
+  };
+}
+
+// ---------- session transitions ----------
+const byId = id => W.sessions.find(s => s.id === id);
+const needs = s => s.state === 'blocked' || s.state === 'failed';
+const later = (secs, fn) => W.events.push({ at: T() + secs, fn });
+const live = s => !s.archived;
+const projOf = id => PROJECTS.find(p => p.id === id);
+
+function blockWith(s, wait) {
+  s.state = wait.kind === 'error' ? 'failed' : 'blocked';
+  s.wait = wait; s.waitSince = T(); s.notified = false;
+  if (wait.text && wait.kind !== 'error') s.lines.push(wait.text);
+  needsYou(s);
+}
+function ask(s, text) { if (s && s.state === 'working' && live(s)) blockWith(s, { kind: 'question', text: text }); }
+function toWorking(s, summary) { s.state = 'working'; s.wait = null; s.waitSince = null; s.summary = summary; }
+function toReview(s, summary) { s.state = 'review'; s.wait = null; s.waitSince = null; s.summary = summary; s.lines.push('● ' + summary); }
+function openPR(s, n) { s.pr = { n: n, review: 'no review yet', checks: [{ name: 'lint', ok: true }, { name: 'unit', ok: true }, { name: 'e2e', ok: true }] }; }
+let prSeq = 483;
+
+// What the scripted agent does after each kind of answer.
+function afterAnswer(s, how, text) {
+  if (s.id === 's38' && how === 'approve') {
+    s.lines.push('● Bash npm run db:migrate -- --dry-run', '  └ 1 migration would run: 0007_orders_v2');
+    toWorking(s, 'Writing the rollback script');
+    later(20, () => { if (s.state === 'working') { openPR(s, prSeq++); toReview(s, 'Opened PR #' + s.pr.n); } });
+  } else if (how === 'deny') {
+    s.lines.push('✗ You denied: ' + (s.wait ? s.wait.cmd : ''));
+    toWorking(s, 'Finding another way');
+    later(12, () => ask(s, 'I won’t run that. Should I write the rollback script instead?'));
+  } else if (how === 'approve') {
+    s.lines.push('● ' + (s.wait ? s.wait.tool + ' ' + s.wait.cmd : 'Approved'));
+    toWorking(s, 'Continuing after your approval');
+    later(20, () => finishLater(s));
+  } else if (how === 'resume') {
+    s.lines.push('● Resumed in ' + s.branch + ' with the earlier conversation');
+    toWorking(s, 'Picking up where it stopped');
+    later(30, () => finishLater(s));
+  } else if (how === 'check') {
+    const failing = s.pr.checks.filter(c => !c.ok).map(c => c.name).join(', ');
+    s.lines.push('› The ' + failing + ' check failed on PR #' + s.pr.n + '. Log attached.', '● Read test/coupons.test.ts');
+    toWorking(s, 'Fixing the failing ' + failing + ' check');
+    later(12, () => { if (s.state === 'working') { s.ahead = 1; s.lines.push('● Commit "Round coupons half-up"'); } });
+    later(25, () => { if (s.state === 'working') { s.ahead = 0; s.pr.checks.forEach(c => { c.ok = true; }); toReview(s, 'Pushed a fix to PR #' + s.pr.n); } });
+  } else if (how === 'choice') {
+    s.lines.push('› ' + text);
+    toWorking(s, 'Building the payment sheet');
+    later(30, () => finishLater(s));
+  } else { // a reply or a follow-up
+    s.lines.push('› ' + text);
+    toWorking(s, 'Working on your reply');
+    later(25, () => finishLater(s));
+  }
+}
+function finishLater(s) {
+  if (s.state !== 'working' || !live(s)) return;
+  if (s.pr && !s.pr.merged) { s.lines.push('● git push'); toReview(s, 'Pushed new commits to PR #' + s.pr.n); }
+  else { openPR(s, prSeq++); toReview(s, 'Opened PR #' + s.pr.n); }
+}
+
+function scheduleOpening() {
+  later(25, () => ask(byId('s12'), 'Should an Interrupt event count as the end of a turn, or leave the session Working?'));
+  later(50, () => ask(byId('s42'), 'Sliding or fixed window for the limiter? Sliding is smoother but needs Redis; fixed works in memory.'));
+}
+
+// ---------- front state and notifications (FR-039) ----------
+const isFront = () => S.termFocused && !S.away && S.overlay !== 'editor';
+function needsYou(s) {
+  if (isFront() || s.origin !== 'focus') return;
+  s.notified = true;
+  if (S.notif && T() - S.notif.at < 6) { if (S.notif.ids.indexOf(s.id) < 0) S.notif.ids.push(s.id); }
+  else S.notif = { ids: [s.id] };
+  S.notif.at = T();
+  showNotif();
+}
+function showNotif() {
+  const n = S.notif; const box = document.getElementById('notif');
+  if (!n) { box.hidden = true; return; }
+  const open = n.ids.map(byId).filter(s => s && needs(s));
+  if (!open.length) { box.hidden = true; return; }
+  if (open.length === 1) {
+    const s = open[0];
+    document.getElementById('n-title').textContent = '#' + s.ticket.n + ' ' + s.ticket.title;
+    document.getElementById('n-body').textContent = s.state === 'failed' ? 'Failed: ' + s.wait.text : (s.wait.kind === 'permission' ? 'Asks to run ' + s.wait.cmd : 'Asks: ' + s.wait.text);
+  } else {
+    document.getElementById('n-title').textContent = 'Focus';
+    document.getElementById('n-body').textContent = open.length + ' sessions need you';
+  }
+  box.hidden = false;
+}
+function openFromNotif() {
+  const n = S.notif; S.notif = null; document.getElementById('notif').hidden = true;
+  S.away = false; document.getElementById('away').hidden = true;
+  if (S.overlay === 'editor') { S.overlay = null; S.ed = null; }
+  if (S.view === 'attach') S.view = 'project';
+  const target = n && n.ids.map(byId).find(s => s && needs(s));
+  term.focus();
+  if (target) { S.mode = 'normal'; S.input = null; S.overlay = null; selectSession(target, true); }
+  else jumpNext();
+  render();
+}
+
+// ---------- tasks and the meter ----------
+function complete(id, s) {
+  if (S.done[id]) return;
+  const rec = { keys: S.keys - S.keysAtLast };
+  if (s && s.waitSince) rec.waited = Math.min(T() - s.waitSince, T() - W.t0);
+  S.done[id] = rec; S.keysAtLast = S.keys;
+}
+
+// ---------- rows and selection ----------
+function rank(s) { return needs(s) ? 0 : s.state === 'review' ? 1 : s.state === 'working' ? 2 : s.state === 'stopped' ? 3 : 4; }
+function sessionsIn(pid, archived) {
+  return W.sessions.filter(s => s.project === pid && !!s.archived === !!archived && (s.origin === 'focus' || s.ticket));
+}
+function matches(text) { return !S.filter || text.toLowerCase().indexOf(S.filter.toLowerCase()) >= 0; }
+function projectRows() {
+  const pid = S.projectId, rows = [];
+  if (S.page === 'archived') {
+    const arch = W.sessions.filter(s => s.project === pid && s.archived);
+    rows.push({ type: 'sec', text: 'ARCHIVED (' + arch.length + ')' });
+    arch.forEach(s => rows.push({ type: 'session', key: 'session:' + s.id, s: s }));
+    if (!arch.length) rows.push({ type: 'note', text: 'Nothing archived yet. Press A on a session to archive it.' });
+    return rows;
+  }
+  const ss = sessionsIn(pid, false).filter(s => matches('#' + (s.ticket ? s.ticket.n : '') + ' ' + (s.ticket ? s.ticket.title : '')));
+  const groups = [['NEEDS YOU', 0], ['READY FOR REVIEW', 1], ['WORKING', 2], ['STOPPED', 3], ['DONE', 4]];
+  groups.forEach(g => {
+    const list = ss.filter(s => rank(s) === g[1]);
+    if (g[1] === 0) list.sort((a, b) => a.waitSince - b.waitSince);
+    if (!list.length) return;
+    rows.push({ type: 'sec', text: g[0] + ' (' + list.length + ')' });
+    list.forEach(s => rows.push({ type: 'session', key: 'session:' + s.id, s: s }));
+  });
+  const unlinked = W.sessions.filter(s => s.project === pid && s.origin === 'outside' && !s.ticket && !s.archived);
+  if (unlinked.length) {
+    rows.push({ type: 'sec', text: 'UNLINKED, STARTED OUTSIDE FOCUS (' + unlinked.length + ')' });
+    unlinked.forEach(s => rows.push({ type: 'session', key: 'session:' + s.id, s: s }));
+  }
+  const bl = W.backlog.filter(t => t.project === pid && matches('#' + t.n + ' ' + t.title + ' ' + t.labels.join(' ')));
+  rows.push({ type: 'sec', text: 'BACKLOG (' + bl.length + ')' });
+  bl.forEach(t => rows.push({ type: 'ticket', key: 'ticket:' + t.n, t: t }));
+  if (!bl.length) rows.push({ type: 'note', text: S.filter ? 'No tickets match “' + S.filter + '”.' : 'The backlog is empty.' });
+  return rows;
+}
+function projectsRows() {
+  const rows = [{ type: 'sec', text: 'PROJECTS' }];
+  PROJECTS.forEach(p => rows.push({ type: 'project', key: 'project:' + p.id, p: p }));
+  const other = W.sessions.filter(s => !s.project);
+  if (other.length) {
+    rows.push({ type: 'sec', text: 'OTHER SESSIONS, OUTSIDE ANY PROJECT' });
+    other.forEach(s => rows.push({ type: 'session', key: 'session:' + s.id, s: s }));
+  }
+  return rows;
+}
+const currentRows = () => S.view === 'projects' ? projectsRows() : projectRows();
+const selectable = rows => rows.filter(r => r.type === 'session' || r.type === 'ticket' || r.type === 'project');
+function selected() {
+  const rows = selectable(currentRows());
+  return rows.find(r => r.key === S.selKey) || rows[0] || null;
+}
+function moveSel(d) {
+  const rows = selectable(currentRows()); if (!rows.length) return;
+  let i = rows.findIndex(r => r.key === S.selKey); if (i < 0) i = 0;
+  i = Math.max(0, Math.min(rows.length - 1, i + d));
+  S.selKey = rows[i].key;
+  if (S.input && S.input.kind === 'reply') { S.mode = 'normal'; S.input = null; }
+  const s = selSession();
+  if (s && peekVisible() && needs(s)) complete('find');
+}
+function selTo(edge) { const rows = selectable(currentRows()); if (rows.length) S.selKey = (edge < 0 ? rows[0] : rows[rows.length - 1]).key; }
+const selSession = () => { const r = selected(); return r && r.type === 'session' ? r.s : null; };
+const peekVisible = () => S.view === 'project' && (S.variants.peek === 'always' || S.peekOpen);
+
+function selectSession(s, openPeek) {
+  if (s.project) { S.view = 'project'; S.projectId = s.project; } else S.view = 'projects';
+  S.page = s.archived ? 'archived' : 'work'; S.filter = '';
+  S.selKey = 'session:' + s.id;
+  if (openPeek) S.peekOpen = true;
+  if (S.view === 'project' && needs(s)) complete('find');
+  if (openPeek && S.variants.reply === 'direct' && s.state === 'blocked' && s.wait && s.wait.kind === 'question') startReply(s);
+}
+function jumpNext() {
+  const list = W.sessions.filter(s => live(s) && needs(s) && s.project).sort((a, b) => a.waitSince - b.waitSince);
+  if (!list.length) { toast('Nothing needs you right now.'); return; }
+  const cur = selSession();
+  let i = cur ? list.indexOf(cur) : -1;
+  const next = list[(i + 1) % list.length];
+  S.overlay = null; S.mode = 'normal'; S.input = null;
+  selectSession(next, true);
+}
+
+// ---------- actions ----------
+function toast(text) { S.toast = { text: text, until: T() + 4.5 }; }
+function afterAnswered() { if (S.variants.after === 'next') { const any = W.sessions.some(s => live(s) && needs(s) && s.project); if (any) jumpNext(); else toast('Answered. Nothing else needs you.'); } }
+function answeredTasks(s, kind) {
+  if (s.notified) complete('away', s);
+  if (kind === 'approve' && s.id === 's38') complete('approve', s);
+  if (kind === 'reply' && s.wait && s.wait.kind === 'question') complete('answer', s);
+  if (kind === 'resume' && s.id === 's31') complete('resume', s);
+  if (kind === 'choice') complete('choice', s);
+}
+
+const A = {
+  'next-blocked': jumpNext,
+  'peek': () => { if (S.view !== 'project') return; if (S.variants.peek === 'always') { toast('The panel is always open in this variant.'); return; } S.peekOpen = !S.peekOpen; const s = selSession(); if (S.peekOpen && s) { if (needs(s)) complete('find'); } },
+  'attach': () => {
+    const s = selSession(); if (!s) { toast('Select a session to attach to it.'); return; }
+    if (s.origin === 'outside') { toast('This session runs in ' + s.where + '. Focus can’t attach to it; switch there.'); return; }
+    if (s.state === 'failed' || s.state === 'stopped') { toast('The agent isn’t running. Press R to resume it first.'); return; }
+    if (s.state === 'done') { toast('This session is done; there is no agent to attach to.'); return; }
+    S.view = 'attach'; S.att = { id: s.id, lastC: 0, note: '' }; S.mode = 'normal'; S.input = null; S.overlay = null;
+  },
+  'diff': () => {
+    const s = selSession(); if (!s || !s.diff || !s.diff.worktree.length) { toast('Select a session to see its diff.'); return; }
+    S.diffv = { id: s.id, kind: s.pr && !s.pr.merged ? 'pr' : 'worktree', i: 0, from: S.view };
+    S.view = 'diff'; S.mode = 'normal'; S.input = null;
+  },
+  'dispatch': () => {
+    const r = selected(); if (!r) return;
+    if (r.type === 'ticket') { openDispatch(r.t); return; }
+    if (r.type === 'session' && r.s.ticket && r.s.origin === 'focus') {
+      const s = r.s;
+      if (s.state === 'stopped' || s.state === 'done') {
+        if (S.redispatch && S.redispatch.id === s.id && T() < S.redispatch.until) { S.redispatch = null; openDispatch(Object.assign({ project: s.project, labels: [], body: '' }, s.ticket)); return; }
+        S.redispatch = { id: s.id, until: T() + 4 };
+        toast('#' + s.ticket.n + ' already has a session. Press d again to start a second one in a new worktree.'); return;
+      }
+      toast('#' + s.ticket.n + ' already has a running session.'); return;
+    }
+    toast('Select a backlog ticket to dispatch it.');
+  },
+  'approve': () => decide(true),
+  'deny': () => decide(false),
+  'reply': () => {
+    const s = selSession(); if (!s) return;
+    if (s.origin === 'outside') { toast('Reply in ' + s.where + '; Focus can’t answer outside sessions.'); return; }
+    if ((s.state === 'blocked' && s.wait.kind !== 'permission' && s.wait.kind !== 'choice') || s.state === 'review') {
+      if (S.view === 'project' && S.variants.peek !== 'always') S.peekOpen = true;
+      startReply(s); return;
+    }
+    if (s.state === 'blocked') { toast(s.wait.kind === 'permission' ? 'This is a permission prompt: press y to approve or n to deny.' : 'This prompt needs a pick. Press a to attach and answer it there.'); return; }
+    toast(s.state === 'working' ? 'It’s working. Attach with a to steer it.' : 'Nothing to reply to here.');
+  },
+  'resume': () => {
+    const s = selSession(); if (!s) return;
+    if (s.state !== 'failed' && s.state !== 'stopped') { toast('Only a Failed or Stopped session can resume.'); return; }
+    answeredTasks(s, 'resume'); afterAnswer(s, 'resume'); afterAnswered();
+  },
+  'stop': () => {
+    const s = selSession(); if (!s || s.origin !== 'focus') return;
+    if (s.state === 'working' || s.state === 'blocked') { s.state = 'stopped'; s.wait = null; s.waitSince = null; s.summary = 'Stopped by you; its worktree stays'; toast('Stopped #' + s.ticket.n + '. Its worktree stays; press R to resume.'); }
+    else toast('Only a running session can stop.');
+  },
+  'mark-done': () => {
+    const s = selSession(); if (!s || s.origin !== 'focus') return;
+    if (s.state === 'done') { toast('Already Done.'); return; }
+    s.state = 'done'; s.wait = null; s.waitSince = null; s.summary = 'Marked done by you';
+    toast('#' + s.ticket.n + ' is Done. Press c to remove its worktree and branch ' + s.branch + ', or keep them.');
+  },
+  'clean-up': () => {
+    const s = selSession(); if (!s || s.state !== 'done') { toast('Clean-up is offered for Done sessions.'); return; }
+    if (s.cleaned) { toast('Already cleaned up.'); return; }
+    s.cleaned = true; toast('Removed the worktree and local branch ' + s.branch + '. The session stays until you archive it.');
+  },
+  'archive': () => {
+    const s = selSession(); if (!s || s.origin !== 'focus') return;
+    const i = selectable(currentRows()).findIndex(r => r.key === S.selKey);
+    s.archived = true;
+    const after = selectable(currentRows()); if (after.length) S.selKey = after[Math.min(Math.max(i, 0), after.length - 1)].key;
+    if (s.ticket && s.state !== 'done' && !W.backlog.some(t => t.n === s.ticket.n) && !W.sessions.some(o => o !== s && live(o) && o.ticket && o.ticket.n === s.ticket.n)) {
+      W.backlog.unshift({ n: s.ticket.n, project: s.project, title: s.ticket.title, repo: s.ticket.repo, labels: [], body: '' });
+      toast('Archived. #' + s.ticket.n + ' is still open, so it is back in the backlog.');
+    } else toast('Archived. Tab shows the Archived page.');
+  },
+  'projects': () => { S.view = 'projects'; S.selKey = 'project:' + S.projectId; S.filter = ''; },
+  'help': () => { S.overlay = S.overlay === 'help' ? null : 'help'; },
+  'zoom': () => { S.zoom = !S.zoom; },
+};
+
+function decide(allow) {
+  const s = selSession(); if (!s) return;
+  if (s.origin === 'outside') { toast('Answer it in ' + s.where + '.'); return; }
+  if (s.state !== 'blocked' || !s.wait) { toast('Nothing is waiting for approval here.'); return; }
+  if (s.wait.kind === 'choice') { toast('This prompt has more choices than approve or deny. Press a to attach and answer it there.'); return; }
+  if (s.wait.kind !== 'permission') { toast('This is a question: press r to reply.'); return; }
+  answeredTasks(s, allow ? 'approve' : 'deny');
+  afterAnswer(s, allow ? 'approve' : 'deny');
+  afterAnswered();
+}
+function startReply(s) { S.mode = 'insert'; S.input = { kind: 'reply', text: '', id: s.id }; }
+function sendReply(s, text) {
+  if (!text.trim()) { toast('Type a reply first, or press Esc.'); return false; }
+  answeredTasks(s, 'reply');
+  afterAnswer(s, 'reply', text.trim());
+  return true;
+}
+
+function openDispatch(t) {
+  S.overlay = 'dispatch'; S.mode = 'normal'; S.input = null;
+  S.disp = { t: t, field: 0, agent: 'claude', model: 'opus', repos: [t.repo], rc: 0, note: '' };
+}
+function startDispatch() {
+  const d = S.disp, t = d.t;
+  W.backlog = W.backlog.filter(x => x.n !== t.n);
+  const group = d.repos.length > 1 ? 'g' + t.n : null; let first = null;
+  d.repos.forEach((repo, i) => {
+    let branch = 'pr-#' + t.n, n = 2;
+    while (W.sessions.some(s => s.branch === branch && s.project === t.project && !s.cleaned)) branch = 'pr-#' + t.n + '-' + (n++);
+    const s = sess({ id: 'd' + (W.seq++), project: t.project, ticket: { n: t.n, title: t.title, repo: repo }, agent: d.agent, model: d.model, branch: branch, group: group,
+      state: 'working', summary: 'Reading the ticket',
+      lines: ['› Work on ' + repo + '#' + t.n + ': ' + t.title].concat(d.note ? ['› Note: ' + d.note] : []).concat(['● Read the ticket and its comments']),
+      diff: { worktree: [F(t.n === 47 ? 'src/checkout/applepay.ts' : 'src/' + repo.replace('acme-', '') + '/change.ts', 18, 0, [H('@@ -0,0 +1,18 @@', 1, ['+export function canUseApplePay() {', "+  return typeof window !== 'undefined' && 'ApplePaySession' in window", '+}'])])] } });
+    W.sessions.push(s); if (!first) first = s;
+    if (t.n === 47 && i === 0) later(15, () => { if (s.state === 'working') blockWith(s, { kind: 'choice', text: 'Which Apple Pay button should checkout show?', choices: ['Native Apple Pay button', 'Custom button in our style', 'Both, behind a flag'] }); });
+    else later(30, () => ask(s, 'First pass is done. Should I also cover the edge cases in tests?'));
+  });
+  S.overlay = null; S.disp = null; S.mode = 'normal'; S.input = null;
+  S.view = 'project'; S.projectId = t.project; S.page = 'work'; S.filter = ''; S.selKey = 'session:' + first.id;
+  complete('dispatch');
+  toast('Started ' + d.agent + ' · ' + d.model + ' on #' + t.n + ' in ' + (d.repos.length > 1 ? d.repos.length + ' new worktrees' : 'a new worktree, ' + first.branch) + '.');
+}
+
+function detach() {
+  const s = byId(S.att.id);
+  S.view = 'project'; if (s && s.project) { S.projectId = s.project; S.selKey = 'session:' + s.id; }
+  S.att = null; S.mode = 'normal'; S.input = null;
+  complete('attach');
+  toast('Back in Focus. The session keeps running.');
+}
+function sendCheck() {
+  const s = byId(S.diffv.id);
+  if (!s.pr || s.pr.merged) { toast('There is no open pull request for this session.'); return; }
+  if (!s.pr.checks.some(c => !c.ok)) { toast('Every check passes.'); return; }
+  if (s.state !== 'review' && s.state !== 'blocked') { toast('It’s already working on it.'); return; }
+  afterAnswer(s, 'check'); complete('check');
+  S.view = 'project'; S.projectId = s.project; S.selKey = 'session:' + s.id; S.diffv = null;
+  toast('Sent the failing check and its log to #' + s.ticket.n + '. It is Working again.');
+  afterAnswered();
+}
+function openEditor() {
+  const s = byId(S.diffv.id), f = diffFiles(s)[S.diffv.i];
+  S.overlay = 'editor'; S.ed = { file: f, ro: s.state === 'working', buf: '', msg: '' };
+}
+
+// ---------- key handling ----------
+const term = document.getElementById('term');
+const PRINT = e => e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey;
+
+term.addEventListener('keydown', e => {
+  if (e.metaKey) return; // leave browser shortcuts alone
+  if (['Shift', 'Control', 'Alt', 'CapsLock'].indexOf(e.key) >= 0) return;
+  S.keys++;
+  const handled = onKey(e);
+  if (handled !== false) e.preventDefault();
+  render();
+});
+
+function onKey(e) {
+  const key = e.key;
+  if (S.view === 'attach') return attachKey(e);
+  if (S.overlay === 'editor') return editorKey(e);
+  if (S.mode === 'insert' && S.input) return insertKey(e);
+  if (S.overlay === 'help') { if (key === 'Escape' || key === '?' || key === 'q') S.overlay = null; return; }
+  if (S.overlay === 'dispatch') return dispatchKey(e);
+  if (key === ':') { S.mode = 'insert'; S.input = { kind: 'cmd', text: '' }; return; }
+  if (key === '?') { A.help(); return; }
+  if (key === 'b') { jumpNext(); return; }
+  if (S.view === 'diff') return diffKey(e);
+  // list views
+  if (key === 'j' || key === 'ArrowDown') { moveSel(1); return; }
+  if (key === 'k' || key === 'ArrowUp') { moveSel(-1); return; }
+  if (key === 'G') { selTo(1); return; }
+  if (key === 'g') { if (T() - S.lastG < 0.6) { selTo(-1); S.lastG = 0; } else S.lastG = T(); return; }
+  if (key === '/') { S.mode = 'insert'; S.input = { kind: 'search', text: S.filter }; return; }
+  if (S.view === 'projects') {
+    if (key === 'Enter' || key === 'l') {
+      const r = selected(); if (!r) return;
+      if (r.type === 'project') { S.view = 'project'; S.projectId = r.p.id; S.page = 'work'; S.filter = ''; const rows = selectable(projectRows()); S.selKey = rows.length ? rows[0].key : ''; }
+      else toast('This session runs in ' + r.s.where + ', in a folder that isn’t a project. Focus only shows it.');
+      return;
+    }
+    if (key === 'Escape') return;
+    return;
+  }
+  // project view
+  if (key === 'Escape') { if (S.filter) { S.filter = ''; return; } if (S.peekOpen && S.variants.peek !== 'always') { S.peekOpen = false; return; } A.projects(); return; }
+  if (key === 'h' || key === 'Backspace') { A.projects(); return; }
+  if (key === 'Tab') { S.page = S.page === 'work' ? 'archived' : 'work'; const rows = selectable(projectRows()); S.selKey = rows.length ? rows[0].key : ''; return; }
+  if (key === 'Enter') { if (S.variants.peek === 'always') { const r = selected(); if (r && r.type === 'ticket') openDispatch(r.t); else A.attach(); } else A.peek(); return; }
+  if (key === 'p') { A.peek(); return; }
+  if (key === 'a') { A.attach(); return; }
+  if (key === 'D') { A.diff(); return; }
+  if (key === 'd') { A.dispatch(); return; }
+  if (key === 'y') { A.approve(); return; }
+  if (key === 'n') { A.deny(); return; }
+  if (key === 'r') { A.reply(); return; }
+  if (key === 'R') { A.resume(); return; }
+  if (key === 'x') { A.stop(); return; }
+  if (key === 'm') { A['mark-done'](); return; }
+  if (key === 'c') { A['clean-up'](); return; }
+  if (key === 'A') { A.archive(); return; }
+  if (key === 'z') { A.zoom(); return; }
+  return false;
+}
+
+function insertKey(e) {
+  const inp = S.input, key = e.key;
+  if (key === 'Escape') {
+    if (inp.kind === 'search') S.filter = '';
+    S.mode = 'normal'; S.input = null; return;
+  }
+  if (key === 'Backspace') { inp.text = inp.text.slice(0, -1); if (inp.kind === 'search') S.filter = inp.text; if (inp.kind === 'note') S.disp.note = inp.text; return; }
+  if (key === 'Enter') {
+    S.mode = 'normal'; S.input = null;
+    if (inp.kind === 'search') { S.filter = inp.text; return; }
+    if (inp.kind === 'note') { S.disp.note = inp.text; startDispatch(); return; }
+    if (inp.kind === 'cmd') {
+      const name = inp.text.trim();
+      if (!name) return;
+      if (A[name]) A[name]();
+      else toast('No action called “' + name + '”. Press ? to see every action.');
+      return;
+    }
+    if (inp.kind === 'reply') {
+      const s = byId(inp.id);
+      if (!sendReply(s, inp.text)) { S.mode = 'insert'; S.input = inp; return; }
+      afterAnswered(); return;
+    }
+    return;
+  }
+  if (key === 'Tab') return;
+  if (PRINT(e)) { inp.text += key; if (inp.kind === 'search') S.filter = inp.text; if (inp.kind === 'note') S.disp.note = inp.text; }
+}
+
+function dispatchKey(e) {
+  const d = S.disp, key = e.key;
+  if (key === 'Escape') { S.overlay = null; S.disp = null; toast('Dispatch cancelled.'); return; }
+  if (key === 'Enter') { startDispatch(); return; }
+  if (key === 'j' || key === 'ArrowDown') { d.field = Math.min(3, d.field + 1); return; }
+  if (key === 'k' || key === 'ArrowUp') { d.field = Math.max(0, d.field - 1); return; }
+  const p = projOf(d.t.project);
+  if (key === 'h' || key === 'l' || key === 'ArrowLeft' || key === 'ArrowRight') {
+    const dir = key === 'l' || key === 'ArrowRight' ? 1 : -1;
+    if (d.field === 0) { const ag = ['claude', 'codex']; d.agent = ag[(ag.indexOf(d.agent) + 1) % 2]; d.model = MODELS[d.agent][0]; }
+    else if (d.field === 1) { const ms = MODELS[d.agent]; d.model = ms[(ms.indexOf(d.model) + dir + ms.length) % ms.length]; }
+    else if (d.field === 2) d.rc = (d.rc + dir + p.repos.length) % p.repos.length;
+    return;
+  }
+  if (key === ' ' && d.field === 2) {
+    const r = p.repos[d.rc];
+    if (d.repos.indexOf(r) >= 0) { if (d.repos.length > 1) d.repos = d.repos.filter(x => x !== r); }
+    else d.repos.push(r);
+    return;
+  }
+  if ((key === 'i' || key === 'a') && d.field === 3) { S.mode = 'insert'; S.input = { kind: 'note', text: d.note }; return; }
+}
+
+function diffFiles(s) {
+  if (S.diffv.kind === 'pr' && s.pr && !s.pr.merged) return s.ahead ? s.diff.worktree.slice(0, Math.max(1, s.diff.worktree.length - 1)) : s.diff.worktree;
+  return s.diff.worktree;
+}
+function diffKey(e) {
+  const key = e.key, s = byId(S.diffv.id), files = diffFiles(s);
+  if (key === 'Escape' || key === 'h' || key === 'q') { S.view = S.diffv.from === 'projects' ? 'projects' : 'project'; S.diffv = null; return; }
+  if (key === 'j' || key === 'ArrowDown') { S.diffv.i = Math.min(files.length - 1, S.diffv.i + 1); return; }
+  if (key === 'k' || key === 'ArrowUp') { S.diffv.i = Math.max(0, S.diffv.i - 1); return; }
+  if (key === 'Tab') { if (s.pr && !s.pr.merged) { S.diffv.kind = S.diffv.kind === 'pr' ? 'worktree' : 'pr'; S.diffv.i = 0; } else toast('No pull request yet: this is the worktree diff.'); return; }
+  if (key === 'e' || key === 'Enter') { openEditor(); return; }
+  if (key === 's') { sendCheck(); return; }
+  if (key === 'r') { if (s.state === 'review' || (s.state === 'blocked' && s.wait.kind === 'question')) { S.view = 'project'; S.projectId = s.project; S.selKey = 'session:' + s.id; S.diffv = null; if (S.variants.peek !== 'always') S.peekOpen = true; startReply(s); } else toast('Reply is for a session that is waiting or ready for review.'); return; }
+  if (key === 'm') { S.view = 'project'; S.selKey = 'session:' + s.id; S.diffv = null; A['mark-done'](); return; }
+  return false;
+}
+
+function editorKey(e) {
+  const ed = S.ed, key = e.key;
+  if (key === 'Escape') { ed.buf = ''; ed.msg = ''; return; }
+  if (key === 'Enter') {
+    if (/:(w?q!?|x)$/.test(ed.buf)) { S.overlay = null; S.ed = null; toast('Back in the diff, refreshed.'); return; }
+    ed.msg = ed.buf.startsWith(':') ? 'E492: Not an editor command: ' + ed.buf.slice(1) : ''; ed.buf = ''; return;
+  }
+  if (key === 'Backspace') { ed.buf = ed.buf.slice(0, -1); return; }
+  if (!PRINT(e)) return;
+  if (ed.buf.startsWith(':')) { ed.buf += key; return; }
+  if (key === ':') { ed.buf = ':'; ed.msg = ''; return; }
+  if (key === 'Z') { if (ed.z) { S.overlay = null; S.ed = null; toast('Back in the diff, refreshed.'); } else ed.z = true; return; }
+  ed.z = false;
+  if (key === 'i' || key === 'a' || key === 'o') ed.msg = ed.ro ? 'E21: Cannot make changes, ‘modifiable’ is off. The session is Working.' : 'Editing isn’t simulated in this prototype. Type :q and Enter to return.';
+}
+
+function attachKey(e) {
+  const s = byId(S.att.id), key = e.key;
+  if (e.ctrlKey && (key === ']' || e.code === 'BracketRight')) { detach(); return; }
+  if (e.ctrlKey && (key === 'c' || key === 'C')) {
+    if (T() - S.att.lastC < 0.5) { detach(); return; }
+    S.att.lastC = T();
+    if (s.state === 'working') { s.lines.push('⎿ Interrupted by you'); blockWith(s, { kind: 'question', text: 'Interrupted. What should I do instead?' }); }
+    else S.att.note = 'Ctrl-C again within half a second returns to Focus; the session keeps running.';
+    return;
+  }
+  if (e.ctrlKey) return false;
+  if (s.state === 'blocked' && s.wait && (s.wait.kind === 'permission' || s.wait.kind === 'choice') && /^[1-9]$/.test(key)) {
+    const n = Number(key);
+    if (s.wait.kind === 'permission' && n <= 3) { const allow = n < 3; answeredTasks(s, allow ? 'approve' : 'deny'); afterAnswer(s, allow ? 'approve' : 'deny'); return; }
+    if (s.wait.kind === 'choice' && n <= s.wait.choices.length) { answeredTasks(s, 'choice'); afterAnswer(s, 'choice', s.wait.choices[n - 1]); return; }
+    return;
+  }
+  if (key === 'Enter') {
+    const text = s.input.trim(); s.input = '';
+    if (!text) return;
+    if (s.state === 'blocked' && s.wait.kind === 'question') { answeredTasks(s, 'reply'); afterAnswer(s, 'reply', text); return; }
+    if (s.state === 'review') { afterAnswer(s, 'reply', text); return; }
+    s.lines.push('› ' + text, '● Got it, adjusting.'); return;
+  }
+  if (key === 'Backspace') { s.input = s.input.slice(0, -1); return; }
+  if (PRINT(e)) { s.input += key; S.att.note = ''; return; }
+  return false;
+}
+
+// ---------- rendering ----------
+const GLYPH = { blocked: ['◆', 'amber'], failed: ['✗', 'red'], review: ['●', 'blue'], working: ['◐', 'green'], stopped: ['■', 'mute'], done: ['✓', 'green'] };
+const REASON = { permission: 'permission', question: 'question', choice: 'pick one', limit: 'limit or login', unclear: 'unclear' };
+function counts() {
+  const ss = W.sessions.filter(s => live(s));
+  return { blocked: ss.filter(needs).length, failed: ss.filter(s => s.state === 'failed').length, review: ss.filter(s => s.state === 'review').length };
+}
+function countsHTML() {
+  const c = counts();
+  return '<span class="' + (c.blocked ? 'amber' : 'mute') + '">Blocked ' + c.blocked + (c.failed ? ' (' + c.failed + ' failed)' : '') + '</span> <span class="mute">·</span> <span class="' + (c.review ? 'blue' : 'mute') + '">Review ' + c.review + '</span>';
+}
+function stateText(s) {
+  if (s.state === 'blocked') return '<span class="amber">' + REASON[s.wait.kind] + ' · ' + fmt(T() - s.waitSince) + '</span>';
+  if (s.state === 'failed') return '<span class="red">failed · ' + fmt(T() - s.waitSince) + '</span>';
+  if (s.state === 'review') { const bad = s.pr ? s.pr.checks.filter(c => !c.ok).length : 0; return '<span class="blue">review · PR #' + s.pr.n + ' ' + (bad ? '<span class="red">✗ ' + bad + ' check</span>' : '✓') + '</span>'; }
+  if (s.state === 'working') return '<span class="green">working</span>';
+  if (s.state === 'stopped') return '<span class="mute">stopped</span>';
+  if (s.state === 'done') return '<span class="mute">done · ' + (s.cleaned ? 'cleaned up' : s.pr && s.pr.merged ? 'PR #' + s.pr.n + ' merged' : 'marked done') + '</span>';
+  return '';
+}
+function rowHTML(r, sel) {
+  const cls = 'row' + (sel ? ' sel' : '');
+  if (r.type === 'sec') return '<div class="sec">' + esc(r.text) + '</div>';
+  if (r.type === 'note') return '<div class="row"><span></span><span class="t mute">' + esc(r.text) + '</span><span></span></div>';
+  if (r.type === 'project') {
+    const ss = W.sessions.filter(s => s.project === r.p.id && live(s));
+    const b = ss.filter(needs).length, f = ss.filter(s => s.state === 'failed').length, rv = ss.filter(s => s.state === 'review').length, wk = ss.filter(s => s.state === 'working').length, bl = W.backlog.filter(t => t.project === r.p.id).length;
+    return '<div class="' + cls + '" data-key="' + esc(r.key) + '"><span class="mute">▸</span><span class="t"><b>' + esc(r.p.name) + '</b> <span class="mute">' + r.p.repos.length + ' repo' + (r.p.repos.length > 1 ? 's' : '') + '</span></span><span class="r">'
+      + '<span class="green">Working ' + wk + '</span> · <span class="' + (b ? 'amber' : 'mute') + '">Blocked ' + b + (f ? ' (' + f + ' failed)' : '') + '</span> · <span class="' + (rv ? 'blue' : 'mute') + '">Review ' + rv + '</span> · <span class="mute">Backlog ' + bl + '</span></span></div>';
+  }
+  if (r.type === 'ticket') {
+    const t = r.t;
+    return '<div class="' + cls + '" data-key="' + esc(r.key) + '"><span class="mute">○</span><span class="t">#' + t.n + ' ' + esc(t.title) + '</span><span class="r mute">' + esc(t.repo) + (t.labels.length ? ' · ' + esc(t.labels.join(', ')) : '') + '</span></div>';
+  }
+  const s = r.s;
+  if (s.origin === 'outside') {
+    return '<div class="' + cls + '" data-key="' + esc(r.key) + '"><span class="mute">↗</span><span class="t">' + esc(s.agent) + ' in ' + esc(s.folder) + '</span><span class="r">' + stateText(s) + '</span>'
+      + '<span class="sub">started outside Focus · ' + esc(s.where) + ' · ' + esc(s.summary) + '</span></div>';
+  }
+  const g = GLYPH[s.state];
+  const grp = s.group ? ' <span class="mute">[group]</span>' : '';
+  return '<div class="' + cls + '" data-key="' + esc(r.key) + '"><span class="' + g[1] + '">' + g[0] + '</span><span class="t">#' + s.ticket.n + ' ' + esc(s.ticket.title) + grp + '</span><span class="r">' + stateText(s) + '</span>'
+    + '<span class="sub">' + esc(s.agent + ' ' + s.model + ' · ' + s.branch + ' · ' + s.ticket.repo + ' · ' + s.summary) + '</span></div>';
+}
+function listHTML(rows, selKey) {
+  const sel = selectable(rows).find(r => r.key === selKey) || selectable(rows)[0];
+  // keep the selection in view: a window of rows, measured in 20px lines
+  const h = r => r.type === 'session' ? 2 : r.type === 'sec' ? 1.5 : 1, budget = 24.5;
+  if (!rows.length) return '';
+  const idx = sel ? rows.indexOf(sel) : 0;
+  let start = idx, end = idx + 1, used = h(rows[idx]);
+  while (start > 0 && used + h(rows[start - 1]) <= budget * 0.5) { start--; used += h(rows[start]); }
+  while (end < rows.length && used + h(rows[end]) <= budget) { used += h(rows[end]); end++; }
+  while (start > 0 && used + h(rows[start - 1]) <= budget) { start--; used += h(rows[start]); }
+  return rows.slice(start, end).map(r => rowHTML(r, sel && r === sel)).join('');
+}
+function actsHTML(pairs) { return '<div class="acts">' + pairs.map(p => '<span>' + k(p[0]) + esc(p[1]) + '</span>').join('') + '</div>'; }
+function replyBox(s) {
+  if (S.input && S.input.kind === 'reply' && S.input.id === s.id) return '<div class="reply"><span class="blue">› </span>' + esc(S.input.text) + '<span class="caret"></span></div><div class="mute">' + k('Enter') + 'send · ' + k('Esc') + 'cancel</div>';
+  return '';
+}
+function peekHTML() {
+  const r = selected();
+  if (!r) return '<div class="peekbody mute">Nothing selected.</div>';
+  if (r.type === 'ticket') {
+    const t = r.t;
+    return '<div class="peekbody"><div class="h">#' + t.n + ' ' + esc(t.title) + '</div><div class="mute">' + esc(t.repo) + (t.labels.length ? ' · ' + esc(t.labels.join(', ')) : '') + '</div><div class="lines">' + esc(t.body || 'No description.') + '</div>'
+      + actsHTML([['d', 'dispatch'], ['/', 'filter the backlog']]) + '</div>';
+  }
+  const s = r.s;
+  if (s.origin === 'outside') {
+    return '<div class="peekbody"><div class="h">' + esc(s.agent) + ' in ' + esc(s.folder) + '</div><div class="mute">Started outside Focus · runs in ' + esc(s.where) + '</div><div class="mute">Latest output</div><div class="lines">' + esc(s.lines.slice(-4).join('\n')) + '</div>'
+      + '<div class="mute">Focus can’t reply or attach here. Switch to ' + esc(s.where) + ' to answer it.</div></div>';
+  }
+  const head = '<div class="h">#' + s.ticket.n + ' ' + esc(s.ticket.title) + '</div><div class="mute">' + esc(s.agent + ' ' + s.model + ' · ' + s.branch + ' · ' + s.ticket.repo + ' · started by Focus') + '</div>';
+  let body = '', acts = [];
+  if (s.state === 'blocked' && s.wait.kind === 'permission') {
+    body = '<div class="amber">◆ Blocked · permission · waiting ' + fmt(T() - s.waitSince) + '</div><div>' + esc(s.wait.text) + '</div><div class="code">' + esc(s.wait.tool + '  ' + s.wait.cmd) + '</div><div class="mute">in worktrees/' + esc(projOf(s.project).name + '/' + s.ticket.repo + '/' + s.branch) + '</div>';
+    acts = [['y', 'approve'], ['n', 'deny'], ['a', 'attach'], ['D', 'diff']];
+  } else if (s.state === 'blocked' && s.wait.kind === 'choice') {
+    body = '<div class="amber">◆ Blocked · pick one · waiting ' + fmt(T() - s.waitSince) + '</div><div>' + esc(s.wait.text) + '</div><div class="code">' + s.wait.choices.map((c, i) => esc((i + 1) + '  ' + c)).join('\n') + '</div><div class="mute">The panel answers approve or deny only. Attach to pick an option in the agent’s own screen.</div>';
+    acts = [['a', 'attach and pick'], ['D', 'diff']];
+  } else if (s.state === 'blocked') {
+    body = '<div class="amber">◆ Blocked · ' + REASON[s.wait.kind] + ' · waiting ' + fmt(T() - s.waitSince) + '</div><div class="lines">' + esc(s.lines.slice(-3, -1).join('\n')) + '</div><div><b>' + esc(s.wait.text) + '</b></div>' + replyBox(s);
+    acts = S.input && S.input.kind === 'reply' ? [] : [['r', 'reply'], ['a', 'attach'], ['D', 'diff'], ['x', 'stop']];
+  } else if (s.state === 'failed') {
+    body = '<div class="red">✗ Failed · ' + fmt(T() - s.waitSince) + ' ago</div><div>' + esc(s.wait.text) + ' Last output:</div><div class="code red">' + esc(s.wait.out.join('\n')) + '</div>';
+    acts = [['R', 'resume in the same worktree'], ['D', 'diff'], ['A', 'archive']];
+  } else if (s.state === 'review') {
+    const checks = s.pr.checks.map(c => (c.ok ? '<span class="green">✓</span> ' : '<span class="red">✗</span> ') + esc(c.name)).join('   ');
+    body = '<div class="blue">● Ready for review · PR #' + s.pr.n + ' · ' + esc(s.pr.review) + '</div><div>' + checks + '</div><div class="lines">' + esc(s.lines.slice(-2).join('\n')) + '</div>' + replyBox(s);
+    acts = S.input && S.input.kind === 'reply' ? [] : [['D', 'diff and checks'], ['r', 'follow-up'], ['m', 'mark done'], ['a', 'attach']];
+  } else if (s.state === 'working') {
+    body = '<div class="green">◐ Working · ' + esc(s.summary) + '</div><div class="mute">Latest output</div><div class="lines">' + esc(s.lines.slice(-5).join('\n')) + '</div>';
+    acts = [['a', 'attach'], ['D', 'diff'], ['x', 'stop']];
+  } else if (s.state === 'stopped') {
+    body = '<div class="mute">■ Stopped by you. Its worktree stays.</div>';
+    acts = [['R', 'resume'], ['A', 'archive'], ['d d', 'dispatch again']];
+  } else {
+    body = '<div class="green">✓ Done · ' + esc(s.summary) + '</div><div class="mute">' + (s.cleaned ? 'Worktree and branch removed.' : 'Its worktree and branch ' + esc(s.branch) + ' are still on disk.') + '</div>';
+    acts = s.cleaned ? [['A', 'archive']] : [['c', 'clean up worktree and branch'], ['A', 'archive']];
+  }
+  return '<div class="peekbody">' + head + body + (acts.length ? actsHTML(acts) : '') + '</div>';
+}
+
+function diffHTML() {
+  const s = byId(S.diffv.id), files = diffFiles(s), f = files[Math.min(S.diffv.i, files.length - 1)];
+  const hasPR = s.pr && !s.pr.merged;
+  const tabs = '<span class="tab' + (S.diffv.kind === 'worktree' ? ' on' : '') + '">Worktree</span><span class="tab' + (S.diffv.kind === 'pr' ? ' on' : '') + '">' + (hasPR ? 'PR #' + s.pr.n : 'PR (none yet)') + '</span>';
+  let top = '';
+  if (S.diffv.kind === 'pr' && hasPR) {
+    top = '<div style="padding:6px 12px;border-bottom:1px dashed var(--line)">' + s.pr.checks.map(c => (c.ok ? '<span class="green">✓</span> ' : '<span class="red">✗</span> ') + esc(c.name)).join('   ') + ' <span class="mute">· ' + esc(s.pr.review) + '</span>'
+      + (s.ahead ? ' <span class="amber">· the worktree is ' + s.ahead + ' commit ahead of this PR (Tab shows it)</span>' : '') + '</div>';
+    const bad = s.pr.checks.find(c => !c.ok);
+    if (bad) top += '<div class="code red" style="margin:6px 12px">' + esc(bad.log) + '</div>';
+  }
+  const fl = files.map((x, i) => '<div class="row' + (i === S.diffv.i ? ' sel' : '') + '"><span class="mute">' + (i === S.diffv.i ? '▸' : '') + '</span><span class="t">' + esc(x.path) + '</span><span class="r"><span class="green">+' + x.add + '</span> <span class="red">−' + x.del + '</span></span></div>').join('');
+  const hunks = f.hunks.map(h => '<div class="mute">' + esc(h.at) + '</div>' + h.lines.map(l => '<div class="' + (l[0] === '+' ? 'green' : l[0] === '-' ? 'red' : '') + '" style="white-space:pre">' + esc(l) + '</div>').join('')).join('');
+  return '<div class="pane" style="flex:0 0 36%"><div class="phead"><b>#' + s.ticket.n + ' diff</b>' + tabs + '</div>' + top + '<div class="list">' + fl + '</div></div>'
+    + '<div class="pane"><div class="phead"><b>' + esc(f.path) + '</b><span>' + (s.state === 'working' ? 'opens read-only: the session is Working' : '') + '</span></div><div class="peekbody" style="gap:0">' + hunks + '</div></div>';
+}
+
+function attachHTML() {
+  const s = byId(S.att.id);
+  let dlg = '';
+  if (s.state === 'blocked' && s.wait.kind === 'permission') dlg = '<div class="dialog">Allow ' + esc(s.wait.tool) + ': ' + esc(s.wait.cmd) + '?\n1 Yes   2 Yes, and don’t ask again   3 No</div>';
+  if (s.state === 'blocked' && s.wait.kind === 'choice') dlg = '<div class="dialog">' + esc(s.wait.text) + '\n' + s.wait.choices.map((c, i) => esc((i + 1) + ' ' + c)).join('\n') + '</div>';
+  return '<div class="attach"><div class="lines">' + s.lines.slice(-16).map(l => '<div>' + esc(l) + '</div>').join('') + '</div>' + dlg
+    + '<div><span class="mute">› </span>' + esc(s.input) + '<span class="caret"></span></div>' + (S.att.note ? '<div class="mute">' + esc(S.att.note) + '</div>' : '') + '</div>';
+}
+
+function editorHTML() {
+  const ed = S.ed, f = ed.file, h = f.hunks[0];
+  const lines = h.lines.filter(l => l[0] !== '-').map(l => l.slice(1));
+  const pad = ['// …', ''].concat(lines).concat(['', '// …']);
+  const startN = Math.max(1, h.line - 2);
+  const buf = pad.map((l, i) => '<div class="ln' + (i === 2 ? ' cur' : '') + '"><span class="n">' + (startN + i) + '</span><span>' + esc(l) + '</span></div>').join('');
+  const mode = ed.buf.startsWith(':') ? ed.buf : ed.msg ? ed.msg : (ed.ro ? '-- READ ONLY -- the session is Working' : '-- NORMAL --') + '   type :q and Enter to return to Focus';
+  return '<div class="editor"><div class="buf">' + buf + '</div><div class="bar">' + esc(f.path) + (ed.ro ? ' [RO]' : '') + '   ' + (h.line) + ',1</div><div class="bar' + (ed.msg ? ' red' : '') + '">' + esc(mode) + '</div></div>';
+}
+
+function hintsHTML() {
+  const H2 = pairs => pairs.map(p => '<span>' + k(p[0]) + esc(p[1]) + '</span>').join('');
+  if (S.view === 'projects') return H2([['j/k', 'move'], ['Enter', 'open'], ['b', 'next blocked'], ['/', 'search'], [':', 'command'], ['?', 'help']]);
+  if (S.view === 'diff') return H2([['j/k', 'file'], ['Tab', 'worktree / PR'], ['e', 'open in editor'], ['s', 'send failing check'], ['r', 'follow-up'], ['m', 'mark done'], ['Esc', 'back'], ['?', 'help']]);
+  const enter = S.variants.peek === 'always' ? 'attach' : 'peek';
+  return H2([['j/k', 'move'], ['Enter', enter], ['b', 'next blocked'], ['y/n', 'approve/deny'], ['r', 'reply'], ['D', 'diff'], ['d', 'dispatch'], ['Tab', 'archived'], [':', 'command'], ['?', 'help']]);
+}
+
+function helpHTML() {
+  const rows = [
+    ['b', 'next-blocked', 'Jump to the session that has waited longest, in any project, with its panel open'],
+    ['Enter', S.variants.peek === 'always' ? 'attach' : 'peek', S.variants.peek === 'always' ? 'Attach to the selected session' : 'Open or close the peek panel'],
+    ['p', 'peek', 'Open or close the peek panel'],
+    ['a', 'attach', 'Attach in place; Ctrl-C twice or Ctrl-] returns'],
+    ['D', 'diff', 'Worktree or PR diff, with checks'],
+    ['d', 'dispatch', 'Dispatch the selected ticket; on a finished session, press twice to start again'],
+    ['y / n', 'approve / deny', 'Answer a permission prompt from the panel'],
+    ['r', 'reply', 'Reply to a question, or send a follow-up'],
+    ['R', 'resume', 'Resume a Failed or Stopped session'],
+    ['x', 'stop', 'Stop the agent; the worktree stays'],
+    ['m', 'mark-done', 'Mark a session done'],
+    ['c', 'clean-up', 'Remove a Done session’s worktree and branch'],
+    ['A', 'archive', 'Archive; Tab shows the Archived page'],
+    ['j k gg G', '', 'Move, top, bottom'],
+    ['/', '', 'Search sessions and tickets'],
+    ['h  Esc', 'projects', 'Back to the Projects view'],
+    ['z', 'zoom', 'Zoom the peek panel'],
+    [':', '', 'Run any action by the name in the middle column'],
+  ];
+  return '<div class="ov"><div class="box"><h3>Keys and actions</h3><div class="helpgrid">' + rows.map(r => '<span>' + k(r[0]) + (r[1] ? '<span class="mute">' + esc(r[1]) + '</span>' : '') + '</span><span>' + esc(r[2]) + '</span>').join('') + '</div><div class="mute">' + k('?') + 'or ' + k('Esc') + 'closes</div></div></div>';
+}
+
+function dispatchHTML() {
+  const d = S.disp, p = projOf(d.t.project);
+  const f = (i, label, val) => '<div class="field' + (d.field === i ? ' on' : '') + '"><span class="mute">' + label + '</span><span>' + val + '</span></div>';
+  const repos = p.repos.map((r, i) => (d.field === 2 && d.rc === i ? '<u>' : '') + (d.repos.indexOf(r) >= 0 ? '[x] ' : '[ ] ') + esc(r) + (d.field === 2 && d.rc === i ? '</u>' : '')).join('   ');
+  const note = (S.input && S.input.kind === 'note') ? esc(S.input.text) + '<span class="caret"></span>' : (d.note ? esc(d.note) : '<span class="mute">none · i to type one</span>');
+  return '<div class="ov"><div class="box"><h3>Dispatch #' + d.t.n + ' ' + esc(d.t.title) + '</h3>'
+    + f(0, 'Agent', '‹ ' + esc(d.agent) + ' ›') + f(1, 'Model', '‹ ' + esc(d.model) + ' ›') + f(2, 'Repos', repos) + f(3, 'Note', note)
+    + '<div class="mute">Starts in a new worktree from the base branch, on branch pr-#' + d.t.n + ', with the ticket and its comments as the first prompt.</div>'
+    + '<div class="acts">' + '<span>' + k('Enter') + 'start</span><span>' + k('j/k') + 'field</span><span>' + k('h/l') + 'change</span><span>' + k('Space') + 'toggle repo</span><span>' + k('Esc') + 'cancel</span></div></div></div>';
+}
+
+function render() {
+  const now = T();
+  if (S.toast && now > S.toast.until) S.toast = null;
+  const proj = projOf(S.projectId);
+  let crumb = 'Projects', body = '', title = 'focus';
+  if (S.view === 'projects') {
+    body = '<div class="pane"><div class="phead"><b>Projects</b><span>all projects, with what needs you</span></div><div class="list">' + listHTML(projectsRows(), S.selKey) + '</div></div>';
+  } else if (S.view === 'project') {
+    crumb = 'Projects › ' + proj.name; title = 'focus — ' + proj.name;
+    const showPeek = peekVisible();
+    const head = '<div class="phead"><b>' + esc(proj.name) + '</b><span class="tab' + (S.page === 'work' ? ' on' : '') + '">Work</span><span class="tab' + (S.page === 'archived' ? ' on' : '') + '">Archived</span>' + (S.filter ? '<span class="amber">filter: ' + esc(S.filter) + '</span>' : '') + '</div>';
+    const listPane = '<div class="pane"' + (showPeek && S.zoom ? ' hidden' : '') + '>' + head + '<div class="list">' + listHTML(projectRows(), S.selKey) + '</div></div>';
+    body = listPane + (showPeek ? '<div class="pane peek' + (S.zoom ? ' zoomed' : '') + '"><div class="phead"><b>Peek</b><span>' + (S.variants.peek === 'always' ? 'follows the selection' : k('Enter') + 'closes') + '</span></div>' + peekHTML() + '</div>' : '');
+  } else if (S.view === 'diff') {
+    crumb = 'Projects › ' + proj.name + ' › diff'; body = diffHTML();
+  } else if (S.view === 'attach') {
+    const s = byId(S.att.id); title = 'focus — attached to #' + s.ticket.n; body = attachHTML();
+  }
+  if (S.overlay === 'editor') { title = 'nvim ' + S.ed.file.path; body = editorHTML(); }
+
+  let bottom = '';
+  if (S.view === 'attach') {
+    const s = byId(S.att.id);
+    bottom = '<div class="status"><span class="mode att">ATTACHED</span><span>#' + s.ticket.n + ' ' + esc(s.agent + ' · ' + s.branch) + '</span><span class="grow"></span>' + countsHTML() + '<span class="mute">· Ctrl-C Ctrl-C or Ctrl-] returns to Focus</span></div>';
+  } else if (S.overlay === 'editor') {
+    bottom = '';
+  } else {
+    const inp = S.input;
+    const line = inp && inp.kind === 'cmd' ? '<div class="cmdline">:' + esc(inp.text) + '<span class="caret"></span></div>'
+      : inp && inp.kind === 'search' ? '<div class="cmdline">/' + esc(inp.text) + '<span class="caret"></span></div>'
+      : '<div class="hints">' + hintsHTML() + '</div>';
+    bottom = line + '<div class="status"><span class="mode' + (S.mode === 'insert' ? ' ins' : '') + '">' + (S.mode === 'insert' ? 'INSERT' : 'NORMAL') + '</span><span>' + esc(crumb) + '</span><span class="grow"></span>' + countsHTML() + '</div>';
+  }
+  let over = '';
+  if (S.overlay === 'help') over = helpHTML();
+  if (S.overlay === 'dispatch') over = dispatchHTML();
+  const toastHTML = S.toast ? '<div class="toast">' + esc(S.toast.text) + '</div>' : '';
+  const clock = new Date().toTimeString().slice(0, 5);
+  term.innerHTML = '<div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="ttl">' + esc(title) + '</span><span>' + clock + '</span></div>'
+    + '<div class="body">' + body + toastHTML + over + '</div>' + bottom;
+  renderSide();
+}
+
+// ---------- side rail ----------
+function renderSide() {
+  document.getElementById('m-keys').textContent = S.keys;
+  document.getElementById('m-wait').textContent = fmt(S.waitTotal);
+  document.getElementById('m-now').textContent = W.sessions.filter(s => live(s) && needs(s) && s.origin === 'focus').length;
+  document.getElementById('tasks').innerHTML = TASKS.map(t => {
+    const d = S.done[t.id];
+    const cost = d ? d.keys + ' key' + (d.keys === 1 ? '' : 's') + (d.waited != null ? ' · agent waited ' + fmt(d.waited) : '') : '';
+    return '<li class="' + (d ? 'done' : '') + '"><span class="tk">' + (d ? '✓' : '○') + '</span><span><span class="lab">' + esc(t.label) + '</span>'
+      + (d ? '<span class="cost">' + esc(cost) + '</span>' : '<span class="hint">' + esc(t.hint) + '</span>') + '</span></li>';
+  }).join('');
+}
+function renderVariants() {
+  const host = document.getElementById('variants');
+  host.innerHTML = Object.keys(VARIANTS).map(id => {
+    const v = VARIANTS[id];
+    return '<fieldset><legend>' + esc(v.label) + '</legend>' + v.options.map(o => '<label class="opt"><input type="radio" name="v-' + id + '" id="v-' + id + '-' + o[0] + '" value="' + o[0] + '"' + (S.variants[id] === o[0] ? ' checked' : '') + '>' + esc(o[1]) + '</label>').join('') + '</fieldset>';
+  }).join('<div style="height:8px"></div>');
+  host.querySelectorAll('input').forEach(inp => inp.addEventListener('change', () => {
+    const id = inp.name.slice(2); S.variants[id] = inp.value; saveLS('focus-proto-variants', S.variants);
+    toast('Choice changed. Restart to compare runs fairly.'); render();
+  }));
+}
+function variantLabel(v) { return (v.peek === 'always' ? 'peek beside' : 'peek on Enter') + ', ' + (v.after === 'next' ? 'jump on' : 'stay') + ', ' + (v.reply === 'direct' ? 'type at once' : 'r to reply'); }
+function renderRuns() {
+  const runs = loadLS('focus-proto-runs', []);
+  const host = document.getElementById('runs');
+  if (!runs.length) { host.innerHTML = '<p class="small">Saved runs appear here, so you can compare the choices above.</p>'; return; }
+  host.innerHTML = '<table class="runs"><thead><tr><th>#</th><th>Choices</th><th>Tasks</th><th>Keys</th><th>Agent wait</th></tr></thead><tbody>'
+    + runs.map((r, i) => '<tr><td>' + (i + 1) + '</td><td>' + esc(variantLabel(r.v)) + '</td><td>' + r.done + '/' + TASKS.length + '</td><td>' + r.keys + '</td><td>' + fmt(r.wait) + '</td></tr>').join('') + '</tbody></table>'
+    + '<div class="btns" style="margin-top:8px"><button id="clearruns" type="button">Clear runs</button></div>';
+  document.getElementById('clearruns').addEventListener('click', () => { saveLS('focus-proto-runs', []); renderRuns(); });
+}
+
+// ---------- clock: scripted events and the wait meter ----------
+function tick() {
+  const now = T();
+  const due = W.events.filter(ev => ev.at <= now);
+  if (due.length) { W.events = W.events.filter(ev => ev.at > now); due.forEach(ev => ev.fn()); }
+  const sec = Math.floor(now);
+  if (sec !== S.lastSecond) {
+    const waiting = W.sessions.filter(s => live(s) && needs(s) && s.origin === 'focus').length;
+    S.waitTotal += waiting * (sec - S.lastSecond); S.lastSecond = sec;
+    if (S.notif) showNotif();
+    render();
+  } else if (due.length) render();
+}
+
+// ---------- wiring ----------
+function start(keepVariants) {
+  W = freshWorld(); S = freshState(keepVariants); scheduleOpening();
+  document.getElementById('notif').hidden = true; document.getElementById('away').hidden = true;
+  renderVariants(); renderRuns(); render();
+}
+term.addEventListener('focus', () => { S.termFocused = true; document.getElementById('blurnote').hidden = true; if (!S.away) { S.notif = null; document.getElementById('notif').hidden = true; } render(); });
+term.addEventListener('blur', () => { S.termFocused = false; document.getElementById('blurnote').hidden = S.away; render(); });
+term.addEventListener('click', e => {
+  const row = e.target.closest('[data-key]');
+  if (row && !S.overlay && (S.view === 'project' || S.view === 'projects')) { S.selKey = row.getAttribute('data-key'); render(); }
+});
+document.getElementById('n-open').addEventListener('click', openFromNotif);
+document.getElementById('n-close').addEventListener('click', () => { S.notif = null; document.getElementById('notif').hidden = true; });
+document.getElementById('awaybtn').addEventListener('click', () => {
+  S.away = true; document.getElementById('away').hidden = false; document.getElementById('blurnote').hidden = true;
+  const working = W.sessions.filter(s => live(s) && s.origin === 'focus' && s.state === 'working' && s.project);
+  const msg = document.getElementById('awaymsg');
+  if (working.length) {
+    const s = working[0];
+    msg.textContent = 'An agent will need you in a few seconds.';
+    later(8, () => { if (s.state === 'working') blockWith(s, { kind: 'permission', tool: 'Edit', cmd: 'package.json', text: 'Add a dependency to package.json?' }); });
+  } else msg.textContent = 'No agent is working right now, so nothing will ping you. Come back and dispatch a ticket first.';
+  document.getElementById('comeback').focus();
+});
+document.getElementById('comeback').addEventListener('click', () => { S.away = false; document.getElementById('away').hidden = true; term.focus(); });
+document.getElementById('restart').addEventListener('click', () => { start(S.variants); term.focus(); });
+document.getElementById('saverun').addEventListener('click', () => {
+  const runs = loadLS('focus-proto-runs', []);
+  runs.push({ v: Object.assign({}, S.variants), done: Object.keys(S.done).length, keys: S.keys, wait: S.waitTotal });
+  saveLS('focus-proto-runs', runs); start(S.variants); term.focus();
+});
+
+start();
+setInterval(tick, 250);
+term.focus();
+if (document.activeElement !== term) document.getElementById('blurnote').hidden = false;
+})();
+</script>
+</body>
+</html>
