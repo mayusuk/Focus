@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -90,6 +92,48 @@ func TestHookLogCommand(t *testing.T) {
 	}
 }
 
+// The tmux client writes to the writers dispatch was given, not to the
+// process's own stdout and stderr (review finding F1).
+func TestAttachUsesGivenWriters(t *testing.T) {
+	srv := &server{socket: "unused", config: "/unused.conf"}
+	var stdout, stderr bytes.Buffer
+	cmd := srv.attach(sessionName, os.Stdin, &stdout, &stderr)
+	if cmd.Stdin != os.Stdin || cmd.Stdout != &stdout || cmd.Stderr != &stderr {
+		t.Errorf("attach wired stdin %v, stdout %v, stderr %v; want the ones passed in", cmd.Stdin, cmd.Stdout, cmd.Stderr)
+	}
+	if got, want := strings.Join(cmd.Args[1:], " "), "-L unused -f /unused.conf attach-session -t "+sessionName; got != want {
+		t.Errorf("attach args = %q, want %q", got, want)
+	}
+}
+
+// stop must end a process and what it started within a bounded time, so a
+// stuck process fails the test instead of hanging the run.
+func TestPTYProcessStopKillsTheGroup(t *testing.T) {
+	cmd := exec.Command("/bin/sh", "-c", `sleep 60 & echo "child $!"; wait`)
+	p := startOnPTY(t, cmd, false)
+	var child int
+	waitFor(t, "the shell to start its child", func() bool {
+		_, after, ok := strings.Cut(string(p.screen.Bytes()), "child ")
+		if !ok {
+			return false
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(strings.SplitN(after, "\n", 2)[0]))
+		child = n
+		return err == nil
+	})
+	start := time.Now()
+	p.stop(t)
+	if !p.exitedWithin(0) {
+		t.Fatal("stop returned with the shell still running")
+	}
+	if took := time.Since(start); took > waitLimit {
+		t.Errorf("stop took %v, want at most %v", took, waitLimit)
+	}
+	waitFor(t, "the shell's child to be killed with its group", func() bool {
+		return syscall.Kill(child, 0) == syscall.ESRCH
+	})
+}
+
 func TestProgramCommandLeavesOutEmptyValues(t *testing.T) {
 	got := strings.Join(programCommand("/bin/r4", "/l", "", "iTerm.app", "", time.Second, true), " ")
 	want := "env FOCUS_R4_AS_MAIN=1 /bin/r4 program -log /l -label tmux -term-program iTerm.app -probe-every 1s -ask-tab"
@@ -103,29 +147,13 @@ func TestProgramCommandLeavesOutEmptyValues(t *testing.T) {
 // turns focus reporting on and asks whether the mode is known, sends the
 // reports a terminal would send, and checks the log.
 func TestProgramOnPTY(t *testing.T) {
-	master, slave := openTestPTY(t)
 	logPath := filepath.Join(t.TempDir(), "events.log")
-	exe := testExe(t)
-	cmd := exec.Command(exe, "direct", "-log", logPath, "-term-program", "Apple_Terminal")
+	cmd := exec.Command(testExe(t), "direct", "-log", logPath, "-term-program", "Apple_Terminal")
 	cmd.Env = append(os.Environ(), asMainEnv+"=1")
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	slave.Close()
-	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
-	t.Cleanup(func() {
-		select {
-		case <-exited:
-		default:
-			cmd.Process.Kill()
-			<-exited
-		}
-	})
-	screen := &syncBuffer{}
-	go drain(master, screen)
+	// The program needs a terminal on its stdin, not a controlling one, so
+	// it gets its own process group rather than a session.
+	p := startOnPTY(t, cmd, false)
+	master, screen := p.master, p.screen
 
 	waitFor(t, "the program to turn on focus reporting", func() bool {
 		return bytes.Contains(screen.Bytes(), []byte(enableFocusReporting+requestFocusMode))
@@ -140,13 +168,11 @@ func TestProgramOnPTY(t *testing.T) {
 	waitLog(t, logPath, srcProgram, "focus")
 	waitFor(t, "the screen to show IN FRONT", func() bool { return bytes.Contains(screen.Bytes(), []byte("IN FRONT")) })
 	write(t, master, "q")
-	select {
-	case err := <-exited:
-		if err != nil {
-			t.Fatalf("program exited with %v%s", err, tail(screen))
-		}
-	case <-time.After(waitLimit):
-		t.Fatalf("program did not quit on q%s", tail(screen))
+	if !p.exitedWithin(waitLimit) {
+		t.Fatalf("program did not quit on q within %v%s\n%s", waitLimit, tail(screen), p.processState())
+	}
+	if p.err != nil {
+		t.Fatalf("program exited with %v%s", p.err, tail(screen))
 	}
 	if !bytes.Contains(screen.Bytes(), []byte(disableFocusReporting)) {
 		t.Errorf("program did not turn focus reporting off on exit%s", tail(screen))
@@ -190,27 +216,11 @@ func TestTmuxPassesFocusEvents(t *testing.T) {
 	}
 	waitLog(t, logPath, srcProgram, "start")
 
-	master, slave := openTestPTY(t)
 	client := srv.command("attach-session", "-t", sessionName)
 	client.Env = append(client.Env, "TERM=xterm-256color")
-	client.Stdin, client.Stdout, client.Stderr = slave, slave, slave
-	client.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
-	if err := client.Start(); err != nil {
-		t.Fatal(err)
-	}
-	slave.Close()
-	exited := make(chan struct{})
-	go func() { client.Wait(); close(exited) }()
-	t.Cleanup(func() {
-		select {
-		case <-exited:
-		default:
-			client.Process.Kill()
-			<-exited
-		}
-	})
-	screen := &syncBuffer{}
-	go drain(master, screen)
+	// A tmux client runs in its own session on its terminal, as in a window.
+	p := startOnPTY(t, client, true)
+	master, screen := p.master, p.screen
 	waitFor(t, "the tmux client to attach", func() bool {
 		c, err := srv.clients()
 		return err == nil && len(c) == 1
@@ -355,6 +365,99 @@ func openTestPTY(t *testing.T) (master, slave *os.File) {
 		t.Fatal(err)
 	}
 	return master, slave
+}
+
+// ptyProcess is a process the test runs on a pseudo-terminal, standing in
+// for a terminal window: the test writes what the user and the terminal
+// would send to master, and screen collects what the process writes.
+type ptyProcess struct {
+	cmd    *exec.Cmd
+	master *os.File
+	screen *syncBuffer
+	done   chan struct{} // closed once Wait returns
+	err    error         // Wait's result; read it only after done is closed
+}
+
+// startOnPTY starts cmd on a new pseudo-terminal, in its own process group,
+// and as the leader of a new session with the pty as its controlling
+// terminal if session is set. The test keeps its own copy of the pty's
+// slave side open until the process is gone, so the process's exit never
+// closes the terminal for the last time and never waits for its output to
+// drain. A cleanup stops the process without ever waiting without a limit.
+func startOnPTY(t *testing.T, cmd *exec.Cmd, session bool) *ptyProcess {
+	t.Helper()
+	master, slave := openTestPTY(t)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
+	if session {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
+	} else {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	}
+	if err := cmd.Start(); err != nil {
+		slave.Close()
+		t.Fatal(err)
+	}
+	p := &ptyProcess{cmd: cmd, master: master, screen: &syncBuffer{}, done: make(chan struct{})}
+	go func() { p.err = cmd.Wait(); close(p.done) }()
+	go drain(master, p.screen)
+	t.Cleanup(func() {
+		p.stop(t)
+		slave.Close()
+	})
+	return p
+}
+
+// exitedWithin reports whether the process has exited, waiting at most d.
+func (p *ptyProcess) exitedWithin(d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-p.done:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
+// stop kills the process's whole group and waits a bounded time for it to
+// go. If SIGKILL alone doesn't do it, it flushes the terminal, in case the
+// process is stuck in the kernel waiting for its output to drain. If even
+// that fails, it reports the process's state and leaves it, rather than hang
+// the test run.
+func (p *ptyProcess) stop(t *testing.T) {
+	t.Helper()
+	if p.exitedWithin(0) {
+		return
+	}
+	pid := p.cmd.Process.Pid
+	// With Setsid or Setpgid the process leads its own group, so -pid is it
+	// and anything it started.
+	if err := syscall.Kill(-pid, syscall.SIGKILL); err != nil {
+		p.cmd.Process.Kill()
+	}
+	if p.exitedWithin(waitLimit) {
+		return
+	}
+	state := p.processState()
+	flushErr := flushPTY(p.master)
+	if p.exitedWithin(waitLimit) {
+		t.Logf("process %d exited only once its terminal was flushed; before the flush:\n%s", pid, state)
+		return
+	}
+	t.Errorf("process %d did not exit within %v of SIGKILL, nor after a flush of its terminal (flush: %v); leaving it\n%s",
+		pid, 2*waitLimit, flushErr, p.processState())
+}
+
+// processState describes the process for a failure message: its state and
+// what it waits on in the kernel, from ps.
+func (p *ptyProcess) processState() string {
+	ctx, cancel := context.WithTimeout(context.Background(), waitLimit)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "ps", "-o", "pid,pgid,stat,wchan,command", "-p", strconv.Itoa(p.cmd.Process.Pid)).CombinedOutput()
+	if err != nil {
+		return fmt.Sprintf("ps: %v: %s", err, out)
+	}
+	return string(out)
 }
 
 func write(t *testing.T, f *os.File, s string) {

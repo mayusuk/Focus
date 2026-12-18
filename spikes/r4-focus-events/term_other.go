@@ -17,3 +17,5 @@ func ttyName(f *os.File) (string, error) { return "", errNotDarwin }
 func openPTY() (master, slave *os.File, err error) { return nil, nil, errNotDarwin }
 
 func setWinsize(f *os.File, rows, cols uint16) error { return errNotDarwin }
+
+func flushPTY(master *os.File) error { return errNotDarwin }

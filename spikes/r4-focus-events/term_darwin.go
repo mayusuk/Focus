@@ -99,6 +99,16 @@ func setWinsize(f *os.File, rows, cols uint16) error {
 	return ioctl(int(f.Fd()), syscall.TIOCSWINSZ, uintptr(unsafe.Pointer(&ws)))
 }
 
+// flushPTY throws away what is queued on a pty, in both directions. A
+// process that exits with output still queued on its terminal waits in the
+// kernel for it to drain, where even SIGKILL cannot reach it; a flush lets
+// it finish.
+func flushPTY(master *os.File) error {
+	const fread, fwrite = 1, 2 // <sys/fcntl.h>
+	which := int32(fread | fwrite)
+	return ioctl(int(master.Fd()), syscall.TIOCFLUSH, uintptr(unsafe.Pointer(&which)))
+}
+
 func ioctl(fd int, req uint, arg uintptr) error {
 	_, _, e := syscall.Syscall(syscall.SYS_IOCTL, uintptr(fd), uintptr(req), arg)
 	if e != 0 {
