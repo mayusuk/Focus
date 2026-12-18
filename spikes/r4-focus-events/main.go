@@ -199,9 +199,7 @@ func cmdTmux(args []string, stdin *os.File, stdout, stderr io.Writer) error {
 	ver, _ := exec.Command("tmux", "-V").Output()
 	fmt.Fprintf(stdout, "Private tmux server %q (%s) runs the focus program. Event log: %s\n", *socket, strings.TrimSpace(string(ver)), logAbs)
 	fmt.Fprintln(stdout, "Once attached, switch apps, windows, tabs and Spaces. Press q to end the program, or detach with your usual key.")
-	attach := srv.command("attach-session", "-t", sessionName)
-	attach.Stdin, attach.Stdout, attach.Stderr = stdin, os.Stdout, os.Stderr
-	err = attach.Run()
+	err = srv.attach(sessionName, stdin, stdout, stderr).Run()
 	fmt.Fprintf(stdout, "\nDetached (tmux client: %v). Event log: %s\n", errText(err), logAbs)
 	if *keep {
 		fmt.Fprintf(stdout, "Left running. Reattach: tmux -L %s attach -t %s. Stop: tmux -L %s kill-server\n", *socket, sessionName, *socket)

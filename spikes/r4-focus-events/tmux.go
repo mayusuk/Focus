@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,6 +88,14 @@ func shellQuote(s string) string {
 func (s *server) command(args ...string) *exec.Cmd {
 	cmd := exec.Command("tmux", append([]string{"-L", s.socket, "-f", s.config}, args...)...)
 	cmd.Env = environWithoutTmux()
+	return cmd
+}
+
+// attach returns a tmux client command that attaches to the session on the
+// given terminal and writers. The client needs a terminal on stdin.
+func (s *server) attach(name string, stdin *os.File, stdout, stderr io.Writer) *exec.Cmd {
+	cmd := s.command("attach-session", "-t", name)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
 	return cmd
 }
 
