@@ -1,0 +1,5 @@
+# Build output
+/focus
+/dist/
+*.test
+*.out
