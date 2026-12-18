@@ -22,7 +22,7 @@ adapter = "github"
 repo    = "mayusuk/Focus"
 
 [limits]
-daily_agent_runs = 20
+daily_agent_runs = 10000
 
 [markers]
 aborted = { label = "aborted" }
