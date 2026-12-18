@@ -147,9 +147,9 @@ Hook entry, from [r1-permission-hold/settings/](r1-permission-hold/settings/) (t
 - `projectV2` is not on `RepositoryOwner`, so try `organization` and, on `NOT_FOUND` at path `owner`, `user`; remember which. A single `repositoryOwner(login:) { ... on ProjectV2Owner { projectV2(number:) … } }` query may avoid this (unconfirmed).
 - Pass numbers and booleans with `gh api graphql -F`, strings (including the cursor) with `-f`.
 - Keep open, unarchived `Issue` items from the project's repos, compared without case; drop drafts, pull requests and `REDACTED` items.
-- No board: `gh issue list --repo R --state open --limit N --json number,title,state,url,createdAt,author,labels,assignees` per repo, merged by `createdAt` descending, ties by repo name, then higher number first.
+- No board: `gh issue list --repo R --state open --limit N --json number,title,state,url,createdAt,author,labels,assignees` per repo, merged by `createdAt` descending, ties by repo name, then higher number first. Read a repo named twice (in any case) once, and list an issue returned under two repo names (a redirected old name) once, matched by URL.
 - Errors: `gh api graphql` exits 1 and prints the body on stdout, so read the `errors` array before stderr. Reuse the error table in [r5-board-order/FINDINGS.md](r5-board-order/FINDINGS.md#what-was-tried) (not installed, not logged in, 401, `INSUFFICIENT_SCOPES`, board or owner `NOT_FOUND`).
-- Cost: about 3 rate-limit points per 100 items (estimated from GitHub's formula, not measured).
+- Cost: about 3 rate-limit points for the first 100 items and 2 for each 100 after (estimated from GitHub's formula, not measured).
 - Version seen: gh 2.86.0.
 
 ### `internal/notify` (R3)

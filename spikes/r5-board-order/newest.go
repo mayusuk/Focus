@@ -26,11 +26,17 @@ type listedIssue struct {
 // ReadNewest lists the open issues of each repo with gh issue list and merges
 // them newest first, by creation time. Ties (same second) go by repo, then by
 // higher number, so the order is stable. limit caps the issues read per repo.
+//
+// Each issue is listed once. A repo given twice, in any case, is read once.
+// Two names for the same repo (an old name GitHub redirects to the new one)
+// return the same issues; those are matched by URL and kept the first time.
 func ReadNewest(ctx context.Context, gh ghRunner, repos []string, limit int) ([]Issue, error) {
+	repos = uniqueRepos(repos)
 	if len(repos) == 0 {
 		return nil, errors.New("--no-board needs at least one --repo owner/name")
 	}
 	var all []Issue
+	seen := map[string]bool{}
 	for _, repo := range repos {
 		stdout, stderr, err := gh(ctx, "issue", "list", "--repo", repo, "--state", "open",
 			"--limit", strconv.Itoa(limit), "--json", listFields)
@@ -49,6 +55,12 @@ func ReadNewest(ctx context.Context, gh ghRunner, repos []string, limit int) ([]
 			if l.State != "" && l.State != "OPEN" {
 				continue
 			}
+			if l.URL != "" {
+				if seen[l.URL] {
+					continue
+				}
+				seen[l.URL] = true
+			}
 			is := Issue{Repo: repo, Number: l.Number, Title: l.Title, State: "OPEN", URL: l.URL, CreatedAt: l.CreatedAt, Author: l.Author.Login}
 			for _, x := range l.Labels {
 				is.Labels = append(is.Labels, x.Name)
@@ -61,6 +73,22 @@ func ReadNewest(ctx context.Context, gh ghRunner, repos []string, limit int) ([]
 	}
 	SortNewest(all)
 	return all, nil
+}
+
+// uniqueRepos drops repeated repos, compared without case as GitHub does,
+// keeping the first spelling given and the order.
+func uniqueRepos(repos []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, r := range repos {
+		k := strings.ToLower(r)
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, r)
+	}
+	return out
 }
 
 // SortNewest orders issues newest first.

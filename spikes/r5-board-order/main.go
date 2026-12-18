@@ -118,7 +118,7 @@ func runNewest(ctx context.Context, gh ghRunner, repos []string, limit int, verb
 		return err
 	}
 	printIssues(stdout, issues, verbose)
-	fmt.Fprintf(stderr, "%d open issues from %d repo(s), newest first\n", len(issues), len(repos))
+	fmt.Fprintf(stderr, "%d open issues from %d repo(s), newest first\n", len(issues), len(uniqueRepos(repos)))
 	return nil
 }
 

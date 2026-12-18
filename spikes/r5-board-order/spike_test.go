@@ -337,6 +337,45 @@ func TestNewestFirstMergesRepos(t *testing.T) {
 	}
 }
 
+func TestNewestFirstListsEachIssueOnce(t *testing.T) {
+	want := []string{"acme/checkout#16", "acme/api#44", "acme/checkout#15", "acme/api#40",
+		"acme/checkout#12", "acme/checkout#9", "acme/api#38"}
+
+	// A repo given twice, in any case, is read once.
+	f := &fakeGH{t: t, respond: listRepos}
+	issues, err := ReadNewest(context.Background(), f.run, []string{"acme/checkout", "acme/api", "Acme/Checkout", "ACME/API"}, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := refs(issues); !reflect.DeepEqual(got, want) {
+		t.Errorf("repeated repo: issues = %v, want %v", got, want)
+	}
+	if len(f.calls) != 2 {
+		t.Errorf("repeated repo: %d gh calls, want 2", len(f.calls))
+	}
+
+	// An old repo name that GitHub redirects returns the same issues, which
+	// are kept under the first name given.
+	f = &fakeGH{t: t, respond: func(c call) reply {
+		for i, a := range c.args {
+			if a == "--repo" && c.args[i+1] == "acme/old-api" {
+				return reply{stdout: "list_api.json"}
+			}
+		}
+		return listRepos(c)
+	}}
+	issues, err = ReadNewest(context.Background(), f.run, []string{"acme/checkout", "acme/api", "acme/old-api"}, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := refs(issues); !reflect.DeepEqual(got, want) {
+		t.Errorf("renamed repo: issues = %v, want %v", got, want)
+	}
+	if len(f.calls) != 3 {
+		t.Errorf("renamed repo: %d gh calls, want 3", len(f.calls))
+	}
+}
+
 func TestNewestFirstErrors(t *testing.T) {
 	f := &fakeGH{t: t, respond: listRepos}
 	if _, err := ReadNewest(context.Background(), f.run, nil, 50); err == nil || !strings.Contains(err.Error(), "--repo") {
@@ -407,7 +446,8 @@ func TestCLIVerboseAndFlagsFirst(t *testing.T) {
 }
 
 func TestCLINoBoard(t *testing.T) {
-	code, out, errOut := runCLI(t, listRepos, "board", "--no-board", "--repo", "acme/api", "--repo", "acme/checkout", "--limit", "10")
+	// The repeated repo, in another case, is read once and counted once.
+	code, out, errOut := runCLI(t, listRepos, "board", "--no-board", "--repo", "acme/api", "--repo", "acme/checkout", "--repo", "ACME/Api", "--limit", "10")
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
