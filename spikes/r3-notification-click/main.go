@@ -229,14 +229,17 @@ func runOpen(e env, session string, stdout io.Writer) error {
 	s.Logf("open session=%s action=%s: %s", session, action, why)
 
 	if action == ActionRaise {
-		if err := s.AddRequest(Request{Session: session, At: e.now()}); err != nil {
-			return err
-		}
 		args, err := RaiseArgs(w)
 		if err != nil {
 			return err
 		}
-		return osascript(e, s, stdout, args)
+		// Write the request only once the raise worked, so the stand-in's
+		// "open session" line means its tab really came to the front, not
+		// just that a click ran (for example with Automation denied, -1743).
+		if err := osascript(e, s, stdout, args); err != nil {
+			return err
+		}
+		return s.AddRequest(Request{Session: session, At: e.now()})
 	}
 
 	bin, err := e.exe()

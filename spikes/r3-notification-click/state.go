@@ -53,13 +53,21 @@ func ParseITermSessionID(v string) (string, error) {
 }
 
 // DetectWindow builds the stand-in's WindowRef from its environment and tty.
+//
+// Inside tmux it ignores ITERM_SESSION_ID. A pane inherits the environment of
+// the client that created the tmux session, and tmux does not refresh
+// ITERM_SESSION_ID when the session is attached later from another tab or
+// another terminal, so the value can name a tab that does not show this pane,
+// or one that is closed. Such a ref fails Validate, so open starts a new
+// window rather than raising the wrong tab.
 func DetectWindow(getenv func(string) string, tty string) WindowRef {
 	w := WindowRef{App: getenv("TERM_PROGRAM"), InTmux: getenv("TMUX") != ""}
-	if id, err := ParseITermSessionID(getenv("ITERM_SESSION_ID")); err == nil {
-		w.ITermID = id
-		if w.App != AppTerminal {
-			// tmux overwrites TERM_PROGRAM but iTerm2's variable survives.
-			w.App = AppITerm2
+	if !w.InTmux {
+		if id, err := ParseITermSessionID(getenv("ITERM_SESSION_ID")); err == nil {
+			w.ITermID = id
+			if w.App != AppTerminal {
+				w.App = AppITerm2
+			}
 		}
 	}
 	if strings.HasPrefix(tty, "/dev/") {
@@ -73,16 +81,17 @@ func (w WindowRef) Validate() error {
 	if w.PID <= 0 {
 		return errors.New("no pid")
 	}
+	if w.InTmux {
+		// Inside tmux the tty is tmux's pane, not the terminal's tab, and
+		// ITERM_SESSION_ID may be left over from another tab (DetectWindow).
+		return errors.New("running inside tmux, so neither the tty nor ITERM_SESSION_ID names the terminal's tab")
+	}
 	switch w.App {
 	case AppITerm2:
 		if !uuidRe.MatchString(w.ITermID) {
 			return fmt.Errorf("iTerm2 session id %q is not a UUID", w.ITermID)
 		}
 	case AppTerminal:
-		if w.InTmux {
-			// Inside tmux the tty is tmux's pane, not Terminal.app's tab.
-			return errors.New("running inside tmux, so the tty is not Terminal.app's")
-		}
 		if !strings.HasPrefix(w.TTY, "/dev/tty") {
 			return fmt.Errorf("Terminal.app tty %q is not a /dev/tty path", w.TTY)
 		}
