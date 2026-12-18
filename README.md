@@ -13,7 +13,8 @@ The project follows spec-driven development: the product spec says what version 
 | [specs/001-focus-v1/spec.md](specs/001-focus-v1/spec.md) | Product spec: problem, actors, journeys, user stories, requirements, state rules, success criteria | Ready |
 | [specs/001-focus-v1/plan.md](specs/001-focus-v1/plan.md) | Technical plan: architecture, state engine, finish signals, interfaces, config, phases, risks | Ready |
 | [prototype/index.html](prototype/index.html) | Interactive interaction prototype of version 1 | For agreeing the interaction |
-| [spikes/](spikes/README.md) | Phase 0 throwaway spikes for risks R1 to R5, and their conventions | In progress |
+| [spikes/](spikes/README.md) | Phase 0 throwaway spikes for risks R1 to R5, and their conventions | Built; owner's manual checks pending |
+| [spikes/FINDINGS.md](spikes/FINDINGS.md) | Summary of the five spikes: results, proposed plan changes, Phase 1 inputs, open items | For the owner to decide |
 | `specs/001-focus-v1/tasks.md` | Task breakdown, starting with the Phase 0 spikes | Next |
 
 ## The interaction prototype

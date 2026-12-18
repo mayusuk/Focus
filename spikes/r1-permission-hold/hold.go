@@ -16,24 +16,33 @@ type Outcome struct {
 // the hold deadline passes or ctx ends. A deadline or a cancel counts as a
 // release: the hook exits without a decision, so if the agent is still there
 // it falls back to its own permission dialog.
+//
+// Wait takes an answer by claiming it (see Store.claim). Before it gives up
+// it withdraws the held request and then claims one last time, so an answer
+// written while the request was still held is always delivered: that is the
+// promise Store.Answer makes when it succeeds.
 func (s Store) Wait(ctx context.Context, p Pending, interval, hold time.Duration) Outcome {
 	deadline := time.NewTimer(hold)
 	defer deadline.Stop()
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
+	giveUp := func(reason string) Outcome {
+		s.withdraw(p.ID)
+		// One last look, so an answer written right before the withdraw counts.
+		if a, ok := s.claim(p.ID); ok {
+			return Outcome{Decision: a.Decision, Note: a.Note, Reason: "answered"}
+		}
+		return Outcome{Decision: Release, Reason: reason}
+	}
 	for {
-		if a, ok := s.answerFor(p.SessionID, p.ID); ok {
+		if a, ok := s.claim(p.ID); ok {
 			return Outcome{Decision: a.Decision, Note: a.Note, Reason: "answered"}
 		}
 		select {
 		case <-ctx.Done():
-			return Outcome{Decision: Release, Reason: "cancelled"}
+			return giveUp("cancelled")
 		case <-deadline.C:
-			// One last look, so an answer written right at the deadline counts.
-			if a, ok := s.answerFor(p.SessionID, p.ID); ok {
-				return Outcome{Decision: a.Decision, Note: a.Note, Reason: "answered"}
-			}
-			return Outcome{Decision: Release, Reason: "deadline"}
+			return giveUp("deadline")
 		case <-tick.C:
 		}
 	}
