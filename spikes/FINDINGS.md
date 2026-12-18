@@ -37,7 +37,7 @@ Each change names the section of [`specs/001-focus-v1/plan.md`](../specs/001-foc
 
 - **Section:** Data and state, `focus.db` table `ui`.
 - **Now:** "The running TUI's process, its window, and whether it is in front".
-- **Should say:** the TUI's pid; a heartbeat time, so a dead or reused pid never gets a raise; the terminal's app (`TERM_PROGRAM`) and bundle ID; its tty; for iTerm2, the session UUID (the part of `ITERM_SESSION_ID` after the colon, not the `wNtNpN` index); whether focus reporting is available; and the front state with its source (focus event, tmux hook or fallback).
+- **Should say:** the TUI's pid; a heartbeat time, so a dead or reused pid never gets a raise; the terminal's app (`TERM_PROGRAM`) and bundle ID; its tty; for iTerm2, the session UUID (the part of `ITERM_SESSION_ID` after the colon, not the `wNtNpN` index, and never taken from inside tmux, where it can be left over from another tab); whether focus reporting is available; and the front state with its source (focus event, tmux hook or fallback).
 
 ### 4. The Automation permission (R3, R4) — owner decision
 
