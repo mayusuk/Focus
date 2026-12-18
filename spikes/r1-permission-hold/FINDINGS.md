@@ -44,14 +44,21 @@ The spike is one Go program, `r1-permission-hold`, with three commands:
     signal (SIGINT, SIGTERM, SIGHUP), or its parent process going away: exits
     0 with no output, so the agent carries on with its own permission flow;
   - a payload it cannot parse: one error line on stderr, exit 1, nothing held.
-  It removes its pending and answer files on every way out.
+  It takes an answer by moving it to `delivered/<request>.json` (kept, like
+  `hook.log`, as a record). Before it gives up on a deadline or a signal it
+  removes its pending file and then looks for an answer one last time. It
+  removes its pending and answer files on every way out.
 - `answer <request|session> allow|deny|release [note...]`: stands in for the
   peek panel (allow, deny) and for attach (release). It takes a request ID,
   or a session ID when that session has only one request held; with more than
   one held it fails and names their request IDs. It answers only a request
   that is held right now, bound to its request ID. An answer that comes after
   a release or a deadline fails with "no held permission request", so it can
-  never answer the session's next request.
+  never answer the session's next request. `answer` succeeds exactly when the
+  hook gets the answer: if the request is gone once the answer is written, it
+  removes the answer, and if the hook moved it to `delivered/` first, the
+  answer went through. So an answer the hook took just before exiting is not
+  reported as failed, and one it never saw is not reported as sent.
 - `pending`: lists held requests (request ID, session, agent, summary, time
   held), as the panel would.
 
@@ -90,6 +97,7 @@ shell smoke test that called the built binary the way an agent does (`sh -c
 | allow and deny (with and without a note) per agent, answered after 3 poll intervals | `TestHookAnswers`, 8 cases |
 | release: exit 0, no output, nothing left behind | `TestHookAnswers/*/release` |
 | An answer after a release is refused and does not answer the next request | `TestAnswerAfterRelease`, `TestWaitIgnoresAnswerToEarlierRequest` |
+| An answer racing the hook's exit is reported as sent exactly when the hook took it | `TestSettle`, `TestAnswerAgreesWithHook` |
 | No answer before the deadline: silent release | `TestHookDeadlineReleases` |
 | Malformed payload: one stderr line, exit 1, nothing held | `TestHookMalformedPayload` |
 | Interrupt or exit: the hook releases and cleans up | `TestHookCancelled`; smoke test below |
@@ -234,6 +242,10 @@ What Phase 1's `focus hook` should take from the spike:
   native dialog rather than a lost request.
 - Bind each answer to a request ID, and refuse an answer when nothing is held,
   so a late panel answer can never approve the session's next request.
+- Tell the panel the truth about an answer that races the hook's exit: the
+  hook claims an answer atomically (in SQLite, one conditional `UPDATE`), withdraws the request before its last look when it gives up,
+  and the panel's answer succeeds only if the request was still held or the
+  hook claimed that answer.
 - Key held requests by request ID, not session: one session can hold several
   requests at once (parallel tool calls, subagents), and the panel must show
   and answer each one.

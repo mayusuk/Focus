@@ -190,10 +190,13 @@ func (s Store) ListPending() ([]Pending, error) {
 	return out, nil
 }
 
-// Answer answers the held request that target names (see Find). It fails
-// when nothing is held, so an answer that comes after a release or a timeout
-// is never kept around. If the request is released while the answer is being
-// written, the answer is removed again.
+// Answer answers the held request that target names (see Find). It succeeds
+// only when the hook takes the answer, or is certain to: the request was
+// still held once the answer was written (the hook claims once more after it
+// withdraws, see Wait), or the hook has already claimed it. It fails when
+// nothing is held, so an answer that comes after a release or a timeout is
+// never kept around: if the request is withdrawn while the answer is being
+// written and the hook did not claim it, the answer is removed again.
 func (s Store) Answer(target string, d Decision, note string, now time.Time) (Pending, error) {
 	p, err := s.Find(target)
 	if err != nil {
@@ -203,17 +206,57 @@ func (s Store) Answer(target string, d Decision, note string, now time.Time) (Pe
 	if err := writeJSON(s.answerPath(p.ID), a); err != nil {
 		return Pending{}, err
 	}
-	if _, err := os.Stat(s.pendingPath(p.ID)); errors.Is(err, fs.ErrNotExist) {
-		os.Remove(s.answerPath(p.ID))
-		return Pending{}, ErrNoPending
+	if err := s.settle(a); err != nil {
+		return Pending{}, err
 	}
 	return p, nil
 }
 
-// answerFor returns the answer to request id, or false if there is none yet.
-func (s Store) answerFor(id string) (Answer, bool) {
+// settle decides whether answer a, just written, reaches its hook: nil if it
+// does, ErrNoPending (with the answer removed) if it does not.
+func (s Store) settle(a Answer) error {
+	id := a.RequestID
+	if _, err := os.Stat(s.pendingPath(id)); !errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	// The request is gone: either the hook took this answer and exited, or it
+	// gave up first. Removing the answer settles which, since only one of the
+	// remove and the hook's claim (a rename) can win.
+	if err := os.Remove(s.answerPath(id)); err == nil {
+		return ErrNoPending
+	}
+	var got Answer
+	if err := readJSON(s.deliveredPath(id), &got); err == nil && got.RequestID == id && got.Answered.Equal(a.Answered) {
+		return nil
+	}
+	return ErrNoPending
+}
+
+func (s Store) deliveredPath(id string) string {
+	return filepath.Join(s.Dir, "delivered", fileKey(id)+".json")
+}
+
+// withdraw removes a held request, so no new answer is accepted for it.
+func (s Store) withdraw(id string) {
+	os.Remove(s.pendingPath(id))
+}
+
+// claim takes the answer to request id, or returns false if there is none
+// yet. It moves answers/<id>.json to delivered/<id>.json, so Answer can tell
+// an answer the hook took from one it never saw. delivered/ is kept, like
+// hook.log, as a record of what each request was answered with.
+func (s Store) claim(id string) (Answer, bool) {
 	var a Answer
 	if err := readJSON(s.answerPath(id), &a); err != nil || a.RequestID != id {
+		return Answer{}, false
+	}
+	if err := os.MkdirAll(filepath.Dir(s.deliveredPath(id)), 0o700); err != nil {
+		return Answer{}, false
+	}
+	if err := os.Rename(s.answerPath(id), s.deliveredPath(id)); err != nil {
+		return Answer{}, false
+	}
+	if err := readJSON(s.deliveredPath(id), &a); err != nil || a.RequestID != id {
 		return Answer{}, false
 	}
 	return a, true
