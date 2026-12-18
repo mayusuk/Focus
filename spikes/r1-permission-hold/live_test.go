@@ -64,7 +64,7 @@ func TestLiveClaudeHoldAndAllow(t *testing.T) {
 	}
 	t.Logf("held: %s", held.Summary)
 	time.Sleep(10 * time.Second) // well past several poll intervals
-	if _, err := s.Answer(held.SessionID, Allow, "", time.Now()); err != nil {
+	if _, err := s.Answer(held.ID, Allow, "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-done; err != nil {

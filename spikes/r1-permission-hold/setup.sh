@@ -31,7 +31,7 @@ Codex, with a throwaway CODEX_HOME (log in once inside it, then trust the hook i
 
 Answer from another terminal:
   "\$FOCUS_SPIKE_BIN" pending
-  "\$FOCUS_SPIKE_BIN" answer <session> allow|deny|release [note]
+  "\$FOCUS_SPIKE_BIN" answer <request|session> allow|deny|release [note]
   tail -f "\$FOCUS_SPIKE_DIR/hook.log"
 
 Clean up afterwards: rm -rf "$FOCUS_SPIKE_DIR"

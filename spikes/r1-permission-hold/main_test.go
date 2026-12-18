@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,15 +51,21 @@ func startHook(ctx context.Context, t *testing.T, dir, agent string, payload []b
 // waitHeld waits until a request is held for session and returns it.
 func waitHeld(t *testing.T, s Store, session string) Pending {
 	t.Helper()
+	return waitHeldN(t, s, session, 1)[0]
+}
+
+// waitHeldN waits until n requests are held for session and returns them.
+func waitHeldN(t *testing.T, s Store, session string, n int) []Pending {
+	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if p, err := s.PendingFor(session); err == nil {
-			return p
+		if ps, err := s.PendingFor(session); err == nil && len(ps) == n {
+			return ps
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	t.Fatalf("no request held for %s", session)
-	return Pending{}
+	t.Fatalf("%d requests not held for %s", n, session)
+	return nil
 }
 
 func answer(t *testing.T, dir, session string, args ...string) (int, string, string) {
@@ -250,7 +257,8 @@ func TestWaitIgnoresAnswerToEarlierRequest(t *testing.T) {
 	if _, err := s.Answer(req.SessionID, Allow, "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	// A new request for the session starts; the old answer is dropped.
+	s.Clear(old.ID) // the old hook exits
+	// A new request for the session starts; the old answer does not match it.
 	p, err := s.Hold(req, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -262,7 +270,7 @@ func TestWaitIgnoresAnswerToEarlierRequest(t *testing.T) {
 		t.Errorf("outcome = %+v, want a deadline release", out)
 	}
 	// Even if an old answer file is written later, it does not match.
-	if err := writeJSON(s.answerPath(req.SessionID), Answer{RequestID: old.ID, Decision: Allow}); err != nil {
+	if err := writeJSON(s.answerPath(p.ID), Answer{RequestID: old.ID, Decision: Allow}); err != nil {
 		t.Fatal(err)
 	}
 	if out := s.Wait(context.Background(), p, testPoll, 3*testPoll); out.Reason != "deadline" {
@@ -309,6 +317,194 @@ func TestTwoSessionsHeldAtOnce(t *testing.T) {
 	}
 	wg.Wait()
 	assertNothingHeld(t, s)
+}
+
+// TestTwoRequestsInOneSession is two permission requests held at once in the
+// same session, as parallel tool calls or subagents make them. Each is held
+// under its own request ID and gets its own answer; neither overwrites the
+// other.
+func TestTwoRequestsInOneSession(t *testing.T) {
+	dir := t.TempDir()
+	s := Store{Dir: dir}
+	payload := readTestdata(t, "claude-permission-request.json")
+	a := startHook(context.Background(), t, dir, "claude", payload, time.Minute)
+	b := startHook(context.Background(), t, dir, "claude", payload, time.Minute)
+	ps := waitHeldN(t, s, "abc123", 2)
+	if ps[0].ID == ps[1].ID {
+		t.Fatalf("both requests share ID %s", ps[0].ID)
+	}
+
+	// pending lists both, each with its request ID.
+	var stdout, stderr bytes.Buffer
+	if code := run(context.Background(), []string{"pending"}, nil, &stdout, &stderr, testEnv(dir, time.Minute)); code != 0 {
+		t.Fatalf("pending: %s", stderr.String())
+	}
+	for _, p := range ps {
+		if !strings.Contains(stdout.String(), p.ID+"\tabc123\tclaude\t") {
+			t.Errorf("pending = %q, want a line for request %s", stdout.String(), p.ID)
+		}
+	}
+
+	// Answering by session is ambiguous now, and answers neither.
+	code, _, stderr2 := answer(t, dir, "abc123", "allow")
+	if code != 1 || !strings.Contains(stderr2, "answer by request ID") || !strings.Contains(stderr2, ps[0].ID) || !strings.Contains(stderr2, ps[1].ID) {
+		t.Errorf("answer by session: exit %d stderr %q, want an ambiguity error naming both IDs", code, stderr2)
+	}
+
+	// Answer each by request ID, with different decisions.
+	if code, out, stderr := answer(t, dir, ps[0].ID, "deny", "first"); code != 0 || !strings.Contains(out, ps[0].ID) {
+		t.Fatalf("deny %s: exit %d stdout %q stderr %q", ps[0].ID, code, out, stderr)
+	}
+	// One request left: the session alone names it again.
+	waitHeld(t, s, "abc123")
+	if code, _, stderr := answer(t, dir, "abc123", "allow"); code != 0 {
+		t.Fatalf("allow by session: %s", stderr)
+	}
+
+	got := map[string]int{}
+	for _, ch := range []<-chan hookResult{a, b} {
+		r := <-ch
+		if r.code != 0 {
+			t.Fatalf("hook exit %d: %s", r.code, r.stderr)
+		}
+		d := decisionOf(t, r.stdout)
+		got[d.Behavior+" "+d.Message]++
+	}
+	if got["deny first"] != 1 || got["allow "] != 1 {
+		t.Errorf("decisions = %v, want one deny \"first\" and one allow", got)
+	}
+	assertNothingHeld(t, s)
+}
+
+func TestFindByRequestOrSession(t *testing.T) {
+	s := Store{Dir: t.TempDir()}
+	req, _ := ParseRequest("codex", readTestdata(t, "codex-permission-request.json"))
+	if _, err := s.Find(req.SessionID); !errors.Is(err, ErrNoPending) {
+		t.Errorf("Find with nothing held: %v, want ErrNoPending", err)
+	}
+	p, err := s.Hold(req, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{p.ID, req.SessionID} {
+		if got, err := s.Find(target); err != nil || got.ID != p.ID {
+			t.Errorf("Find(%q) = %+v, %v; want request %s", target, got, err, p.ID)
+		}
+	}
+	if _, err := s.Hold(req, time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Find(req.SessionID); !errors.Is(err, ErrAmbiguous) {
+		t.Errorf("Find by session with two held: %v, want ErrAmbiguous", err)
+	}
+	if got, err := s.Find(p.ID); err != nil || got.ID != p.ID {
+		t.Errorf("Find by request ID with two held = %+v, %v", got, err)
+	}
+	s.Clear(p.ID)
+	if _, err := s.Find(p.ID); !errors.Is(err, ErrNoPending) {
+		t.Errorf("Find cleared request: %v, want ErrNoPending", err)
+	}
+}
+
+// TestSettle covers what Answer decides once its answer is written, for each
+// way the hook can have moved on in the meantime.
+func TestSettle(t *testing.T) {
+	req, _ := ParseRequest("claude", readTestdata(t, "claude-permission-request.json"))
+	cases := []struct {
+		name string
+		hook func(s Store, id string) // what the hook did after the answer was written
+		want error
+	}{
+		{"still held", func(Store, string) {}, nil},
+		// The hook's poll took the answer and it exited, before Answer looked.
+		{"claimed and cleared", func(s Store, id string) {
+			if _, ok := s.claim(id); !ok {
+				t.Fatal("claim failed")
+			}
+			s.Clear(id)
+		}, nil},
+		// The hook gave up (deadline or cancel) but its last look took it.
+		{"withdrawn then claimed", func(s Store, id string) {
+			s.withdraw(id)
+			if _, ok := s.claim(id); !ok {
+				t.Fatal("claim failed")
+			}
+		}, nil},
+		// The hook withdrew and has not looked again yet: Answer wins.
+		{"withdrawn, not claimed", func(s Store, id string) { s.withdraw(id) }, ErrNoPending},
+		// The hook gave up and cleaned up without ever seeing the answer.
+		{"cleared, not claimed", func(s Store, id string) { s.Clear(id) }, ErrNoPending},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := Store{Dir: t.TempDir()}
+			p, err := s.Hold(req, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := Answer{RequestID: p.ID, Decision: Allow, Answered: time.Now().UTC()}
+			if err := writeJSON(s.answerPath(p.ID), a); err != nil {
+				t.Fatal(err)
+			}
+			c.hook(s, p.ID)
+			if err := s.settle(a); !errors.Is(err, c.want) {
+				t.Fatalf("settle = %v, want %v", err, c.want)
+			}
+			if c.want != nil {
+				if _, ok := s.claim(p.ID); ok {
+					t.Error("a refused answer can still be claimed")
+				}
+			}
+		})
+	}
+
+	// An older answer the hook took does not vouch for a newer one.
+	s := Store{Dir: t.TempDir()}
+	p, err := s.Hold(req, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := Answer{RequestID: p.ID, Decision: Deny, Answered: time.Now().UTC()}
+	if err := writeJSON(s.answerPath(p.ID), old); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.claim(p.ID); !ok {
+		t.Fatal("claim failed")
+	}
+	s.Clear(p.ID)
+	newer := Answer{RequestID: p.ID, Decision: Allow, Answered: old.Answered.Add(time.Second)}
+	if err := s.settle(newer); !errors.Is(err, ErrNoPending) {
+		t.Errorf("settle with only an older answer delivered = %v, want ErrNoPending", err)
+	}
+}
+
+// TestAnswerAgreesWithHook races answers against hooks whose hold ends at
+// about the same moment: Answer must succeed exactly when the hook delivers
+// the answer, never report a delivered answer as failed or the reverse.
+func TestAnswerAgreesWithHook(t *testing.T) {
+	req, _ := ParseRequest("claude", readTestdata(t, "claude-permission-request.json"))
+	for i := 0; i < 200; i++ {
+		s := Store{Dir: t.TempDir()}
+		p, err := s.Hold(req, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		hold := time.Duration(i%10) * 100 * time.Microsecond
+		done := make(chan Outcome, 1)
+		go func() {
+			defer s.Clear(p.ID)
+			done <- s.Wait(context.Background(), p, 50*time.Microsecond, hold)
+		}()
+		time.Sleep(time.Duration(i%7) * 100 * time.Microsecond)
+		_, aerr := s.Answer(p.ID, Allow, "", time.Now())
+		if aerr != nil && !errors.Is(aerr, ErrNoPending) {
+			t.Fatal(aerr)
+		}
+		out := <-done
+		if delivered := out.Reason == "answered"; delivered != (aerr == nil) {
+			t.Fatalf("run %d: hook outcome %+v but Answer returned %v", i, out, aerr)
+		}
+	}
 }
 
 func TestRunUsage(t *testing.T) {
