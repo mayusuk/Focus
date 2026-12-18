@@ -39,8 +39,11 @@ Before you push, run the checks CI runs:
 brew install tmux           # once: the integration tests drive real tmux
 scripts/check.sh            # gofmt, vet, build, and all tests with -race
 scripts/check.sh --stress 5 # also reruns your changed packages' tests 5 times, as CI does on a PR
+scripts/check.sh --unit     # everything but the integration tests, for sandboxed agent runs
 ```
 
-Plain `go test ./...` skips the tmux and pseudo-terminal tests when tmux is missing. The script runs them the way CI does, so they fail instead of skipping.
+The integration tests drive real tmux on pseudo-terminals and are built only with `-tags integration`. Plain `go test ./...` skips them and says so. With the tag, which the script and CI use, a missing tmux or pseudo-terminal fails the test instead of skipping it.
+
+Use `--unit` in an agent-loop run. Its Claude Code sandbox denies pseudo-terminals and Unix sockets, so tmux can't run there even when it's installed. CI runs the integration tests on every pull request.
 
 The specs were exported from their working copies in Claude Docs on 2026-11-15.

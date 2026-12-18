@@ -347,11 +347,24 @@ func testExe(t *testing.T) string {
 	return exe
 }
 
+// integrationOnly skips t unless the tests were built with -tags integration.
+// The tests that call it drive real tmux on pseudo-terminals, which a
+// sandboxed agent-loop run can't open. scripts/check.sh and CI build with the
+// tag, and there a missing tmux or pseudo-terminal fails the test rather
+// than skipping it, so a skip can't hide a broken spike.
+func integrationOnly(t *testing.T) {
+	t.Helper()
+	if !integration {
+		t.Skip("integration test: needs tmux and a pseudo-terminal; run it with -tags integration (scripts/check.sh)")
+	}
+}
+
 func requireTmux(t *testing.T) string {
 	t.Helper()
+	integrationOnly(t)
 	path, err := exec.LookPath("tmux")
 	if err != nil {
-		skipOutsideCI(t, "tmux not on PATH")
+		t.Fatal("tmux not on PATH")
 	}
 	return path
 }
@@ -361,21 +374,12 @@ func tmuxVersion(path string) string {
 	return strings.TrimSpace(string(out)) + " (" + path + ")"
 }
 
-// skipOutsideCI skips the test, except in CI, where tmux and a pseudo-terminal
-// must be available and a skip would hide a broken spike.
-func skipOutsideCI(t *testing.T, reason string) {
-	t.Helper()
-	if os.Getenv("CI") != "" {
-		t.Fatal(reason + " (CI must run this test)")
-	}
-	t.Skip(reason)
-}
-
 func openTestPTY(t *testing.T) (master, slave *os.File) {
 	t.Helper()
+	integrationOnly(t)
 	master, slave, err := openPTY()
 	if err != nil {
-		skipOutsideCI(t, fmt.Sprintf("no pseudo-terminal: %v", err))
+		t.Fatalf("no pseudo-terminal: %v", err)
 	}
 	t.Cleanup(func() { master.Close() })
 	if err := setWinsize(slave, 24, 80); err != nil {
