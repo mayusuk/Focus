@@ -2,6 +2,8 @@
 
 Each spike proves one of the risks R1 to R5 in [plan.md, Risks and spikes](../specs/001-focus-v1/plan.md#risks-and-spikes) with a throwaway demo, or shows that the plan must change before Phase 1. Every spike follows the conventions below.
 
+**[FINDINGS.md](FINDINGS.md) summarises all five spikes**: each one's result, the plan changes they propose, the inputs for Phase 1, and the open items, including the manual checks still to run.
+
 ## Folder
 
 - One folder per risk: `spikes/<risk>-<name>/`, for example `spikes/r2-ctrl-c-detach/`.
