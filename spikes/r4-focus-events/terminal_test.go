@@ -151,6 +151,32 @@ func TestExitedWithinZeroAfterExit(t *testing.T) {
 	}
 }
 
+// TestEvidenceGoesToStepSummary checks that results reach the GitHub Actions
+// job summary, where a passing run shows them without -v (review finding F3
+// on #18: FINDINGS.md deferred to a CI log that never printed them).
+func TestEvidenceGoesToStepSummary(t *testing.T) {
+	summary := filepath.Join(t.TempDir(), "summary.md")
+	if err := os.WriteFile(summary, []byte("earlier\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GITHUB_STEP_SUMMARY", summary)
+	evidence(t, "focus-%s: hook %s fired: %v", "out", "pane-focus-out", true)
+	got, err := os.ReadFile(summary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "earlier\n- R4 spike: TestEvidenceGoesToStepSummary: focus-out: hook pane-focus-out fired: true\n"
+	if string(got) != want {
+		t.Errorf("summary = %q, want %q", got, want)
+	}
+
+	t.Setenv("GITHUB_STEP_SUMMARY", "")
+	evidence(t, "not written anywhere") // must not panic
+	if got2, _ := os.ReadFile(summary); string(got2) != want {
+		t.Errorf("summary changed with GITHUB_STEP_SUMMARY empty: %q", got2)
+	}
+}
+
 func TestProgramCommandLeavesOutEmptyValues(t *testing.T) {
 	got := strings.Join(programCommand("/bin/r4", "/l", "", "iTerm.app", "", time.Second, true), " ")
 	want := "env FOCUS_R4_AS_MAIN=1 /bin/r4 program -log /l -label tmux -term-program iTerm.app -probe-every 1s -ask-tab"
@@ -180,7 +206,7 @@ func TestProgramOnPTY(t *testing.T) {
 	start := time.Now()
 	write(t, master, focusOut)
 	waitLog(t, logPath, srcProgram, "blur")
-	t.Logf("blur logged %v after the terminal sent it", time.Since(start).Round(time.Microsecond))
+	evidence(t, "blur logged %v after the terminal sent it", time.Since(start).Round(time.Microsecond))
 	write(t, master, "x"+focusIn)
 	waitLog(t, logPath, srcProgram, "focus")
 	waitFor(t, "the screen to show IN FRONT", func() bool { return bytes.Contains(screen.Bytes(), []byte("IN FRONT")) })
@@ -267,7 +293,7 @@ func TestTmuxPassesFocusEvents(t *testing.T) {
 	start := time.Now()
 	write(t, master, focusOut)
 	waitLogAfter(t, logPath, before, srcProgram, "blur")
-	t.Logf("blur reached the program in the pane %v after the terminal sent it", time.Since(start).Round(time.Microsecond))
+	evidence(t, "blur reached the program in the pane %v after the terminal sent it", time.Since(start).Round(time.Microsecond))
 	time.Sleep(500 * time.Millisecond) // hooks run in the background (run-shell -b)
 	out := mustReadLog(t, logPath)[before:]
 	before += len(out)
@@ -275,22 +301,22 @@ func TestTmuxPassesFocusEvents(t *testing.T) {
 	start = time.Now()
 	write(t, master, focusIn)
 	waitLogAfter(t, logPath, before, srcProgram, "focus")
-	t.Logf("focus reached the program in the pane %v after the terminal sent it", time.Since(start).Round(time.Microsecond))
+	evidence(t, "focus reached the program in the pane %v after the terminal sent it", time.Since(start).Round(time.Microsecond))
 	time.Sleep(500 * time.Millisecond)
 	in := mustReadLog(t, logPath)[before:]
 
-	t.Logf("tmux: %s", tmuxVersion(tmuxPath))
+	evidence(t, "tmux: %s", tmuxVersion(tmuxPath))
 	t.Logf("after the terminal sent focus-out:\n%s", formatRecords(out))
 	t.Logf("after the terminal sent focus-in:\n%s", formatRecords(in))
-	// Which hooks fire is what the spike wants to find out, so the test logs
-	// each one. It requires the client hooks, which Focus would use, and
-	// that they name the client's tty.
+	// Which hooks fire is what the spike wants to find out, so the test
+	// records each one, in the CI job summary too. It requires the client
+	// hooks, which Focus would use, and that they name the client's tty.
 	for _, c := range []struct {
 		recs []logRecord
 		dir  string
 	}{{out, "out"}, {in, "in"}} {
 		for _, hook := range []string{"client-focus-" + c.dir, "pane-focus-" + c.dir} {
-			t.Logf("focus-%s: hook %s fired: %v", c.dir, hook, hasRecord(c.recs, srcTmuxHook, hook))
+			evidence(t, "focus-%s: hook %s fired: %v", c.dir, hook, hasRecord(c.recs, srcTmuxHook, hook))
 		}
 		if !hasRecord(c.recs, srcTmuxHook, "client-focus-"+c.dir) {
 			t.Errorf("hook client-focus-%s did not fire", c.dir)
@@ -301,6 +327,31 @@ func TestTmuxPassesFocusEvents(t *testing.T) {
 			t.Errorf("hook %s logged %q, want the client's tty first", r.Event, r.Detail)
 		}
 	}
+}
+
+// evidence logs a result and, in GitHub Actions, also writes it to the job
+// summary. go test prints t.Logf output only with -v or for a failing test,
+// so on a passing CI run the summary is where the tmux version, the
+// latencies and which hooks fired show up (FINDINGS.md, Result).
+func evidence(t *testing.T, format string, args ...any) {
+	t.Helper()
+	msg := fmt.Sprintf(format, args...)
+	t.Log(msg)
+	appendSummary(t.Name() + ": " + msg)
+}
+
+// appendSummary adds a line to $GITHUB_STEP_SUMMARY when it is set.
+func appendSummary(line string) {
+	path := os.Getenv("GITHUB_STEP_SUMMARY")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "- R4 spike: %s\n", line)
 }
 
 func hasRecord(recs []logRecord, source, event string) bool {
