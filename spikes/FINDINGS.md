@@ -1,6 +1,6 @@
 # Phase 0 findings: R1 to R5
 
-This page summarises the five Phase 0 spikes for the owner. Each spike's own `FINDINGS.md` has the full evidence. Phase 0 is done when "each spike has a working throwaway demo, or the plan changes" ([plan.md, Delivery phases](../specs/001-focus-v1/plan.md#delivery-phases)). Each spike has a working demo. Four of the five call for changes to the plan, listed below for the owner to accept or reject. This task does not edit `plan.md` or `spec.md`.
+This page summarises the five Phase 0 spikes for the owner. Each spike's own `FINDINGS.md` has the full evidence. Phase 0 is done when "each spike has a working throwaway demo, or the plan changes" ([plan.md, Delivery phases](../specs/001-focus-v1/plan.md#delivery-phases)). Each spike has a working demo, and all five call for changes to the plan, listed below for the owner to accept or reject. R1, R3 and R4 work only with those changes. R2 and R5 work as the plan describes, but their changes (6 and 8, and parts of 9) still add detail to the plan, and each of 6 and 8 carries an owner decision. This task does not edit `plan.md` or `spec.md`.
 
 Collected on 2026-12-17 from the spikes as merged (PRs #12, #14, #16, #18 and #19). Every spike PR passed the CI `test` job.
 
@@ -20,7 +20,7 @@ None of the owner's manual checks has been run yet. So for R1, R3 and R4, which 
 
 Each change names the section of [`specs/001-focus-v1/plan.md`](../specs/001-focus-v1/plan.md) it touches, what that section says now, and what the spikes suggest it should say. They are proposals: the owner decides, and edits `plan.md` (and `spec.md`, where noted). Items marked **owner decision** need a choice, not just wording.
 
-### 1. Go 1.26 for Bubble Tea v2 (R4)
+### 1. Go 1.26 for Bubble Tea v2 (R4) — owner decision, decided
 
 - **Sections:** Technical context ("Language", "Terminal UI"); Key decisions K1.
 - **Now:** "Go" and "Go with Bubble Tea v2 (*decided*)". `go.mod` says `go 1.25`.
@@ -123,10 +123,16 @@ set-hook -g client-focus-out "run-shell -b \"<focus> hook tmux client-focus-out 
 
 ### `internal/agent/claude` and `internal/agent/codex` (R1)
 
-Hook entry, from [r1-permission-hold/settings/](r1-permission-hold/settings/) (the same shape for `~/.claude/settings.json` and `~/.codex/hooks.json`):
+Hook entry, from [r1-permission-hold/settings/](r1-permission-hold/settings/). The shape is the same for both agents; only the `focus hook` argument differs. In `~/.claude/settings.json`:
 
 ```json
 {"hooks":{"PermissionRequest":[{"matcher":"*","hooks":[{"type":"command","command":"<focus> hook claude","timeout":3600}]}]}}
+```
+
+In `~/.codex/hooks.json`:
+
+```json
+{"hooks":{"PermissionRequest":[{"matcher":"*","hooks":[{"type":"command","command":"<focus> hook codex","timeout":3600}]}]}}
 ```
 
 - Payload fields read: `session_id`, `hook_event_name`, `tool_name`, `tool_input` (plus `cwd`, `transcript_path`; Claude Code adds `permission_mode` and `permission_suggestions`, Codex adds `turn_id` and `model`). Samples: [r1-permission-hold/testdata/](r1-permission-hold/testdata/) (hand-built, not captured).
