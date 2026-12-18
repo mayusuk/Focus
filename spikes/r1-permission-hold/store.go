@@ -9,14 +9,17 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
 
 // Store keeps held requests and their answers as small JSON files in a spike
-// directory: pending/<session>.json and answers/<session>.json. Phase 1 uses
-// the SQLite requests table instead (plan.md K10); files are enough to prove
-// the hold.
+// directory: pending/<request>.json and answers/<request>.json. Files are
+// keyed by request ID, not session ID, so two requests held at once in one
+// session (parallel tool calls, or subagents sharing the session) each wait
+// for their own answer. Phase 1 uses the SQLite requests table instead
+// (plan.md K10); files are enough to prove the hold.
 type Store struct{ Dir string }
 
 // Pending is a held request, as the panel would show it.
@@ -39,26 +42,30 @@ type Answer struct {
 	Answered  time.Time `json:"answered"`
 }
 
-// ErrNoPending means no request is held for the session.
+// ErrNoPending means no request is held for the session or request ID.
 var ErrNoPending = errors.New("no held permission request for this session")
 
-// fileKey turns a session ID into a safe file name.
-func fileKey(session string) string {
+// ErrAmbiguous means a session has more than one request held, so an answer
+// must name the request ID.
+var ErrAmbiguous = errors.New("more than one permission request held for this session; answer by request ID")
+
+// fileKey turns an ID into a safe file name.
+func fileKey(id string) string {
 	return strings.Map(func(r rune) rune {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
 			return r
 		}
 		return '_'
-	}, session)
+	}, id)
 }
 
-func (s Store) pendingPath(session string) string {
-	return filepath.Join(s.Dir, "pending", fileKey(session)+".json")
+func (s Store) pendingPath(id string) string {
+	return filepath.Join(s.Dir, "pending", fileKey(id)+".json")
 }
 
-func (s Store) answerPath(session string) string {
-	return filepath.Join(s.Dir, "answers", fileKey(session)+".json")
+func (s Store) answerPath(id string) string {
+	return filepath.Join(s.Dir, "answers", fileKey(id)+".json")
 }
 
 // writeJSON writes v atomically, so a reader never sees half a file.
@@ -100,8 +107,8 @@ func newID() string {
 	return hex.EncodeToString(b)
 }
 
-// Hold records a held request. Any answer left over from an earlier request
-// of the same session is dropped first, so it cannot answer this one.
+// Hold records a held request under a fresh request ID. Requests already
+// held for the same session are left alone: each waits for its own answer.
 func (s Store) Hold(req Request, now time.Time) (Pending, error) {
 	p := Pending{
 		ID:        newID(),
@@ -113,35 +120,60 @@ func (s Store) Hold(req Request, now time.Time) (Pending, error) {
 		PID:       os.Getpid(),
 		Created:   now.UTC(),
 	}
-	if err := os.Remove(s.answerPath(req.SessionID)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	return p, writeJSON(s.pendingPath(p.ID), p)
+}
+
+// Clear removes a held request and its answer.
+func (s Store) Clear(id string) {
+	os.Remove(s.pendingPath(id))
+	os.Remove(s.answerPath(id))
+}
+
+// PendingFor returns the requests held for a session, oldest first.
+func (s Store) PendingFor(session string) ([]Pending, error) {
+	all, err := s.ListPending()
+	if err != nil {
+		return nil, err
+	}
+	var out []Pending
+	for _, p := range all {
+		if p.SessionID == session {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// Find returns the held request that target names: a request ID, or a
+// session ID with exactly one request held. A session with several held
+// requests is ErrAmbiguous; nothing held is ErrNoPending.
+func (s Store) Find(target string) (Pending, error) {
+	var p Pending
+	err := readJSON(s.pendingPath(target), &p)
+	if err == nil && p.ID == target {
+		return p, nil
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return Pending{}, err
 	}
-	return p, writeJSON(s.pendingPath(req.SessionID), p)
-}
-
-// Clear removes a held request and its answer, if they still belong to id.
-func (s Store) Clear(session, id string) {
-	var p Pending
-	if err := readJSON(s.pendingPath(session), &p); err == nil && p.ID == id {
-		os.Remove(s.pendingPath(session))
+	ps, err := s.PendingFor(target)
+	if err != nil {
+		return Pending{}, err
 	}
-	var a Answer
-	if err := readJSON(s.answerPath(session), &a); err == nil && a.RequestID == id {
-		os.Remove(s.answerPath(session))
-	}
-}
-
-// PendingFor returns the request held for a session.
-func (s Store) PendingFor(session string) (Pending, error) {
-	var p Pending
-	err := readJSON(s.pendingPath(session), &p)
-	if errors.Is(err, fs.ErrNotExist) {
+	switch len(ps) {
+	case 0:
 		return Pending{}, ErrNoPending
+	case 1:
+		return ps[0], nil
 	}
-	return p, err
+	ids := make([]string, len(ps))
+	for i, p := range ps {
+		ids[i] = p.ID
+	}
+	return Pending{}, fmt.Errorf("%w (%s)", ErrAmbiguous, strings.Join(ids, ", "))
 }
 
-// ListPending returns every held request.
+// ListPending returns every held request, oldest first.
 func (s Store) ListPending() ([]Pending, error) {
 	paths, err := filepath.Glob(filepath.Join(s.Dir, "pending", "*.json"))
 	if err != nil {
@@ -154,25 +186,34 @@ func (s Store) ListPending() ([]Pending, error) {
 			out = append(out, p)
 		}
 	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Created.Before(out[j].Created) })
 	return out, nil
 }
 
-// Answer answers the request held for a session. It fails when nothing is
-// held, so an answer that comes after a release or a timeout is not kept
-// around to answer the session's next request.
-func (s Store) Answer(session string, d Decision, note string, now time.Time) (Pending, error) {
-	p, err := s.PendingFor(session)
+// Answer answers the held request that target names (see Find). It fails
+// when nothing is held, so an answer that comes after a release or a timeout
+// is never kept around. If the request is released while the answer is being
+// written, the answer is removed again.
+func (s Store) Answer(target string, d Decision, note string, now time.Time) (Pending, error) {
+	p, err := s.Find(target)
 	if err != nil {
 		return Pending{}, err
 	}
 	a := Answer{RequestID: p.ID, Decision: d, Note: note, Answered: now.UTC()}
-	return p, writeJSON(s.answerPath(session), a)
+	if err := writeJSON(s.answerPath(p.ID), a); err != nil {
+		return Pending{}, err
+	}
+	if _, err := os.Stat(s.pendingPath(p.ID)); errors.Is(err, fs.ErrNotExist) {
+		os.Remove(s.answerPath(p.ID))
+		return Pending{}, ErrNoPending
+	}
+	return p, nil
 }
 
 // answerFor returns the answer to request id, or false if there is none yet.
-func (s Store) answerFor(session, id string) (Answer, bool) {
+func (s Store) answerFor(id string) (Answer, bool) {
 	var a Answer
-	if err := readJSON(s.answerPath(session), &a); err != nil || a.RequestID != id {
+	if err := readJSON(s.answerPath(id), &a); err != nil || a.RequestID != id {
 		return Answer{}, false
 	}
 	return a, true

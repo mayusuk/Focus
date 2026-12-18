@@ -35,20 +35,25 @@ The spike is one Go program, `r1-permission-hold`, with three commands:
 
 - `hook claude|codex`: what the agent calls. It reads the payload on stdin,
   saves a raw copy to `$FOCUS_SPIKE_DIR/captured/`, parses it, writes the held
-  request to `pending/<session>.json` with a fresh request ID, and polls four
-  times a second for `answers/<session>.json` carrying that request ID.
+  request to `pending/<request>.json` under a fresh request ID, and polls four
+  times a second for `answers/<request>.json`. Files are keyed by request,
+  not session, so two requests held at once in one session (parallel tool
+  calls, or subagents sharing it) each wait for their own answer.
   - allow or deny: prints the decision JSON, exits 0;
   - release, the hold deadline (`FOCUS_SPIKE_HOLD`, default 55 minutes), a
     signal (SIGINT, SIGTERM, SIGHUP), or its parent process going away: exits
     0 with no output, so the agent carries on with its own permission flow;
   - a payload it cannot parse: one error line on stderr, exit 1, nothing held.
   It removes its pending and answer files on every way out.
-- `answer <session> allow|deny|release [note...]`: stands in for the peek
-  panel (allow, deny) and for attach (release). It answers only a request that
-  is held right now, bound to its request ID. An answer that comes after a
-  release or a deadline fails with "no held permission request", so it can
+- `answer <request|session> allow|deny|release [note...]`: stands in for the
+  peek panel (allow, deny) and for attach (release). It takes a request ID,
+  or a session ID when that session has only one request held; with more than
+  one held it fails and names their request IDs. It answers only a request
+  that is held right now, bound to its request ID. An answer that comes after
+  a release or a deadline fails with "no held permission request", so it can
   never answer the session's next request.
-- `pending`: lists held requests, as the panel would.
+- `pending`: lists held requests (request ID, session, agent, summary, time
+  held), as the panel would.
 
 Files rather than SQLite keep the spike free of dependencies; Phase 1 uses the
 `requests` table (plan.md K10). `setup.sh` builds the binary into the spike
@@ -89,6 +94,7 @@ shell smoke test that called the built binary the way an agent does (`sh -c
 | Malformed payload: one stderr line, exit 1, nothing held | `TestHookMalformedPayload` |
 | Interrupt or exit: the hook releases and cleans up | `TestHookCancelled`; smoke test below |
 | Two sessions held at once | `TestTwoSessionsHeldAtOnce` |
+| Two requests held at once in one session, each answered by request ID; answering by session is refused as ambiguous | `TestTwoRequestsInOneSession`, `TestFindByRequestOrSession` |
 
 Smoke test log (`hook.log`), a deny answered two seconds late, then a hook
 sent SIGTERM, then a hook whose parent shell was killed with SIGKILL:
@@ -228,6 +234,9 @@ What Phase 1's `focus hook` should take from the spike:
   native dialog rather than a lost request.
 - Bind each answer to a request ID, and refuse an answer when nothing is held,
   so a late panel answer can never approve the session's next request.
+- Key held requests by request ID, not session: one session can hold several
+  requests at once (parallel tool calls, subagents), and the panel must show
+  and answer each one.
 - Release (exit 0, no output) on attach, on the hold deadline, on a signal and
   when the parent agent goes away; never deny by accident. A payload the hook
   cannot read exits non-zero without holding anything.

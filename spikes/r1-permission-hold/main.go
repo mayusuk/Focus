@@ -4,7 +4,7 @@
 // its own dialog (release). See FINDINGS.md.
 //
 //	r1-permission-hold hook claude|codex          (called by the agent)
-//	r1-permission-hold answer <session> allow|deny|release [note...]
+//	r1-permission-hold answer <request|session> allow|deny|release [note...]
 //	r1-permission-hold pending                    (list held requests)
 //
 // Environment:
@@ -88,7 +88,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 	return c, nil
 }
 
-const usage = "usage: r1-permission-hold hook claude|codex | answer <session> allow|deny|release [note...] | pending"
+const usage = "usage: r1-permission-hold hook claude|codex | answer <request|session> allow|deny|release [note...] | pending"
 
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) int {
 	cfg, err := loadConfig(getenv)
@@ -134,7 +134,7 @@ func runHook(ctx context.Context, cfg config, agent string, stdin io.Reader, std
 		fmt.Fprintln(stderr, "r1-permission-hold: hold:", err)
 		return 1
 	}
-	defer cfg.store.Clear(p.SessionID, p.ID)
+	defer cfg.store.Clear(p.ID)
 	cfg.store.log("%s session=%s request=%s held: %s", agent, p.SessionID, p.ID, p.Summary)
 
 	out := cfg.store.Wait(ctx, p, cfg.poll, cfg.hold)
@@ -152,18 +152,20 @@ func runHook(ctx context.Context, cfg config, agent string, stdin io.Reader, std
 	return 0
 }
 
-func runAnswer(cfg config, session, decision, note string, stdout, stderr io.Writer) int {
+// runAnswer answers one held request. target is its request ID, or its
+// session ID when that session has only one request held.
+func runAnswer(cfg config, target, decision, note string, stdout, stderr io.Writer) int {
 	d, err := parseDecision(decision)
 	if err != nil {
 		fmt.Fprintln(stderr, "r1-permission-hold:", err)
 		return 2
 	}
-	p, err := cfg.store.Answer(session, d, note, time.Now())
+	p, err := cfg.store.Answer(target, d, note, time.Now())
 	if err != nil {
-		fmt.Fprintf(stderr, "r1-permission-hold: answer %s: %v\n", session, err)
+		fmt.Fprintf(stderr, "r1-permission-hold: answer %s: %v\n", target, err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "%s %s (%s)\n", d, p.Summary, p.Agent)
+	fmt.Fprintf(stdout, "%s %s (%s, request %s)\n", d, p.Summary, p.Agent, p.ID)
 	return 0
 }
 
@@ -174,7 +176,7 @@ func runPending(cfg config, stdout, stderr io.Writer) int {
 		return 1
 	}
 	for _, p := range ps {
-		fmt.Fprintf(stdout, "%s\t%s\t%s\theld %s\n", p.SessionID, p.Agent, p.Summary, time.Since(p.Created).Round(time.Second))
+		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\theld %s\n", p.ID, p.SessionID, p.Agent, p.Summary, time.Since(p.Created).Round(time.Second))
 	}
 	return 0
 }

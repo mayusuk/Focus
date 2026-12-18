@@ -22,7 +22,7 @@ func (s Store) Wait(ctx context.Context, p Pending, interval, hold time.Duration
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
 	for {
-		if a, ok := s.answerFor(p.SessionID, p.ID); ok {
+		if a, ok := s.answerFor(p.ID); ok {
 			return Outcome{Decision: a.Decision, Note: a.Note, Reason: "answered"}
 		}
 		select {
@@ -30,7 +30,7 @@ func (s Store) Wait(ctx context.Context, p Pending, interval, hold time.Duration
 			return Outcome{Decision: Release, Reason: "cancelled"}
 		case <-deadline.C:
 			// One last look, so an answer written right at the deadline counts.
-			if a, ok := s.answerFor(p.SessionID, p.ID); ok {
+			if a, ok := s.answerFor(p.ID); ok {
 				return Outcome{Decision: a.Decision, Note: a.Note, Reason: "answered"}
 			}
 			return Outcome{Decision: Release, Reason: "deadline"}
