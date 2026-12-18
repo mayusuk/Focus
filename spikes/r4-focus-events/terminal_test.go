@@ -134,6 +134,23 @@ func TestPTYProcessStopKillsTheGroup(t *testing.T) {
 	})
 }
 
+// exitedWithin(0) must report a process that has exited, every time. A
+// zero-length timer is ready at once, so a select between it and done picks
+// either at random; that made TestPTYProcessStopKillsTheGroup fail about
+// half the time (review finding F2).
+func TestExitedWithinZeroAfterExit(t *testing.T) {
+	p := &ptyProcess{done: make(chan struct{})}
+	if p.exitedWithin(0) {
+		t.Fatal("exitedWithin(0) = true for a process still running")
+	}
+	close(p.done)
+	for i := 0; i < 1000; i++ {
+		if !p.exitedWithin(0) {
+			t.Fatalf("exitedWithin(0) = false for an exited process (try %d)", i+1)
+		}
+	}
+}
+
 func TestProgramCommandLeavesOutEmptyValues(t *testing.T) {
 	got := strings.Join(programCommand("/bin/r4", "/l", "", "iTerm.app", "", time.Second, true), " ")
 	want := "env FOCUS_R4_AS_MAIN=1 /bin/r4 program -log /l -label tmux -term-program iTerm.app -probe-every 1s -ask-tab"
@@ -408,7 +425,17 @@ func startOnPTY(t *testing.T, cmd *exec.Cmd, session bool) *ptyProcess {
 }
 
 // exitedWithin reports whether the process has exited, waiting at most d.
+// done is checked first on its own: a select picks at random among ready
+// cases, and a timer of d <= 0 is ready at once.
 func (p *ptyProcess) exitedWithin(d time.Duration) bool {
+	select {
+	case <-p.done:
+		return true
+	default:
+	}
+	if d <= 0 {
+		return false
+	}
 	timer := time.NewTimer(d)
 	defer timer.Stop()
 	select {
