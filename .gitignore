@@ -3,3 +3,6 @@
 /dist/
 *.test
 *.out
+# `go build` inside a spike folder names the binary after the folder,
+# for example spikes/r1-permission-hold/r1-permission-hold.
+/spikes/r[0-9]-*/r[0-9]-*
