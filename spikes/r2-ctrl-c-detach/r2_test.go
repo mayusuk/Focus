@@ -189,18 +189,30 @@ func TestTmuxOtherKeyAfterCtrlCReachesAgent(t *testing.T) {
 // The window comes from the config: with 200 ms, presses 300 ms apart both
 // reach the agent, which would detach with the 500 ms default, and presses
 // 50 ms apart still detach.
+//
+// Nothing slow runs between the second and third presses: no polling for the
+// SIGINT and no tmux fork, only a check that the client process is still
+// running. On a loaded runner those could use up the 200 ms window, and the
+// third press would then start a new window instead of detaching.
 func TestTmuxDetachWindowIsConfigurable(t *testing.T) {
 	const w = 200 * time.Millisecond
+	const quickGap = 50 * time.Millisecond
 	h := newHarness(t, w)
 
 	h.pressCtrlCAndWait(1)
 	time.Sleep(300 * time.Millisecond)
-	h.pressCtrlCAndWait(2)
-	h.requireAttached()
-	time.Sleep(50 * time.Millisecond)
+	second := time.Now()
 	h.press(ctrlC)
+	time.Sleep(quickGap - time.Since(second))
+	h.requireClientRunning()
+	gap := time.Since(second)
+	h.press(ctrlC)
+	t.Logf("third Ctrl-C %v after the second", gap.Round(time.Millisecond))
+	if gap >= w {
+		t.Fatalf("third Ctrl-C was %v after the second, outside the %v window; the runner is too slow for this test", gap, w)
+	}
 	h.requireDetached()
-	time.Sleep(200 * time.Millisecond)
+	time.Sleep(200 * time.Millisecond) // give a stray SIGINT time to arrive
 	h.requireState(agentState{SIGINT: 2})
 	h.requireSessionAlive()
 }
@@ -318,13 +330,21 @@ func (h *harness) requireState(want agentState) {
 	}
 }
 
-func (h *harness) requireAttached() {
+// requireClientRunning checks that the tmux client process has not exited,
+// without asking the server, so it costs no fork and fits in a detach window.
+func (h *harness) requireClientRunning() {
 	h.t.Helper()
 	select {
 	case <-h.exited:
-		h.t.Fatalf("tmux client exited, want it attached; agent state %v%s", h.state(), h.screenTail())
+		st, _ := readState(h.statePath)
+		h.t.Fatalf("tmux client exited, want it attached; agent state %v%s", st, h.screenTail())
 	default:
 	}
+}
+
+func (h *harness) requireAttached() {
+	h.t.Helper()
+	h.requireClientRunning()
 	c, err := h.srv.clients()
 	if err != nil || len(c) != 1 {
 		h.t.Fatalf("server lists clients %q (err %v), want one%s", c, err, h.screenTail())
