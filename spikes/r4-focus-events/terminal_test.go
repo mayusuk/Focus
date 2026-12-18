@@ -243,10 +243,24 @@ func TestTmuxPassesFocusEvents(t *testing.T) {
 		return err == nil && len(c) == 1
 	})
 
-	// tmux asks the client's terminal for focus reports when focus-events is on.
-	waitFor(t, "tmux to turn on focus reporting on the client's terminal", func() bool {
-		return bytes.Contains(screen.Bytes(), []byte(enableFocusReporting))
-	})
+	// tmux asks the client's terminal for focus reports when focus-events is
+	// on, but only once it knows the terminal's features: when the terminal
+	// answers its primary device attributes query, or when tmux gives up
+	// waiting for that answer after 5 seconds (TTY_QUERY_TIMEOUT in tty.c).
+	// That timeout raced this test's own 5 second wait and made the test
+	// fail at random, so the test answers the query, as a terminal would.
+	// The longer wait still lets the test pass on tmux's timeout if a tmux
+	// sends no query or ignores the answer.
+	answered, attached := false, time.Now()
+	waitForWithin(t, "tmux to turn on focus reporting on the client's terminal", 3*waitLimit, func() bool {
+		out := screen.Bytes()
+		if !answered && bytes.Contains(out, []byte(primaryDAQuery)) {
+			write(t, master, primaryDAReply)
+			answered = true
+		}
+		return bytes.Contains(out, []byte(enableFocusReporting))
+	}, func() string { return fmt.Sprintf("; answered the DA query: %v%s", answered, tail(screen)) })
+	t.Logf("focus reporting on %v after attach (answered tmux's DA query: %v)", time.Since(attached).Round(time.Millisecond), answered)
 	time.Sleep(300 * time.Millisecond) // let attach-time hooks settle
 	before := len(mustReadLog(t, logPath))
 
@@ -494,12 +508,31 @@ func write(t *testing.T, f *os.File, s string) {
 	}
 }
 
+// A primary device attributes query and a VT220-class terminal's answer
+// (xterm sends one like it). tmux sends the query last of its startup
+// queries, and takes the answer as the end of them.
+const (
+	primaryDAQuery = "\x1b[c"
+	primaryDAReply = "\x1b[?62;22c"
+)
+
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(waitLimit)
+	waitForWithin(t, what, waitLimit, ok, nil)
+}
+
+// waitForWithin waits up to limit for ok. On a timeout it adds what detail
+// returns, if detail is set, to the failure message.
+func waitForWithin(t *testing.T, what string, limit time.Duration, ok func() bool, detail func() string) {
+	t.Helper()
+	deadline := time.Now().Add(limit)
 	for !ok() {
 		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
+			extra := ""
+			if detail != nil {
+				extra = detail()
+			}
+			t.Fatalf("timed out after %v waiting for %s%s", limit, what, extra)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
