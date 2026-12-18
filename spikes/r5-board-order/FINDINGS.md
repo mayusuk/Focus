@@ -44,7 +44,7 @@ stdout gets one line per issue: position, `repo#number`, title, and the item's S
 - It keeps open, unarchived issues from the `--repo` repos, in the order returned. With no `--repo` it keeps issues from every repo. Repo names are compared without case. It drops drafts, pull requests, closed and archived items, items from other repos, and `REDACTED` items (the login can't see the content). Each dropped item is counted by its reason.
 - Numbers and booleans are passed with `-F`, so GraphQL gets typed values. Strings, including the cursor, are passed with `-f`, so a cursor can never be turned into a number.
 
-**No-board mode** runs `gh issue list --repo R --state open --limit N --json number,title,state,url,createdAt,author,labels,assignees` for each repo. It merges the results newest first by `createdAt`. Ties go by repo name, then by higher number, so the order is stable.
+**No-board mode** runs `gh issue list --repo R --state open --limit N --json number,title,state,url,createdAt,author,labels,assignees` for each repo. A repo given twice, in any case, is read once. It merges the results newest first by `createdAt`. Ties go by repo name, then by higher number, so the order is stable. Each issue is listed once: two names for the same repo (an old name GitHub redirects) return the same issues, which are matched by URL.
 
 **Errors**: `gh api graphql` prints the response body to stdout and exits 1 when the API returns errors. The spike therefore reads the `errors` array first and stderr second, and turns each failure into a message that names the fix:
 
@@ -69,7 +69,7 @@ stdout gets one line per issue: position, `repo#number`, title, and the item's S
   - **Filter**: hides items in that view only. Focus still lists them, and the spike says so on stderr.
 - *To confirm*: that dragging a card within a board column changes the same position as dragging a row in the table layout, so the two layouts agree. The manual check covers this. The same applies to moving a card to another column: it should change both its Status and its position.
 - *Shown here*: pages are joined in order. Drafts, pull requests, closed, archived and redacted items are dropped, and so are issues outside the given repos (`TestReadBoardJoinsPagesInOrderAndDropsNonBacklogItems`, `TestReadBoardFiltersRepos`).
-- *Shown here*: the newest-first fallback merges two repos by creation time, with a stable tie-break (`TestNewestFirstMergesRepos`).
+- *Shown here*: the newest-first fallback merges two repos by creation time, with a stable tie-break (`TestNewestFirstMergesRepos`), and lists each issue once when a repo is repeated or named twice (`TestNewestFirstListsEachIssueOnce`).
 
 ### Owners
 
@@ -85,11 +85,11 @@ stdout gets one line per issue: position, `repo#number`, title, and the item's S
 
 ### Rate-limit cost
 
-- *Documented estimate*, from GitHub's formula: the number of connection requests the query needs, divided by 100 and rounded, with a minimum of 1.
-  - The first page asks for 100 items, plus labels and assignees for each item (200 nested requests), plus 20 views with 3 field lists each (61 requests). That is 362 requests, so the first page costs **about 3 points**.
-  - Later pages skip the views (301 requests) and cost **about 3 points** each too.
+- *Documented estimate*, from GitHub's formula: add up the requests each connection needs, assuming every `first` is filled. A connection costs one request, times the `first` of each connection it sits in. Divide the sum by 100 and round to the nearest whole number, with a minimum of 1.
+  - The first page reads the items (1 request), the labels and assignees of each of 100 items (100 + 100 = 200 requests), the views (1 request) and the 3 field lists of each of 20 views (60 requests). That is 1 + 200 + 1 + 60 = 262 requests, so the first page costs **about 3 points** (2.62 rounded).
+  - Later pages skip the views: 1 + 200 = 201 requests, so they cost **about 2 points** each (2.01 rounded). This matches the 3 and 2 in the recorded test data.
   - A board of about 100 items is **one call, about 3 points** of the 5,000 an hour a user gets. Even polled every minute, that is under 200 points an hour.
-- *To confirm*: the spike prints the real summed `rateLimit.cost` on stderr. The recorded test data uses 3 and 2 as placeholders. Asking for fewer labels and assignees, or none, brings a page down to 1 point.
+- *To confirm*: the spike prints the real summed `rateLimit.cost` on stderr. The recorded test data uses 3 and 2 as placeholders. Dropping labels or assignees brings a page down to 1 point (101 requests), and dropping both leaves 1 request, which is also 1 point. The `first` of labels and assignees doesn't change the cost; the number of items per page does.
 
 ## Manual check
 
@@ -118,5 +118,5 @@ You need a `gh` logged in as yourself (`gh auth status`), and a Projects board w
 - **Filtering**: keep only open, unarchived `Issue` items from the project's repos, compared without case. Drop drafts, pull requests and redacted items without a warning. FR-003's "from all of the project's repositories" then means "from the board, limited to those repos". Issues in a project repo that are not on the board don't show. This matches "the board sets the order", but the owner should confirm it.
 - **Fallback**: with no board, run `gh issue list --state open --json …` for each repo, merged by `createdAt` descending, with the tie-break above. This needs no `read:project` scope.
 - **Errors and doctor (FR-043)**: reuse the error table above. Read the GraphQL `errors` array from stdout before stderr, because `gh api graphql` exits 1 and prints the body when GitHub returns errors. Doctor checks `gh` is on the PATH, checks `gh auth status`, checks the `Token scopes:` line for `read:project` when there is one, and otherwise sends one probe query.
-- **Cost and caching**: about 3 points per 100 items, so reading on start and on a refresh key, with the plan's cache, is far inside the limits. Log the `rateLimit` fields in debug output.
+- **Cost and caching**: about 3 points for the first 100 items and 2 for each 100 after, so reading on start and on a refresh key, with the plan's cache, is far inside the limits. Log the `rateLimit` fields in debug output.
 - **Contract tests**: use recorded `gh` JSON as in `testdata/`, plus real captures from the manual check to replace the hand-written ones.
