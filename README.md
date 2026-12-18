@@ -31,4 +31,16 @@ Open `prototype/index.html` in a browser, click the terminal and use only the ke
 - **One door for state.** Both agents' hooks feed a single rule function that mirrors the spec's session state rules.
 - **Read-only tracker.** GitHub Issues now, Jira later, behind a connector interface; the workflow, not Focus, updates tickets.
 
+## Running the checks
+
+Before you push, run the checks CI runs:
+
+```sh
+brew install tmux           # once: the integration tests drive real tmux
+scripts/check.sh            # gofmt, vet, build, and all tests with -race
+scripts/check.sh --stress 5 # also reruns your changed packages' tests 5 times, as CI does on a PR
+```
+
+Plain `go test ./...` skips the tmux and pseudo-terminal tests when tmux is missing. The script runs them the way CI does, so they fail instead of skipping.
+
 The specs were exported from their working copies in Claude Docs on 2026-11-15.
