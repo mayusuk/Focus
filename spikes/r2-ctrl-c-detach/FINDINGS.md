@@ -6,7 +6,7 @@ On a private tmux server (`tmux -L <socket>`) with its own config and no prefix 
 
 ## Setup and versions
 
-- Go 1.25 (`go.mod`), macOS. CI: `macos-latest`, tmux from Homebrew (`brew install tmux`, the current stable release; 3.5a or later at the time of writing). The integration tests log the exact version (`using tmux X.Y (path)`) in the `go test -v` output.
+- Go 1.25 (`go.mod`), macOS. CI: `macos-latest`, tmux from Homebrew (`brew install tmux`, the current stable release; 3.5a or later at the time of writing). The exact version is not recorded yet; see **Measured results** below. The integration tests log it (`using tmux X.Y (path)`), but `go test` prints that only with `-v` or for a failing test, and CI runs without `-v`. So the tests also write it to the GitHub Actions job summary.
 - Files in this folder:
   - `tmux.conf`: the private server's config, rendered with the detach window and the status script path.
   - `status.sh`: the stand-in for `focus status`, which prints fixed counts.
@@ -60,9 +60,16 @@ The integration tests (`r2_test.go`) each start their own server on a unique soc
 | Slow presses each reach the agent, including a third after a slow second | `TestTmuxSlowCtrlCPressesReachAgent` | Three presses, each the window plus 300 ms apart: 3 SIGINTs, still attached |
 | Ctrl-] detaches and the agent never sees it | `TestTmuxCtrlBracketDetaches` | Detached; the agent counts no SIGINT and no 0x1d byte; the session is alive |
 | A key typed inside the window is not swallowed | `TestTmuxOtherKeyAfterCtrlCReachesAgent` | `x` reaches the agent, and a Ctrl-C right after it is a new first press (SIGINT 2, still attached) |
-| The window is a parameter | `TestTmuxDetachWindowIsConfigurable` | With 200 ms, presses 300 ms apart both reach the agent; presses 50 ms apart detach |
+| The window is a parameter | `TestTmuxDetachWindowIsConfigurable` | With 200 ms, presses 300 ms apart both reach the agent; presses 50 ms apart detach. The 50 ms gap is timed from the second press, and nothing slow (polling, a tmux fork) runs inside it, so a loaded runner can't push the third press out of the window |
 
-**Latency.** The first Ctrl-C costs one key-table lookup and a `send-keys`, all inside the tmux server, with no shell and no timer in the path. The test measures the time from writing 0x03 on the client's terminal to the agent recording the SIGINT, and logs it. Anything up to 150 ms passes. A figure in the low milliseconds is expected, and the CI log shows the real one.
+**Latency.** The first Ctrl-C costs one key-table lookup and a `send-keys`, all inside the tmux server, with no shell and no timer in the path. The test measures the time from writing 0x03 on the client's terminal to the agent recording the SIGINT, and logs it. Anything up to 150 ms passes. A figure in the low milliseconds is expected; the measured figure goes in **Measured results** below.
+
+**Measured results.** Not recorded yet. The tests have passed in CI (run 50225337297 on PR #14, and the runs on `main` since), so every assertion in the table above held on `macos-latest`. But those runs did not print the tmux version or the timings: `go test` shows `t.Logf` output only with `-v` or for a failing test, and CI runs without `-v`. The coding agents that wrote this spike and followed up its review ran in a sandbox with no tmux and no pseudo-terminals, so they could not measure them either.
+
+To fill this in, take the figures from either source and replace this paragraph with them (tmux version, the single Ctrl-C latency, the three slow-press latencies, the quick-double gap and the 200 ms test's gap, and the list of passing tests):
+
+- **CI job summary.** In GitHub Actions the tests append each measurement to `$GITHUB_STEP_SUMMARY` (`evidence` in `r2_test.go`), so the summary page of any passing run lists lines of the form `R2 spike: TestTmuxSingleCtrlCReachesAgent: Ctrl-C reached the agent in <duration>`.
+- **Locally**, on a Mac with tmux: `go test -v -count=1 -run 'TestTmux' ./spikes/r2-ctrl-c-detach/`.
 
 **What the agent receives.** `send-keys C-c` writes 0x03 into the pane. The fake agent keeps its terminal's signal mode on, so 0x03 arrives as a SIGINT, which is what the tests count. Claude Code and Codex put their terminal in raw mode and read 0x03 as a byte. That is the same byte, so the bindings behave the same for them.
 

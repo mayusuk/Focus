@@ -76,6 +76,28 @@ func TestRenderConfig(t *testing.T) {
 	}
 }
 
+// TestEvidenceGoesToStepSummary checks that measurements reach the GitHub
+// Actions job summary, where a passing run shows them without -v.
+func TestEvidenceGoesToStepSummary(t *testing.T) {
+	summary := filepath.Join(t.TempDir(), "summary.md")
+	if err := os.WriteFile(summary, []byte("earlier\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GITHUB_STEP_SUMMARY", summary)
+	evidence(t, "Ctrl-C reached the agent in %v", 3*time.Millisecond)
+	got, err := os.ReadFile(summary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "earlier\n- R2 spike: TestEvidenceGoesToStepSummary: Ctrl-C reached the agent in 3ms\n"
+	if string(got) != want {
+		t.Errorf("summary = %q, want %q", got, want)
+	}
+
+	t.Setenv("GITHUB_STEP_SUMMARY", "")
+	evidence(t, "not written anywhere") // must not panic or create a file
+}
+
 // TestFakeAgentOnPTY checks the fake agent and the pty helper without tmux:
 // Ctrl-C is a SIGINT, Ctrl-] and other keys are bytes.
 func TestFakeAgentOnPTY(t *testing.T) {
@@ -115,7 +137,7 @@ func TestTmuxSingleCtrlCReachesAgent(t *testing.T) {
 	h := newHarness(t, w)
 
 	latency := h.pressCtrlCAndWait(1)
-	t.Logf("Ctrl-C reached the agent in %v", latency)
+	evidence(t, "Ctrl-C reached the agent in %v", latency)
 	if latency > maxKeyLatency {
 		t.Errorf("Ctrl-C took %v to reach the agent, want at most %v", latency, maxKeyLatency)
 	}
@@ -133,7 +155,7 @@ func TestTmuxQuickDoubleCtrlCDetaches(t *testing.T) {
 	first := time.Now()
 	h.pressCtrlCAndWait(1)
 	time.Sleep(w/5 - time.Since(first))
-	t.Logf("second Ctrl-C %v after the first", time.Since(first).Round(time.Millisecond))
+	evidence(t, "second Ctrl-C %v after the first", time.Since(first).Round(time.Millisecond))
 	h.press(ctrlC)
 	h.requireDetached()
 	time.Sleep(200 * time.Millisecond) // give a stray SIGINT time to arrive
@@ -152,7 +174,7 @@ func TestTmuxSlowCtrlCPressesReachAgent(t *testing.T) {
 			time.Sleep(w + 300*time.Millisecond)
 		}
 		latency := h.pressCtrlCAndWait(n)
-		t.Logf("Ctrl-C %d reached the agent in %v", n, latency)
+		evidence(t, "Ctrl-C %d reached the agent in %v", n, latency)
 		h.requireAttached()
 	}
 	time.Sleep(w + 200*time.Millisecond)
@@ -189,18 +211,30 @@ func TestTmuxOtherKeyAfterCtrlCReachesAgent(t *testing.T) {
 // The window comes from the config: with 200 ms, presses 300 ms apart both
 // reach the agent, which would detach with the 500 ms default, and presses
 // 50 ms apart still detach.
+//
+// Nothing slow runs between the second and third presses: no polling for the
+// SIGINT and no tmux fork, only a check that the client process is still
+// running. On a loaded runner those could use up the 200 ms window, and the
+// third press would then start a new window instead of detaching.
 func TestTmuxDetachWindowIsConfigurable(t *testing.T) {
 	const w = 200 * time.Millisecond
+	const quickGap = 50 * time.Millisecond
 	h := newHarness(t, w)
 
 	h.pressCtrlCAndWait(1)
 	time.Sleep(300 * time.Millisecond)
-	h.pressCtrlCAndWait(2)
-	h.requireAttached()
-	time.Sleep(50 * time.Millisecond)
+	second := time.Now()
 	h.press(ctrlC)
+	time.Sleep(quickGap - time.Since(second))
+	h.requireClientRunning()
+	gap := time.Since(second)
+	h.press(ctrlC)
+	evidence(t, "third Ctrl-C %v after the second", gap.Round(time.Millisecond))
+	if gap >= w {
+		t.Fatalf("third Ctrl-C was %v after the second, outside the %v window; the runner is too slow for this test", gap, w)
+	}
 	h.requireDetached()
-	time.Sleep(200 * time.Millisecond)
+	time.Sleep(200 * time.Millisecond) // give a stray SIGINT time to arrive
 	h.requireState(agentState{SIGINT: 2})
 	h.requireSessionAlive()
 }
@@ -318,13 +352,21 @@ func (h *harness) requireState(want agentState) {
 	}
 }
 
-func (h *harness) requireAttached() {
+// requireClientRunning checks that the tmux client process has not exited,
+// without asking the server, so it costs no fork and fits in a detach window.
+func (h *harness) requireClientRunning() {
 	h.t.Helper()
 	select {
 	case <-h.exited:
-		h.t.Fatalf("tmux client exited, want it attached; agent state %v%s", h.state(), h.screenTail())
+		st, _ := readState(h.statePath)
+		h.t.Fatalf("tmux client exited, want it attached; agent state %v%s", st, h.screenTail())
 	default:
 	}
+}
+
+func (h *harness) requireAttached() {
+	h.t.Helper()
+	h.requireClientRunning()
 	c, err := h.srv.clients()
 	if err != nil || len(c) != 1 {
 		h.t.Fatalf("server lists clients %q (err %v), want one%s", c, err, h.screenTail())
@@ -361,31 +403,64 @@ func (h *harness) screenTail() string {
 	return fmt.Sprintf("\nlast terminal output: %q", b)
 }
 
-func requireTmux(t *testing.T) {
+// integrationOnly skips t unless the tests were built with -tags integration.
+// The tests that call it drive real tmux on pseudo-terminals, which a
+// sandboxed agent-loop run can't open. scripts/check.sh and CI build with the
+// tag, and there a missing tmux or pseudo-terminal fails the test rather
+// than skipping it, so a skip can't hide a broken spike.
+func integrationOnly(t *testing.T) {
 	t.Helper()
-	path, err := exec.LookPath("tmux")
-	if err != nil {
-		skipOutsideCI(t, "tmux not on PATH")
+	if !integration {
+		t.Skip("integration test: needs tmux and a pseudo-terminal; run it with -tags integration (scripts/check.sh)")
 	}
-	out, _ := exec.Command(path, "-V").Output()
-	t.Logf("using %s (%s)", strings.TrimSpace(string(out)), path)
 }
 
-// skipOutsideCI skips the test, except in CI, where tmux and a pseudo-terminal
-// must be available and a skip would hide a broken spike.
-func skipOutsideCI(t *testing.T, reason string) {
+func requireTmux(t *testing.T) {
 	t.Helper()
-	if os.Getenv("CI") != "" {
-		t.Fatal(reason + " (CI must run this test)")
+	integrationOnly(t)
+	path, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Fatal("tmux not on PATH")
 	}
-	t.Skip(reason)
+	out, _ := exec.Command(path, "-V").Output()
+	version := fmt.Sprintf("using %s (%s)", strings.TrimSpace(string(out)), path)
+	t.Log(version)
+	versionOnce.Do(func() { appendSummary(version) })
+}
+
+var versionOnce sync.Once
+
+// evidence logs a measurement and, in GitHub Actions, also writes it to the
+// job summary. go test prints t.Logf output only with -v or for a failing
+// test, so on a passing CI run the summary is where the tmux version and the
+// timings show up (FINDINGS.md, Result).
+func evidence(t *testing.T, format string, args ...any) {
+	t.Helper()
+	msg := fmt.Sprintf(format, args...)
+	t.Log(msg)
+	appendSummary(t.Name() + ": " + msg)
+}
+
+// appendSummary adds a line to $GITHUB_STEP_SUMMARY when it is set.
+func appendSummary(line string) {
+	path := os.Getenv("GITHUB_STEP_SUMMARY")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "- R2 spike: %s\n", line)
 }
 
 func openTestPTY(t *testing.T) (master, slave *os.File) {
 	t.Helper()
+	integrationOnly(t)
 	master, slave, err := openPTY()
 	if err != nil {
-		skipOutsideCI(t, fmt.Sprintf("no pseudo-terminal: %v", err))
+		t.Fatalf("no pseudo-terminal: %v", err)
 	}
 	t.Cleanup(func() { master.Close() })
 	if err := setWinsize(slave, 24, 80); err != nil {
