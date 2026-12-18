@@ -38,7 +38,9 @@ The spike is one Go program, `r3-notification-click`, with four commands:
     The `w0t1p0` part goes stale when tabs move; the UUID is what
     AppleScript's `id of session` returns;
   - the tty from `tty(1)`, which is how Terminal.app's tabs are found;
-  - whether it runs inside tmux.
+  - whether it runs inside tmux. Inside tmux it records neither the tty nor
+    `ITERM_SESSION_ID` as a way to find its tab (see Result), so `open`
+    starts a new window instead of raising.
 
   It touches the file every second as a heartbeat, and polls
   `requests.jsonl` (standing in for the `requests` table) four times a
@@ -62,7 +64,9 @@ The spike is one Go program, `r3-notification-click`, with four commands:
   `-execute` runs. Then it decides:
   - **raise**, when a valid window is recorded, its pid is alive and its
     heartbeat is under 5 seconds old (the heartbeat guards against a reused
-    pid). It appends the request, then raises the window by AppleScript:
+    pid). It raises the window by AppleScript and, only if that succeeds,
+    appends the request, so the stand-in's `open session X` line means the
+    raise worked:
     - iTerm2 by session UUID: unminimise the window, `select` the window,
       tab and session, `activate`;
     - Terminal.app by tty: unminimise, `set selected tab`, `set index of w
@@ -94,17 +98,17 @@ permission. The only files it writes are in `$FOCUS_SPIKE_DIR`.
 | Check | Evidence |
 | --- | --- |
 | `ITERM_SESSION_ID` parsing (with and without the `w0t1p0:` prefix, lower case, malformed) | `TestParseITermSessionID` |
-| Window detection: iTerm2, Terminal.app, tmux inside iTerm2, no tty, another terminal | `TestDetectWindow` |
-| Recorded state accepted or refused (truncated, no pid, missing UUID or tty, Terminal.app inside tmux, unknown app) | `TestParseWindowRef` |
+| Window detection: iTerm2, Terminal.app, tmux inside iTerm2 or Terminal.app (the iTerm2 ID is ignored), no tty, another terminal | `TestDetectWindow` |
+| Recorded state accepted or refused (truncated, no pid, missing UUID or tty, anything inside tmux, unknown app) | `TestParseWindowRef` |
 | Raise versus open: running, nothing recorded, bad state, dead pid, stale heartbeat | `TestChoose` |
 | osascript argument lists for raise (both apps), open (both apps) and the fallback notification | `TestRaiseArgs`, `TestOpenArgs`, `TestFallbackArgs` |
 | The open command survives `/bin/sh` unchanged with spaces and quotes | `TestOpenArgs` |
 | terminal-notifier argument list; never `-ignoreDnD`, `-sender`, `-activate` | `TestTerminalNotifierArgs` |
 | A hostile session name is quoted in the click command | `TestClickCommandQuotesSession`, `TestShellQuote` |
 | `notify` picks terminal-notifier, falls back to AppleScript, logs failures | `TestNotifyCommand` |
-| `open` writes the request and raises a live stand-in; opens a new window (iTerm2, or Terminal.app without iTerm2) and writes no request when it is gone; reports a failed raise | `TestOpenRaisesRunningStandIn`, `TestOpenStartsNewWindowWhenNotRunning`, `TestOpenReportsRaiseFailure` |
+| `open` raises a live stand-in, then writes the request; opens a new window (iTerm2, or Terminal.app without iTerm2) and writes no request when it is gone; reports a failed raise and writes no request for it | `TestOpenRaisesRunningStandIn`, `TestOpenStartsNewWindowWhenNotRunning`, `TestOpenReportsRaiseFailure` |
 | The stand-in records its window, prints new requests, skips old ones and cleans up | `TestTUIRecordsAndPrintsRequests` |
-| The Terminal.app scripts and the fallback compile (`osacompile`, no events sent) | `TestScriptsCompile` (the iTerm2 cases skip where iTerm2 is missing) |
+| The Terminal.app scripts and the fallback compile (`osacompile`, no events sent) | `TestScriptsCompile` (the iTerm2 cases skip where iTerm2 is in neither `/Applications` nor `~/Applications`, the same check `open` makes) |
 
 Smoke run of the built binary in the sandbox. The stand-in ran with no tty,
 so `open` correctly chose to open rather than raise:
@@ -171,10 +175,20 @@ scripts do:
   Space with open windows for the application" is on, which is the default.
   The manual check notes what happens with it off; the spike does not change
   it.
-- Inside tmux, iTerm2's `ITERM_SESSION_ID` survives and is used. Terminal.app
-  cannot be raised from a tmux tty, so the spike refuses to record one.
-  Phase 2 would need tmux's `client_tty` there; Focus's own TUI normally runs
-  outside tmux.
+- Inside tmux the spike does not raise at all; a click opens a new window
+  instead. The pane's tty is tmux's, not the terminal's, so it cannot find a
+  Terminal.app tab. iTerm2's `ITERM_SESSION_ID` does survive into the pane,
+  but it cannot be trusted: a pane inherits the environment of the client
+  that *created* the tmux session, and `ITERM_SESSION_ID` is not in tmux's
+  default `update-environment` list. After `tmux new` in tab A, a detach and
+  a re-attach from tab B (or from Terminal.app), the pane still carries tab
+  A's UUID, so a raise would select the wrong tab, or fail if A is closed.
+  This is the normal case once agents run in R2's private `tmux -L` server
+  and the developer re-attaches from whichever tab is at hand. A sounder
+  way, *not built or checked here*, is to ask tmux for the attached client's
+  tty (`tmux display-message -p '#{client_tty}'`) and look that tty up in
+  the terminal (iTerm2's sessions and Terminal.app's tabs both have a `tty`
+  property). Focus's own TUI normally runs outside tmux.
 
 **Opening Focus when it isn't running.** With iTerm2 running, `open` creates a
 new window and types the command into its login shell. *To confirm*, step 5.
@@ -255,9 +269,12 @@ nothing).
    to a tab in the other window, then run `"$FOCUS_SPIKE_DIR/r3" notify
    api-fix needs approval` and click the notification. Expect:
    - an Automation prompt on the first click (note who asks);
-   - the stand-in's tab in front, printing `open session api-fix`;
-   - `click.log` showing `action=raise`, plus the cwd, `PATH` and `TMPDIR`
-     the click ran with. Copy that line into this file.
+   - the stand-in's tab in front, printing `open session api-fix` (it prints
+     this only after a successful raise);
+   - `click.log` showing `action=raise` and `osascript ... err=<nil>`, plus
+     the cwd, `PATH` and `TMPDIR` the click ran with. Copy that line into
+     this file. Judge the step by the tab coming to the front; an error such
+     as -1743 in `click.log` means the raise failed.
 
    Repeat with the stand-in's window minimised, then with it in another
    Space.
@@ -320,6 +337,12 @@ For `internal/terminal` and the `ui` table:
 - Record the pid and the terminal app. For iTerm2 record the session UUID
   (not the `wNtNpN` index); for Terminal.app record the tty. Add a heartbeat,
   so a dead or reused pid never sends a raise to the wrong place.
+- Inside tmux, do not trust `ITERM_SESSION_ID` or the pane's tty: either
+  open a new window, as the spike does, or resolve `#{client_tty}` from tmux
+  and find the tab by tty. The second needs its own live check before Phase 2
+  relies on it.
+- Tell the TUI to switch session only after the raise succeeded, and report
+  a failed raise (with its AppleScript error) rather than hiding it.
 - Pass values to AppleScript through `on run argv`, never by pasting them
   into the script.
 - Check that iTerm2 is installed before running any script that names it.

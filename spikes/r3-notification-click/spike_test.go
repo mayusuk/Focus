@@ -51,8 +51,11 @@ func TestDetectWindow(t *testing.T) {
 			WindowRef{App: AppITerm2, ITermID: testUUID, TTY: "/dev/ttys004"}},
 		{"Terminal.app", map[string]string{"TERM_PROGRAM": AppTerminal}, "/dev/ttys007",
 			WindowRef{App: AppTerminal, TTY: "/dev/ttys007"}},
+		// The ID may be stale: tmux does not refresh it on re-attach.
 		{"tmux inside iTerm2", map[string]string{"TERM_PROGRAM": "tmux", "TMUX": "/tmp/x,1,0", "ITERM_SESSION_ID": "w0t0p0:" + testUUID}, "/dev/ttys009",
-			WindowRef{App: AppITerm2, ITermID: testUUID, TTY: "/dev/ttys009", InTmux: true}},
+			WindowRef{App: "tmux", TTY: "/dev/ttys009", InTmux: true}},
+		{"tmux inside Terminal.app", map[string]string{"TERM_PROGRAM": "tmux", "TMUX": "/tmp/x,1,0"}, "/dev/ttys010",
+			WindowRef{App: "tmux", TTY: "/dev/ttys010", InTmux: true}},
 		{"no tty", map[string]string{"TERM_PROGRAM": AppTerminal}, "not a tty",
 			WindowRef{App: AppTerminal}},
 		{"other terminal", map[string]string{"TERM_PROGRAM": "vscode"}, "/dev/ttys001",
@@ -78,6 +81,8 @@ func TestParseWindowRef(t *testing.T) {
 		{"iTerm2 without id", `{"pid":42,"app":"iTerm.app"}`, false},
 		{"Terminal.app without tty", `{"pid":42,"app":"Apple_Terminal"}`, false},
 		{"Terminal.app in tmux", `{"pid":42,"app":"Apple_Terminal","tty":"/dev/ttys003","in_tmux":true}`, false},
+		{"iTerm2 in tmux", `{"pid":42,"app":"iTerm.app","iterm_id":"` + testUUID + `","in_tmux":true}`, false},
+		{"tmux", `{"pid":42,"app":"tmux","tty":"/dev/ttys003","in_tmux":true}`, false},
 		{"other terminal", `{"pid":42,"app":"WarpTerminal","tty":"/dev/ttys003"}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -191,8 +196,8 @@ func TestScriptsCompile(t *testing.T) {
 	if _, err := exec.LookPath("osacompile"); err != nil {
 		t.Skip("osacompile not on PATH (not macOS)")
 	}
-	_, statErr := os.Stat("/Applications/iTerm.app")
-	haveITerm := statErr == nil
+	// The same check open makes, so a script open would run is never skipped.
+	haveITerm := ITermInstalled(os.Getenv("HOME"), defaultEnv().exists)
 	for name, tc := range map[string]struct {
 		script []string
 		iterm  bool
@@ -523,6 +528,13 @@ func TestOpenReportsRaiseFailure(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := run(context.Background(), []string{"open", "x"}, e, &out, &errb); code != 1 {
 		t.Errorf("exit %d, want 1", code)
+	}
+	// The stand-in must not print "open session x" for a raise that failed.
+	if reqs, _, _ := (Store{Dir: dir}).ReadRequests(0); len(reqs) != 0 {
+		t.Errorf("a failed raise wrote a request: %v", reqs)
+	}
+	if log, _ := os.ReadFile(filepath.Join(dir, "click.log")); !strings.Contains(string(log), "err=exit status 1") {
+		t.Errorf("click.log lacks the failure:\n%s", log)
 	}
 }
 
