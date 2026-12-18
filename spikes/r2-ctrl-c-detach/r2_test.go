@@ -76,6 +76,28 @@ func TestRenderConfig(t *testing.T) {
 	}
 }
 
+// TestEvidenceGoesToStepSummary checks that measurements reach the GitHub
+// Actions job summary, where a passing run shows them without -v.
+func TestEvidenceGoesToStepSummary(t *testing.T) {
+	summary := filepath.Join(t.TempDir(), "summary.md")
+	if err := os.WriteFile(summary, []byte("earlier\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GITHUB_STEP_SUMMARY", summary)
+	evidence(t, "Ctrl-C reached the agent in %v", 3*time.Millisecond)
+	got, err := os.ReadFile(summary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "earlier\n- R2 spike: TestEvidenceGoesToStepSummary: Ctrl-C reached the agent in 3ms\n"
+	if string(got) != want {
+		t.Errorf("summary = %q, want %q", got, want)
+	}
+
+	t.Setenv("GITHUB_STEP_SUMMARY", "")
+	evidence(t, "not written anywhere") // must not panic or create a file
+}
+
 // TestFakeAgentOnPTY checks the fake agent and the pty helper without tmux:
 // Ctrl-C is a SIGINT, Ctrl-] and other keys are bytes.
 func TestFakeAgentOnPTY(t *testing.T) {
@@ -115,7 +137,7 @@ func TestTmuxSingleCtrlCReachesAgent(t *testing.T) {
 	h := newHarness(t, w)
 
 	latency := h.pressCtrlCAndWait(1)
-	t.Logf("Ctrl-C reached the agent in %v", latency)
+	evidence(t, "Ctrl-C reached the agent in %v", latency)
 	if latency > maxKeyLatency {
 		t.Errorf("Ctrl-C took %v to reach the agent, want at most %v", latency, maxKeyLatency)
 	}
@@ -133,7 +155,7 @@ func TestTmuxQuickDoubleCtrlCDetaches(t *testing.T) {
 	first := time.Now()
 	h.pressCtrlCAndWait(1)
 	time.Sleep(w/5 - time.Since(first))
-	t.Logf("second Ctrl-C %v after the first", time.Since(first).Round(time.Millisecond))
+	evidence(t, "second Ctrl-C %v after the first", time.Since(first).Round(time.Millisecond))
 	h.press(ctrlC)
 	h.requireDetached()
 	time.Sleep(200 * time.Millisecond) // give a stray SIGINT time to arrive
@@ -152,7 +174,7 @@ func TestTmuxSlowCtrlCPressesReachAgent(t *testing.T) {
 			time.Sleep(w + 300*time.Millisecond)
 		}
 		latency := h.pressCtrlCAndWait(n)
-		t.Logf("Ctrl-C %d reached the agent in %v", n, latency)
+		evidence(t, "Ctrl-C %d reached the agent in %v", n, latency)
 		h.requireAttached()
 	}
 	time.Sleep(w + 200*time.Millisecond)
@@ -207,7 +229,7 @@ func TestTmuxDetachWindowIsConfigurable(t *testing.T) {
 	h.requireClientRunning()
 	gap := time.Since(second)
 	h.press(ctrlC)
-	t.Logf("third Ctrl-C %v after the second", gap.Round(time.Millisecond))
+	evidence(t, "third Ctrl-C %v after the second", gap.Round(time.Millisecond))
 	if gap >= w {
 		t.Fatalf("third Ctrl-C was %v after the second, outside the %v window; the runner is too slow for this test", gap, w)
 	}
@@ -388,7 +410,36 @@ func requireTmux(t *testing.T) {
 		skipOutsideCI(t, "tmux not on PATH")
 	}
 	out, _ := exec.Command(path, "-V").Output()
-	t.Logf("using %s (%s)", strings.TrimSpace(string(out)), path)
+	version := fmt.Sprintf("using %s (%s)", strings.TrimSpace(string(out)), path)
+	t.Log(version)
+	versionOnce.Do(func() { appendSummary(version) })
+}
+
+var versionOnce sync.Once
+
+// evidence logs a measurement and, in GitHub Actions, also writes it to the
+// job summary. go test prints t.Logf output only with -v or for a failing
+// test, so on a passing CI run the summary is where the tmux version and the
+// timings show up (FINDINGS.md, Result).
+func evidence(t *testing.T, format string, args ...any) {
+	t.Helper()
+	msg := fmt.Sprintf(format, args...)
+	t.Log(msg)
+	appendSummary(t.Name() + ": " + msg)
+}
+
+// appendSummary adds a line to $GITHUB_STEP_SUMMARY when it is set.
+func appendSummary(line string) {
+	path := os.Getenv("GITHUB_STEP_SUMMARY")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "- R2 spike: %s\n", line)
 }
 
 // skipOutsideCI skips the test, except in CI, where tmux and a pseudo-terminal
