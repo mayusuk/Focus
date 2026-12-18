@@ -213,7 +213,7 @@ All are for the **owner**, on their Mac. Each spike's `FINDINGS.md` has the step
 | --- | --- | --- |
 | Codex's hook docs (developers.openai.com/codex/hooks) were unreachable from the build sandbox; Codex's timeout, decision output and release behaviour rest on the plan's reading | R1 | Owner, through the Codex manual check |
 | How long are Claude Code's and Codex's own double-Ctrl-C windows? If longer than 500 ms, two slow presses may quit the agent (proposed change 6) | R2 | Owner measures; then decides the default and the status hint |
-| The tmux version CI used, the measured Ctrl-C latency, and whether `pane-focus-*` hooks fired: these are in the CI logs of PRs #14 and #18, which could not be downloaded from the sandbox that wrote this summary | R2, R4 | Owner, or the next agent with log access: read the `go test -v` output |
+| The tmux version CI used, the measured Ctrl-C latency, and whether `pane-focus-*` hooks fired. The CI runs on PRs #14 and #18 passed but used `go test` without `-v`, so their logs don't show these values. The tests now write them to the GitHub Actions job summary | R2, R4 | Owner, or the next agent that can read a run's summary page: copy the `R2 spike:` and `R4 spike:` lines into each spike's FINDINGS.md (R2, Measured results; R4, Result) |
 | Is terminal-notifier maintained, and does its `NSUserNotification` path still work on macOS 26? (proposed change 7) | R3 | Owner, in the R3 check step 1 |
 | Does iTerm2, launched by the click, open one window or two? | R3 | Owner, R3 check step 7 |
 | Does a terminal report a Space switch as blur? Does the tab fallback tell two tabs of one window apart? | R4 | Owner, R4 check |
