@@ -25,6 +25,7 @@ Each change names the section of [`specs/001-focus-v1/plan.md`](../specs/001-foc
 - **Sections:** Technical context ("Language", "Terminal UI"); Key decisions K1.
 - **Now:** "Go" and "Go with Bubble Tea v2 (*decided*)". `go.mod` says `go 1.25`.
 - **Should say:** Go 1.26 or later. Every Bubble Tea v2 release up to v2.4.1 (import path `charm.land/bubbletea/v2`) declares `go 1.26.0`. K1 itself stands. Phase 1 raises `go.mod`, and with it CI's Go version (CI reads it from `go.mod`), before importing Bubble Tea.
+- **Decided (2026-12-18):** the owner chose Go 1.27.5 ([#11](https://github.com/mayusuk/Focus/issues/11)). `go.mod` now says `go 1.27.5`, so CI builds with it too, and `plan.md`'s "Language" row says so. Phase 1 no longer needs to raise `go.mod` before importing Bubble Tea.
 
 ### 2. The front-window fallback is a requirement (R4)
 
@@ -177,7 +178,7 @@ terminal-notifier -group focus -title "<session>" -message "<session>: <text>" \
 
 - Set `View.ReportFocus = true`; treat `tea.FocusMsg` and `tea.BlurMsg` as the front state.
 - At start send `tea.Raw(ansi.RequestModeFocusEvent)`; on a `tea.ModeReportMsg` with `msg.Mode == ansi.ModeFocusEvent`, `msg.Value.IsNotRecognized()` (or no answer) means focus reporting is unavailable. Never treat "no focus event yet" as "in front".
-- Bubble Tea v2.4.1 (`charm.land/bubbletea/v2`), Go 1.26.
+- Bubble Tea v2.4.1 (`charm.land/bubbletea/v2`), Go 1.27.5 (`go.mod`; Bubble Tea needs 1.26 or later).
 
 ## Open items
 
@@ -215,5 +216,4 @@ All are for the **owner**, on their Mac. Each spike's `FINDINGS.md` has the step
 | Is the single `repositoryOwner … on ProjectV2Owner` query valid? | R5 | Phase 1, `internal/tracker/github` |
 | What does an organisation with OAuth app restrictions return for a board? | R5 | Owner, if they have such an organisation |
 | Should issues in a project repo that are not on the board stay hidden? (proposed change 8, FR-003) | R5 | Owner decision; may need a `spec.md` edit |
-| Raise to Go 1.26 (proposed change 1) | R4 | Owner decision; then Phase 1 bumps `go.mod` |
 | Open Focus in Terminal.app when iTerm2 is missing? (proposed change 7) | R3 | Owner decision |

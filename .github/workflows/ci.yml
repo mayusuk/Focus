@@ -1,9 +1,10 @@
 # CI for Focus. agent-loop waits for the "test" check before it merges
 # (gates in .agent-loop.toml), so keep the job's name as it is.
 #
-# Until the Go module exists (go.mod), the job passes without doing anything,
-# so the first pull requests aren't blocked. From then on it checks formatting,
-# vets, builds and runs the tests with the race detector.
+# The checks themselves live in scripts/check.sh, which is also what you run
+# locally, so the two can't drift apart. On a pull request it also runs the
+# tests of the packages the PR changes 5 more times: a flaky test passes one
+# run often enough to merge and then fail main.
 name: CI
 
 on:
@@ -26,45 +27,24 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-
-      - name: Look for the Go module
-        id: mod
-        run: |
-          if [ -f go.mod ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "No go.mod yet, so there is nothing to build or test."
-          fi
+        with:
+          # The stress run diffs against the base branch, so it needs history.
+          fetch-depth: 0
 
       - uses: actions/setup-go@v5
-        if: steps.mod.outputs.present == 'true'
         with:
           go-version-file: go.mod
 
       # The integration tests run real tmux on a throwaway socket (plan.md, Testing strategy).
       - name: Install tmux
-        if: steps.mod.outputs.present == 'true'
         run: command -v tmux || brew install tmux
 
-      - name: gofmt
-        if: steps.mod.outputs.present == 'true'
-        run: |
-          unformatted="$(gofmt -l .)"
-          if [ -n "$unformatted" ]; then
-            echo "These files need gofmt:"
-            echo "$unformatted"
-            exit 1
-          fi
+      - name: Check
+        if: github.event_name != 'pull_request'
+        run: scripts/check.sh
 
-      - name: go vet
-        if: steps.mod.outputs.present == 'true'
-        run: go vet ./...
-
-      - name: go build
-        if: steps.mod.outputs.present == 'true'
-        run: go build ./...
-
-      - name: go test
-        if: steps.mod.outputs.present == 'true'
-        run: go test -race -count=1 ./...
+      - name: Check, and stress the changed packages
+        if: github.event_name == 'pull_request'
+        env:
+          CHECK_BASE: origin/${{ github.base_ref }}
+        run: scripts/check.sh --stress 5
