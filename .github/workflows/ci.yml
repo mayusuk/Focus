@@ -1,0 +1,70 @@
+# CI for Focus. agent-loop waits for the "test" check before it merges
+# (gates in .agent-loop.toml), so keep the job's name as it is.
+#
+# Until the Go module exists (go.mod), the job passes without doing anything,
+# so the first pull requests aren't blocked. From then on it checks formatting,
+# vets, builds and runs the tests with the race detector.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test
+    # Focus targets macOS (plan.md, Platforms). The repo is public, so macOS minutes are free.
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Look for the Go module
+        id: mod
+        run: |
+          if [ -f go.mod ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "No go.mod yet, so there is nothing to build or test."
+          fi
+
+      - uses: actions/setup-go@v5
+        if: steps.mod.outputs.present == 'true'
+        with:
+          go-version-file: go.mod
+
+      # The integration tests run real tmux on a throwaway socket (plan.md, Testing strategy).
+      - name: Install tmux
+        if: steps.mod.outputs.present == 'true'
+        run: command -v tmux || brew install tmux
+
+      - name: gofmt
+        if: steps.mod.outputs.present == 'true'
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "These files need gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        if: steps.mod.outputs.present == 'true'
+        run: go vet ./...
+
+      - name: go build
+        if: steps.mod.outputs.present == 'true'
+        run: go build ./...
+
+      - name: go test
+        if: steps.mod.outputs.present == 'true'
+        run: go test -race -count=1 ./...

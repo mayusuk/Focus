@@ -6,6 +6,12 @@ branch_prefix = "agent/"
 wip           = 2
 max_rounds    = 3
 merge_method  = "squash"
+# Merges wait for the CI job "test" (.github/workflows/ci.yml).
+gates         = ["test"]
+
+# The specs the minter plans from, in the order they win when they disagree.
+source_of_truth = ["specs/001-focus-v1/spec.md", "specs/001-focus-v1/plan.md"]
+plans_dir       = "plans/"
 
 [tracker]
 adapter = "github"
@@ -47,4 +53,8 @@ contract = "1.0"
 
 [stages.address]
 command  = ["agent-loop-claude", "address"]
+contract = "1.0"
+
+[stages.mint]
+command  = ["agent-loop-claude", "mint"]
 contract = "1.0"
