@@ -1,0 +1,43 @@
+version: 1
+plan: phase-0-spikes
+tasks:
+  - key: go-module-bootstrap
+    type: feature
+    title: Bootstrap the Go module, a stub focus binary and the spikes folder
+    body: tasks/go-module-bootstrap.md
+    depends_on: []
+  - key: spike-r1-permission-hold
+    type: feature
+    title: "Spike R1: hold, answer late and release a PermissionRequest hook in Claude Code and Codex"
+    body: tasks/spike-r1-permission-hold.md
+    depends_on: [go-module-bootstrap]
+  - key: spike-r2-ctrl-c-detach
+    type: feature
+    title: "Spike R2: pass one Ctrl-C to the agent, detach on a quick second one, in a private tmux server"
+    body: tasks/spike-r2-ctrl-c-detach.md
+    depends_on: [go-module-bootstrap]
+  - key: spike-r3-notification-click
+    type: feature
+    title: "Spike R3: a notification click raises Focus at the right session in iTerm2 and Terminal.app"
+    body: tasks/spike-r3-notification-click.md
+    depends_on: [go-module-bootstrap]
+  - key: spike-r4-focus-events
+    type: feature
+    title: "Spike R4: detect whether Focus's window is in front in iTerm2, Terminal.app and through tmux"
+    body: tasks/spike-r4-focus-events.md
+    depends_on: [go-module-bootstrap]
+  - key: spike-r5-board-order
+    type: feature
+    title: "Spike R5: read a GitHub Projects board's items in board order through gh api graphql"
+    body: tasks/spike-r5-board-order.md
+    depends_on: [go-module-bootstrap]
+  - key: phase-0-findings
+    type: feature
+    title: Summarise the Phase 0 spike findings and the plan changes they call for
+    body: tasks/phase-0-findings.md
+    depends_on:
+      - spike-r1-permission-hold
+      - spike-r2-ctrl-c-detach
+      - spike-r3-notification-click
+      - spike-r4-focus-events
+      - spike-r5-board-order
