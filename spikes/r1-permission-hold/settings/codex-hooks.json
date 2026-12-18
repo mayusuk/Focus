@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PermissionRequest": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$FOCUS_SPIKE_BIN\" hook codex",
+            "timeout": 3600
+          }
+        ]
+      }
+    ]
+  }
+}
