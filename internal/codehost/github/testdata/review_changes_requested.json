@@ -1,0 +1,14 @@
+[
+  {
+    "headRefName": "pr-#42",
+    "headRefOid": "0000000000000000000000000000000000abc02a",
+    "isCrossRepository": false,
+    "isDraft": false,
+    "mergedAt": null,
+    "number": 42,
+    "reviewDecision": "CHANGES_REQUESTED",
+    "state": "OPEN",
+    "statusCheckRollup": [],
+    "url": "https://github.com/acme/api/pull/42"
+  }
+]

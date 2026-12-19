@@ -1,0 +1,348 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 73bee4a..8876065 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -1,9 +1,10 @@
+ # CI for Focus. agent-loop waits for the "test" check before it merges
+ # (gates in .agent-loop.toml), so keep the job's name as it is.
+ #
+-# Until the Go module exists (go.mod), the job passes without doing anything,
+-# so the first pull requests aren't blocked. From then on it checks formatting,
+-# vets, builds and runs the tests with the race detector.
++# The checks themselves live in scripts/check.sh, which is also what you run
++# locally, so the two can't drift apart. On a pull request it also runs the
++# tests of the packages the PR changes 5 more times: a flaky test passes one
++# run often enough to merge and then fail main.
+ name: CI
+ 
+ on:
+@@ -26,45 +27,24 @@ jobs:
+     timeout-minutes: 20
+     steps:
+       - uses: actions/checkout@v4
+-
+-      - name: Look for the Go module
+-        id: mod
+-        run: |
+-          if [ -f go.mod ]; then
+-            echo "present=true" >> "$GITHUB_OUTPUT"
+-          else
+-            echo "present=false" >> "$GITHUB_OUTPUT"
+-            echo "No go.mod yet, so there is nothing to build or test."
+-          fi
++        with:
++          # The stress run diffs against the base branch, so it needs history.
++          fetch-depth: 0
+ 
+       - uses: actions/setup-go@v5
+-        if: steps.mod.outputs.present == 'true'
+         with:
+           go-version-file: go.mod
+ 
+       # The integration tests run real tmux on a throwaway socket (plan.md, Testing strategy).
+       - name: Install tmux
+-        if: steps.mod.outputs.present == 'true'
+         run: command -v tmux || brew install tmux
+ 
+-      - name: gofmt
+-        if: steps.mod.outputs.present == 'true'
+-        run: |
+-          unformatted="$(gofmt -l .)"
+-          if [ -n "$unformatted" ]; then
+-            echo "These files need gofmt:"
+-            echo "$unformatted"
+-            exit 1
+-          fi
+-
+-      - name: go vet
+-        if: steps.mod.outputs.present == 'true'
+-        run: go vet ./...
+-
+-      - name: go build
+-        if: steps.mod.outputs.present == 'true'
+-        run: go build ./...
++      - name: Check
++        if: github.event_name != 'pull_request'
++        run: scripts/check.sh
+ 
+-      - name: go test
+-        if: steps.mod.outputs.present == 'true'
+-        run: go test -race -count=1 ./...
++      - name: Check, and stress the changed packages
++        if: github.event_name == 'pull_request'
++        env:
++          CHECK_BASE: origin/${{ github.base_ref }}
++        run: scripts/check.sh --stress 5
+diff --git a/README.md b/README.md
+index d477ebd..1dbd3c5 100644
+--- a/README.md
++++ b/README.md
+@@ -32,4 +32,19 @@ Open `prototype/index.html` in a browser, click the terminal and use only the ke
+ - **One door for state.** Both agents' hooks feed a single rule function that mirrors the spec's session state rules.
+ - **Read-only tracker.** GitHub Issues now, Jira later, behind a connector interface; the workflow, not Focus, updates tickets.
+ 
++## Running the checks
++
++Before you push, run the checks CI runs:
++
++```sh
++brew install tmux           # once: the integration tests drive real tmux
++scripts/check.sh            # gofmt, vet, build, and all tests with -race
++scripts/check.sh --stress 5 # also reruns your changed packages' tests 5 times, as CI does on a PR
++scripts/check.sh --unit     # everything but the integration tests, for sandboxed agent runs
++```
++
++The integration tests drive real tmux on pseudo-terminals and are built only with `-tags integration`. Plain `go test ./...` skips them and says so. With the tag, which the script and CI use, a missing tmux or pseudo-terminal fails the test instead of skipping it.
++
++Use `--unit` in an agent-loop run. Its Claude Code sandbox denies pseudo-terminals and Unix sockets, so tmux can't run there even when it's installed. CI runs the integration tests on every pull request.
++
+ The specs were exported from their working copies in Claude Docs on 2026-11-15.
+diff --git a/scripts/check.sh b/scripts/check.sh
+new file mode 100755
+index 0000000..48a00fa
+--- /dev/null
++++ b/scripts/check.sh
+@@ -0,0 +1,85 @@
++#!/usr/bin/env bash
++# Runs the checks CI runs. .github/workflows/ci.yml calls this script, so a
++# local pass means what a CI pass means.
++#
++# usage: scripts/check.sh [--unit] [--stress N]
++#
++#   --unit      leaves out the integration tests, which drive real tmux on
++#               pseudo-terminals. Use it where they can't run, such as an
++#               agent-loop run: Claude Code's sandbox denies pseudo-terminals
++#               and Unix sockets. CI still runs them on every pull request.
++#   --stress N  then runs the tests of every package changed since the branch
++#               left main N more times, to catch a flaky test before it
++#               reaches main. CHECK_BASE names the base (default origin/main).
++set -euo pipefail
++cd "$(dirname "$0")/.."
++
++usage="usage: scripts/check.sh [--unit] [--stress N]"
++unit=0
++stress=0
++while [ $# -gt 0 ]; do
++	case "$1" in
++	--unit)
++		unit=1
++		shift
++		;;
++	--stress)
++		stress="${2:?--stress needs a count}"
++		shift 2
++		;;
++	*)
++		echo "$usage" >&2
++		exit 2
++		;;
++	esac
++done
++
++# Built with -tags integration, the tmux and pseudo-terminal tests run, and
++# fail rather than skip when tmux or a pseudo-terminal is missing.
++tags=(-tags integration)
++if [ "$unit" -eq 1 ]; then
++	tags=()
++	echo "NOTE: --unit leaves out the integration tests (real tmux on pseudo-terminals)."
++	echo "      They skip below; CI runs them. Without --unit they run here too."
++elif ! command -v tmux >/dev/null 2>&1; then
++	echo "tmux is not on PATH, and the integration tests need it: brew install tmux" >&2
++	echo "(Or run scripts/check.sh --unit to leave them out, as in a sandboxed agent run.)" >&2
++	exit 1
++fi
++
++echo "== gofmt"
++unformatted="$(gofmt -l .)"
++if [ -n "$unformatted" ]; then
++	echo "These files need gofmt:"
++	echo "$unformatted"
++	exit 1
++fi
++
++echo "== go vet"
++go vet ${tags[@]+"${tags[@]}"} ./...
++
++echo "== go build"
++go build ./...
++
++echo "== go test"
++go test ${tags[@]+"${tags[@]}"} -race -count=1 ./...
++
++if [ "$stress" -gt 0 ]; then
++	base="${CHECK_BASE:-origin/main}"
++	fork="$(git merge-base "$base" HEAD)"
++	# Committed, uncommitted and new Go files since the fork, in packages that still exist.
++	pkgs=()
++	while IFS= read -r dir; do
++		[ -d "$dir" ] && pkgs+=("./$dir")
++	done < <({
++		git diff --name-only "$fork" -- '*.go'
++		git ls-files --others --exclude-standard -- '*.go'
++	} | xargs -n1 dirname | sort -u)
++
++	if [ ${#pkgs[@]} -eq 0 ]; then
++		echo "== stress: no Go package changed since $base"
++	else
++		echo "== stress: ${pkgs[*]}, $stress runs each"
++		go test ${tags[@]+"${tags[@]}"} -race -count="$stress" "${pkgs[@]}"
++	fi
++fi
+diff --git a/spikes/r2-ctrl-c-detach/integration_off_test.go b/spikes/r2-ctrl-c-detach/integration_off_test.go
+new file mode 100644
+index 0000000..b575b3c
+--- /dev/null
++++ b/spikes/r2-ctrl-c-detach/integration_off_test.go
+@@ -0,0 +1,7 @@
++//go:build !integration
++
++package main
++
++// integration is false without -tags integration: the tests that need real
++// tmux and pseudo-terminals skip (integrationOnly).
++const integration = false
+diff --git a/spikes/r2-ctrl-c-detach/integration_on_test.go b/spikes/r2-ctrl-c-detach/integration_on_test.go
+new file mode 100644
+index 0000000..cb0a83e
+--- /dev/null
++++ b/spikes/r2-ctrl-c-detach/integration_on_test.go
+@@ -0,0 +1,7 @@
++//go:build integration
++
++package main
++
++// integration is true when the tests are built with -tags integration, which
++// runs the tests that drive real tmux on pseudo-terminals (integrationOnly).
++const integration = true
+diff --git a/spikes/r2-ctrl-c-detach/r2_test.go b/spikes/r2-ctrl-c-detach/r2_test.go
+index c732912..ecf9f65 100644
+--- a/spikes/r2-ctrl-c-detach/r2_test.go
++++ b/spikes/r2-ctrl-c-detach/r2_test.go
+@@ -361,31 +361,35 @@ func (h *harness) screenTail() string {
+ 	return fmt.Sprintf("\nlast terminal output: %q", b)
+ }
+ 
++// integrationOnly skips t unless the tests were built with -tags integration.
++// The tests that call it drive real tmux on pseudo-terminals, which a
++// sandboxed agent-loop run can't open. scripts/check.sh and CI build with the
++// tag, and there a missing tmux or pseudo-terminal fails the test rather
++// than skipping it, so a skip can't hide a broken spike.
++func integrationOnly(t *testing.T) {
++	t.Helper()
++	if !integration {
++		t.Skip("integration test: needs tmux and a pseudo-terminal; run it with -tags integration (scripts/check.sh)")
++	}
++}
++
+ func requireTmux(t *testing.T) {
+ 	t.Helper()
++	integrationOnly(t)
+ 	path, err := exec.LookPath("tmux")
+ 	if err != nil {
+-		skipOutsideCI(t, "tmux not on PATH")
++		t.Fatal("tmux not on PATH")
+ 	}
+ 	out, _ := exec.Command(path, "-V").Output()
+ 	t.Logf("using %s (%s)", strings.TrimSpace(string(out)), path)
+ }
+ 
+-// skipOutsideCI skips the test, except in CI, where tmux and a pseudo-terminal
+-// must be available and a skip would hide a broken spike.
+-func skipOutsideCI(t *testing.T, reason string) {
+-	t.Helper()
+-	if os.Getenv("CI") != "" {
+-		t.Fatal(reason + " (CI must run this test)")
+-	}
+-	t.Skip(reason)
+-}
+-
+ func openTestPTY(t *testing.T) (master, slave *os.File) {
+ 	t.Helper()
++	integrationOnly(t)
+ 	master, slave, err := openPTY()
+ 	if err != nil {
+-		skipOutsideCI(t, fmt.Sprintf("no pseudo-terminal: %v", err))
++		t.Fatalf("no pseudo-terminal: %v", err)
+ 	}
+ 	t.Cleanup(func() { master.Close() })
+ 	if err := setWinsize(slave, 24, 80); err != nil {
+diff --git a/spikes/r4-focus-events/integration_off_test.go b/spikes/r4-focus-events/integration_off_test.go
+new file mode 100644
+index 0000000..b575b3c
+--- /dev/null
++++ b/spikes/r4-focus-events/integration_off_test.go
+@@ -0,0 +1,7 @@
++//go:build !integration
++
++package main
++
++// integration is false without -tags integration: the tests that need real
++// tmux and pseudo-terminals skip (integrationOnly).
++const integration = false
+diff --git a/spikes/r4-focus-events/integration_on_test.go b/spikes/r4-focus-events/integration_on_test.go
+new file mode 100644
+index 0000000..cb0a83e
+--- /dev/null
++++ b/spikes/r4-focus-events/integration_on_test.go
+@@ -0,0 +1,7 @@
++//go:build integration
++
++package main
++
++// integration is true when the tests are built with -tags integration, which
++// runs the tests that drive real tmux on pseudo-terminals (integrationOnly).
++const integration = true
+diff --git a/spikes/r4-focus-events/terminal_test.go b/spikes/r4-focus-events/terminal_test.go
+index 4a5797c..bb88dc7 100644
+--- a/spikes/r4-focus-events/terminal_test.go
++++ b/spikes/r4-focus-events/terminal_test.go
+@@ -361,11 +361,24 @@ func testExe(t *testing.T) string {
+ 	return exe
+ }
+ 
++// integrationOnly skips t unless the tests were built with -tags integration.
++// The tests that call it drive real tmux on pseudo-terminals, which a
++// sandboxed agent-loop run can't open. scripts/check.sh and CI build with the
++// tag, and there a missing tmux or pseudo-terminal fails the test rather
++// than skipping it, so a skip can't hide a broken spike.
++func integrationOnly(t *testing.T) {
++	t.Helper()
++	if !integration {
++		t.Skip("integration test: needs tmux and a pseudo-terminal; run it with -tags integration (scripts/check.sh)")
++	}
++}
++
+ func requireTmux(t *testing.T) string {
+ 	t.Helper()
++	integrationOnly(t)
+ 	path, err := exec.LookPath("tmux")
+ 	if err != nil {
+-		skipOutsideCI(t, "tmux not on PATH")
++		t.Fatal("tmux not on PATH")
+ 	}
+ 	return path
+ }
+@@ -375,21 +388,12 @@ func tmuxVersion(path string) string {
+ 	return strings.TrimSpace(string(out)) + " (" + path + ")"
+ }
+ 
+-// skipOutsideCI skips the test, except in CI, where tmux and a pseudo-terminal
+-// must be available and a skip would hide a broken spike.
+-func skipOutsideCI(t *testing.T, reason string) {
+-	t.Helper()
+-	if os.Getenv("CI") != "" {
+-		t.Fatal(reason + " (CI must run this test)")
+-	}
+-	t.Skip(reason)
+-}
+-
+ func openTestPTY(t *testing.T) (master, slave *os.File) {
+ 	t.Helper()
++	integrationOnly(t)
+ 	master, slave, err := openPTY()
+ 	if err != nil {
+-		skipOutsideCI(t, fmt.Sprintf("no pseudo-terminal: %v", err))
++		t.Fatalf("no pseudo-terminal: %v", err)
+ 	}
+ 	t.Cleanup(func() { master.Close() })
+ 	if err := setWinsize(slave, 24, 80); err != nil {

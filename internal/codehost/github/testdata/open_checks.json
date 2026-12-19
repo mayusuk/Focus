@@ -1,0 +1,79 @@
+[
+  {
+    "headRefName": "pr-#42",
+    "headRefOid": "0000000000000000000000000000000000abc02a",
+    "isCrossRepository": false,
+    "isDraft": false,
+    "mergedAt": null,
+    "number": 42,
+    "reviewDecision": "APPROVED",
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-12-18T10:05:00Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/acme/api/actions/runs/7001/job/9001",
+        "name": "test",
+        "startedAt": "2026-12-18T10:00:00Z",
+        "status": "COMPLETED",
+        "workflowName": "CI"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-12-18T10:05:00Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/acme/api/actions/runs/7001/job/9002",
+        "name": "lint",
+        "startedAt": "2026-12-18T10:00:00Z",
+        "status": "COMPLETED",
+        "workflowName": "CI"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "0001-01-01T00:00:00Z",
+        "conclusion": "",
+        "detailsUrl": "https://github.com/acme/api/actions/runs/7001/job/9003",
+        "name": "build (macos)",
+        "startedAt": "2026-12-18T10:00:00Z",
+        "status": "IN_PROGRESS",
+        "workflowName": "CI"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-12-18T10:05:00Z",
+        "conclusion": "SKIPPED",
+        "detailsUrl": "https://github.com/acme/api/actions/runs/7001/job/9004",
+        "name": "docs",
+        "startedAt": "2026-12-18T10:00:00Z",
+        "status": "COMPLETED",
+        "workflowName": "CI"
+      },
+      {
+        "__typename": "StatusContext",
+        "context": "ci/circleci: integration",
+        "startedAt": "2026-12-18T10:00:00Z",
+        "state": "FAILURE",
+        "targetUrl": "https://app.circleci.com/pipelines/github/acme/api/88/workflows/1"
+      },
+      {
+        "__typename": "StatusContext",
+        "context": "codecov/project",
+        "startedAt": "2026-12-18T10:00:00Z",
+        "state": "PENDING",
+        "targetUrl": "https://app.codecov.io/gh/acme/api/pull/42"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-12-18T10:05:00Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://example.com/checks/5",
+        "name": "security-scan",
+        "startedAt": "2026-12-18T10:00:00Z",
+        "status": "COMPLETED",
+        "workflowName": ""
+      }
+    ],
+    "url": "https://github.com/acme/api/pull/42"
+  }
+]
