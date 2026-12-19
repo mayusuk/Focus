@@ -1,0 +1,135 @@
+version: 1
+plan: phase-1-core-loop
+tasks:
+  - key: config
+    type: feature
+    title: Load config.toml and workflow files, and resolve the data directory
+    body: tasks/config.md
+    depends_on: []
+  - key: store
+    type: feature
+    title: SQLite state store in WAL mode with the Phase 1 schema and a change counter
+    body: tasks/store.md
+    depends_on: []
+  - key: rules
+    type: feature
+    title: "Session state rules: Decide, ticket group state and finish-signal checks as pure functions"
+    body: tasks/rules.md
+    depends_on: []
+  - key: diff-parser
+    type: feature
+    title: One unified-diff parser for worktree and pull request diffs
+    body: tasks/diff-parser.md
+    depends_on: []
+  - key: tmux-host
+    type: feature
+    title: Private tmux server with Focus's config, behind the SessionHost interface
+    body: tasks/tmux-host.md
+    depends_on: []
+  - key: claude-driver
+    type: feature
+    title: "Claude Code AgentDriver: launch, hook patch, hook parsing, permission answers and summary"
+    body: tasks/claude-driver.md
+    depends_on: []
+  - key: github-tracker
+    type: feature
+    title: Read-only GitHub Issues tracker with board order, newest-first fallback and comments
+    body: tasks/github-tracker.md
+    depends_on: [config]
+  - key: workspace-git
+    type: feature
+    title: Git worktrees from the base branch, pr-#<n> branch names, branch heads and diffs
+    body: tasks/workspace-git.md
+    depends_on: [config, diff-parser]
+  - key: github-codehost
+    type: feature
+    title: "GitHub code host: PR for a branch, its diff, checks, review state and failed-check logs"
+    body: tasks/github-codehost.md
+    depends_on: [github-tracker, diff-parser]
+  - key: fakeagent
+    type: feature
+    title: Scriptable fake agent that makes Claude Code's hook calls, for integration tests
+    body: tasks/fakeagent.md
+    depends_on: [claude-driver]
+  - key: hook-pipeline
+    type: feature
+    title: "focus hook claude, focus hook tmux and focus done: record events, recompute state, check finish signals"
+    body: tasks/hook-pipeline.md
+    depends_on: [config, store, rules, claude-driver, workspace-git, github-codehost]
+  - key: permission-hold
+    type: feature
+    title: Hold a PermissionRequest hook for the panel, answer it by request ID, and release it
+    body: tasks/permission-hold.md
+    depends_on: [hook-pipeline]
+  - key: status-command
+    type: feature
+    title: focus status and the shared blocked and review counts
+    body: tasks/status-command.md
+    depends_on: [store]
+  - key: doctor-and-hooks
+    type: feature
+    title: focus doctor, and focus hooks install and remove for Claude Code
+    body: tasks/doctor-and-hooks.md
+    depends_on: [config, claude-driver, tmux-host, github-tracker]
+  - key: core-dispatch
+    type: feature
+    title: Dispatch a ticket to Claude Code in a new worktree, with the workflow's first prompt
+    body: tasks/core-dispatch.md
+    depends_on: [config, store, workspace-git, tmux-host, claude-driver, github-tracker, hook-pipeline]
+  - key: core-steer
+    type: feature
+    title: Reply, follow up, approve, deny, stop, mark done and send a failing check
+    body: tasks/core-steer.md
+    depends_on: [core-dispatch, permission-hold, github-codehost]
+  - key: core-polling
+    type: feature
+    title: Poll GitHub in the background while the TUI runs, for tickets, PR state and merges
+    body: tasks/core-polling.md
+    depends_on: [store, github-tracker, github-codehost, hook-pipeline]
+  - key: tui-shell
+    type: feature
+    title: "TUI shell: action registry, Normal and Insert modes, motions, command line, key hints, status line"
+    body: tasks/tui-shell.md
+    depends_on: [config, store, status-command]
+  - key: tui-projects-view
+    type: feature
+    title: Projects view with counts, and the first-run screen for missing tools and no projects
+    body: tasks/tui-projects-view.md
+    depends_on: [tui-shell, doctor-and-hooks]
+  - key: tui-project-view
+    type: feature
+    title: Project view with sessions in state order and the backlog, its filters and empty and stale states
+    body: tasks/tui-project-view.md
+    depends_on: [tui-shell, core-polling]
+  - key: tui-dispatch
+    type: feature
+    title: Dispatch picker, and dispatching again from a session's row
+    body: tasks/tui-dispatch.md
+    depends_on: [tui-project-view, core-dispatch]
+  - key: tui-peek
+    type: feature
+    title: "Peek panel: latest output, question or permission, with reply, approve, deny, stop and mark done"
+    body: tasks/tui-peek.md
+    depends_on: [tui-project-view, core-steer]
+  - key: tui-attach-and-jump
+    type: feature
+    title: Attach in place and detach back to Focus, and the jump key to the next blocked or failed session
+    body: tasks/tui-attach-and-jump.md
+    depends_on: [tui-peek, tmux-host]
+  - key: tui-diff-view
+    type: feature
+    title: Diff view for worktree and PR diffs, with checks, the ahead flag and sending a failing check
+    body: tasks/tui-diff-view.md
+    depends_on: [tui-project-view, core-steer, workspace-git, github-codehost]
+  - key: phase-1-acceptance
+    type: feature
+    title: Phase 1 end-to-end tests for SC-001 to SC-004, SC-006 and SC-007, and the owner's release check
+    body: tasks/phase-1-acceptance.md
+    depends_on:
+      - fakeagent
+      - tui-projects-view
+      - tui-dispatch
+      - tui-peek
+      - tui-attach-and-jump
+      - tui-diff-view
+      - core-polling
