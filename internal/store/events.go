@@ -1,0 +1,95 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"math"
+	"time"
+)
+
+// Event sources: who reported an event.
+const (
+	SourceAgent = "agent" // the agent's hooks
+	SourceTmux  = "tmux"  // tmux's hooks, such as pane-died
+	SourceFocus = "focus" // Focus itself: prompts, stop, done
+)
+
+// Event is one thing that happened to a session, a row of the events table.
+type Event struct {
+	ID      int64
+	Session string
+	Time    time.Time
+	Source  string
+	Kind    string
+	// Details is a JSON value; empty means {}.
+	Details json.RawMessage
+}
+
+// AppendEvent records an event and returns its ID. Time defaults to now.
+func (s *Store) AppendEvent(ctx context.Context, e Event) (int64, error) {
+	switch e.Source {
+	case SourceAgent, SourceTmux, SourceFocus:
+	default:
+		return 0, fmt.Errorf("store: event source %q is not agent, tmux or focus", e.Source)
+	}
+	if e.Kind == "" {
+		return 0, fmt.Errorf("store: an event needs a kind")
+	}
+	details := string(e.Details)
+	if len(e.Details) == 0 {
+		details = "{}"
+	} else if !json.Valid(e.Details) {
+		return 0, fmt.Errorf("store: event details are not valid JSON")
+	}
+	var id int64
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx,
+			`INSERT INTO events (session, time, source, kind, details) VALUES (?, ?, ?, ?, ?)`,
+			e.Session, stamp(s.orNow(e.Time)), e.Source, e.Kind, details)
+		if err != nil {
+			return err
+		}
+		id, err = res.LastInsertId()
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("store: append %s event to session %s: %w", e.Kind, e.Session, err)
+	}
+	return id, nil
+}
+
+// EventsSince returns a session's events at or after since, oldest first.
+// A zero since returns them all.
+func (s *Store) EventsSince(ctx context.Context, session string, since time.Time) ([]Event, error) {
+	from := int64(math.MinInt64)
+	if !since.IsZero() {
+		from = since.UnixNano()
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, session, time, source, kind, details FROM events
+		WHERE session = ? AND time >= ? ORDER BY time, id`, session, from)
+	if err != nil {
+		return nil, fmt.Errorf("store: events of session %s: %w", session, err)
+	}
+	defer rows.Close()
+	var out []Event
+	for rows.Next() {
+		var (
+			e       Event
+			t       sql.NullInt64
+			details string
+		)
+		if err := rows.Scan(&e.ID, &e.Session, &t, &e.Source, &e.Kind, &details); err != nil {
+			return nil, fmt.Errorf("store: events of session %s: %w", session, err)
+		}
+		e.Time = unstamp(t)
+		e.Details = json.RawMessage(details)
+		out = append(out, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: events of session %s: %w", session, err)
+	}
+	return out, nil
+}
