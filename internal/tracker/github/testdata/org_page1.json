@@ -1,0 +1,205 @@
+{
+  "data": {
+    "owner": {
+      "projectV2": {
+        "title": "Checkout",
+        "url": "https://github.com/orgs/acme/projects/7",
+        "closed": false,
+        "items": {
+          "pageInfo": {
+            "hasNextPage": true,
+            "endCursor": "Y3Vyc29yOnYyOpLMAQ=="
+          },
+          "nodes": [
+            {
+              "type": "ISSUE",
+              "isArchived": false,
+              "status": {
+                "name": "In Progress"
+              },
+              "content": {
+                "__typename": "Issue",
+                "number": 12,
+                "title": "Pay with saved card",
+                "state": "OPEN",
+                "url": "https://github.com/acme/checkout/issues/12",
+                "createdAt": "2026-11-03T09:00:00Z",
+                "author": {
+                  "login": "dev1"
+                },
+                "repository": {
+                  "nameWithOwner": "acme/checkout"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "name": "feature"
+                    }
+                  ]
+                },
+                "assignees": {
+                  "nodes": [
+                    {
+                      "login": "dev2"
+                    }
+                  ]
+                },
+                "body": "Body of acme/checkout#12."
+              }
+            },
+            {
+              "type": "DRAFT_ISSUE",
+              "isArchived": false,
+              "status": {
+                "name": "Todo"
+              },
+              "content": {
+                "__typename": "DraftIssue"
+              }
+            },
+            {
+              "type": "ISSUE",
+              "isArchived": false,
+              "status": {
+                "name": "Todo"
+              },
+              "content": {
+                "__typename": "Issue",
+                "number": 40,
+                "title": "Add refunds endpoint",
+                "state": "OPEN",
+                "url": "https://github.com/acme/api/issues/40",
+                "createdAt": "2026-11-05T09:00:00Z",
+                "author": {
+                  "login": "dev1"
+                },
+                "repository": {
+                  "nameWithOwner": "acme/api"
+                },
+                "labels": {
+                  "nodes": []
+                },
+                "assignees": {
+                  "nodes": []
+                },
+                "body": "Body of acme/api#40."
+              }
+            },
+            {
+              "type": "PULL_REQUEST",
+              "isArchived": false,
+              "status": {
+                "name": "In Progress"
+              },
+              "content": {
+                "__typename": "PullRequest"
+              }
+            },
+            {
+              "type": "ISSUE",
+              "isArchived": false,
+              "status": {
+                "name": "Todo"
+              },
+              "content": {
+                "__typename": "Issue",
+                "number": 9,
+                "title": "Fix rounding in totals",
+                "state": "OPEN",
+                "url": "https://github.com/acme/checkout/issues/9",
+                "createdAt": "2026-10-20T09:00:00Z",
+                "author": {
+                  "login": "dev1"
+                },
+                "repository": {
+                  "nameWithOwner": "acme/checkout"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "name": "bug"
+                    }
+                  ]
+                },
+                "assignees": {
+                  "nodes": []
+                },
+                "body": "Body of acme/checkout#9."
+              }
+            }
+          ]
+        },
+        "views": {
+          "nodes": [
+            {
+              "number": 1,
+              "name": "Backlog",
+              "layout": "TABLE_LAYOUT",
+              "filter": "",
+              "sortByFields": {
+                "nodes": []
+              },
+              "groupByFields": {
+                "nodes": []
+              },
+              "verticalGroupByFields": {
+                "nodes": []
+              }
+            },
+            {
+              "number": 2,
+              "name": "Board",
+              "layout": "BOARD_LAYOUT",
+              "filter": "",
+              "sortByFields": {
+                "nodes": []
+              },
+              "groupByFields": {
+                "nodes": []
+              },
+              "verticalGroupByFields": {
+                "nodes": [
+                  {
+                    "name": "Status"
+                  }
+                ]
+              }
+            },
+            {
+              "number": 3,
+              "name": "By priority",
+              "layout": "TABLE_LAYOUT",
+              "filter": "label:bug",
+              "sortByFields": {
+                "nodes": [
+                  {
+                    "direction": "DESC",
+                    "field": {
+                      "name": "Priority"
+                    }
+                  }
+                ]
+              },
+              "groupByFields": {
+                "nodes": [
+                  {
+                    "name": "Repository"
+                  }
+                ]
+              },
+              "verticalGroupByFields": {
+                "nodes": []
+              }
+            }
+          ]
+        }
+      }
+    },
+    "rateLimit": {
+      "cost": 3,
+      "remaining": 4997,
+      "limit": 5000,
+      "resetAt": "2026-12-17T12:00:00Z"
+    }
+  }
+}

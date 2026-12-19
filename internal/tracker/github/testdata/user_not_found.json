@@ -1,0 +1,20 @@
+{
+  "data": {
+    "owner": null
+  },
+  "errors": [
+    {
+      "type": "NOT_FOUND",
+      "path": [
+        "owner"
+      ],
+      "locations": [
+        {
+          "line": 2,
+          "column": 3
+        }
+      ],
+      "message": "Could not resolve to a User with the login of 'nobody-here'."
+    }
+  ]
+}
