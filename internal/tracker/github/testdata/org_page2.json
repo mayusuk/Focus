@@ -1,0 +1,139 @@
+{
+  "data": {
+    "owner": {
+      "projectV2": {
+        "title": "Checkout",
+        "url": "https://github.com/orgs/acme/projects/7",
+        "closed": false,
+        "items": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Y3Vyc29yOnYyOpLMAg=="
+          },
+          "nodes": [
+            {
+              "type": "ISSUE",
+              "isArchived": false,
+              "status": {
+                "name": "Done"
+              },
+              "content": {
+                "__typename": "Issue",
+                "number": 7,
+                "title": "Old closed ticket",
+                "state": "CLOSED",
+                "url": "https://github.com/acme/checkout/issues/7",
+                "createdAt": "2026-11-01T10:00:00Z",
+                "author": {
+                  "login": "dev1"
+                },
+                "repository": {
+                  "nameWithOwner": "acme/checkout"
+                },
+                "labels": {
+                  "nodes": []
+                },
+                "assignees": {
+                  "nodes": []
+                },
+                "body": ""
+              }
+            },
+            {
+              "type": "ISSUE",
+              "isArchived": false,
+              "status": {
+                "name": "Todo"
+              },
+              "content": {
+                "__typename": "Issue",
+                "number": 3,
+                "title": "Landing page copy",
+                "state": "OPEN",
+                "url": "https://github.com/acme/website/issues/3",
+                "createdAt": "2026-11-06T09:00:00Z",
+                "author": {
+                  "login": "dev1"
+                },
+                "repository": {
+                  "nameWithOwner": "acme/website"
+                },
+                "labels": {
+                  "nodes": []
+                },
+                "assignees": {
+                  "nodes": []
+                },
+                "body": ""
+              }
+            },
+            {
+              "type": "ISSUE",
+              "isArchived": true,
+              "status": {
+                "name": "Todo"
+              },
+              "content": {
+                "__typename": "Issue",
+                "number": 41,
+                "title": "Archived idea",
+                "state": "OPEN",
+                "url": "https://github.com/acme/api/issues/41",
+                "createdAt": "2026-11-01T10:00:00Z",
+                "author": {
+                  "login": "dev1"
+                },
+                "repository": {
+                  "nameWithOwner": "acme/api"
+                },
+                "labels": {
+                  "nodes": []
+                },
+                "assignees": {
+                  "nodes": []
+                },
+                "body": ""
+              }
+            },
+            {
+              "type": "REDACTED",
+              "isArchived": false,
+              "status": null,
+              "content": null
+            },
+            {
+              "type": "ISSUE",
+              "isArchived": false,
+              "status": null,
+              "content": {
+                "__typename": "Issue",
+                "number": 38,
+                "title": "Rate-limit webhooks",
+                "state": "OPEN",
+                "url": "https://github.com/acme/api/issues/38",
+                "createdAt": "2026-10-01T09:00:00Z",
+                "author": null,
+                "repository": {
+                  "nameWithOwner": "acme/api"
+                },
+                "labels": {
+                  "nodes": []
+                },
+                "assignees": {
+                  "nodes": []
+                },
+                "body": ""
+              }
+            }
+          ]
+        }
+      }
+    },
+    "rateLimit": {
+      "cost": 2,
+      "remaining": 4995,
+      "limit": 5000,
+      "resetAt": "2026-12-17T12:00:00Z"
+    }
+  }
+}

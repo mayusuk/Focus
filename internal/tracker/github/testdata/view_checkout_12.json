@@ -1,0 +1,74 @@
+{
+  "assignees": [
+    {
+      "id": "MDQ6VXNlcjI=",
+      "login": "dev2",
+      "name": ""
+    }
+  ],
+  "author": {
+    "id": "MDQ6VXNlcjE=",
+    "is_bot": false,
+    "login": "dev1",
+    "name": ""
+  },
+  "body": "Let customers pay with a card they saved before.\n\n- [ ] Show saved cards\n- [ ] Charge the chosen card",
+  "comments": [
+    {
+      "id": "IC_kwDOAAAAAc5AAAAB",
+      "author": {
+        "login": "dev2"
+      },
+      "authorAssociation": "MEMBER",
+      "body": "Which payment provider holds the cards?",
+      "createdAt": "2026-11-04T10:00:00Z",
+      "includesCreatedEdit": false,
+      "isMinimized": false,
+      "minimizedReason": "",
+      "reactionGroups": [],
+      "url": "https://github.com/acme/checkout/issues/12#issuecomment-1",
+      "viewerDidAuthor": false
+    },
+    {
+      "id": "IC_kwDOAAAAAc5AAAAC",
+      "author": {
+        "login": "dev1"
+      },
+      "authorAssociation": "MEMBER",
+      "body": "Stripe. Use the customer's default payment method.",
+      "createdAt": "2026-11-04T11:30:00Z",
+      "includesCreatedEdit": true,
+      "isMinimized": false,
+      "minimizedReason": "",
+      "reactionGroups": [],
+      "url": "https://github.com/acme/checkout/issues/12#issuecomment-2",
+      "viewerDidAuthor": true
+    },
+    {
+      "id": "IC_kwDOAAAAAc5AAAAD",
+      "author": null,
+      "authorAssociation": "NONE",
+      "body": "A comment from an account that was deleted.",
+      "createdAt": "2026-11-05T08:00:00Z",
+      "includesCreatedEdit": false,
+      "isMinimized": false,
+      "minimizedReason": "",
+      "reactionGroups": [],
+      "url": "https://github.com/acme/checkout/issues/12#issuecomment-3",
+      "viewerDidAuthor": false
+    }
+  ],
+  "createdAt": "2026-11-03T09:00:00Z",
+  "labels": [
+    {
+      "id": "LA_kwDOAAAAAc8AAAAB",
+      "name": "feature",
+      "description": "",
+      "color": "a2eeef"
+    }
+  ],
+  "number": 12,
+  "state": "OPEN",
+  "title": "Pay with saved card",
+  "url": "https://github.com/acme/checkout/issues/12"
+}
