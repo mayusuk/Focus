@@ -77,3 +77,9 @@ These are the planner's choices. The owner should check them, and in particular 
     - **A write that changes nothing does not bump the counter.** A claim or withdrawal that finds the request no longer held, or an update of a missing session, rolls back and leaves the change counter alone, so the TUI isn't woken for nothing.
     - **Times are Unix nanoseconds** in `INTEGER` columns, NULL when unset, so "since the latest prompt" is a plain comparison.
     - **`modernc.org/sqlite` v1.62.0.**
+14. **Diff parser details (`diff-parser`).** These came up while building `internal/diff`:
+    - **Binary is a flag, not a status.** A binary file can also be added, deleted or renamed, so `File.Binary` sits beside `Status` (modified, added, deleted, renamed, copied, mode changed). A file whose content and mode both changed is modified, with both modes set; "mode changed" means only the mode did.
+    - **`Parse` checks every hunk.** It counts each hunk's lines against its header while it scans, so malformed input fails in `Parse` with the line named, and `Hunks()` only builds lines. `Hunks()` still returns an error rather than hiding an impossible one.
+    - **Text keeps a CRLF file's `\r`.** A hunk line's text is the content without git's marker and `\n`, so a file with CRLF line ends has lines ending in `\r`, and a change of line ends alone shows as a change. The diff view decides how to draw it. "\ No newline at end of file" is a line of its own kind with no line numbers.
+    - **Callers pin git's flags.** The parser reads git's `a/` and `b/` prefixes, so `workspace-git` should pass `--src-prefix=a/ --dst-prefix=b/` (a developer's `diff.noprefix` would otherwise break it) along with `--no-color --no-ext-diff -M`. Copies show only with `-C`.
+    - **Unknown header lines are errors,** not skipped, so a diff the parser doesn't understand says so instead of showing a wrong file list.
