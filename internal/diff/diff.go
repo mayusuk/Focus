@@ -8,9 +8,14 @@
 // large diff opens at once (spec.md, Edge cases). A File's hunks are parsed
 // when they are first asked for, and kept.
 //
-// The input must use git's a/ and b/ path prefixes, which `git diff` prints
-// unless diff.noprefix or --no-prefix is set; callers pass --src-prefix=a/
-// --dst-prefix=b/ to be sure. Combined diffs of merges ("@@@") are not read.
+// The input must use git's a/ prefix on old paths and b/ on new ones, which
+// `git diff` prints unless diff.noprefix, diff.mnemonicPrefix or --no-prefix
+// is set; any other prefix is an error. A developer's gitconfig can change
+// git's output in other ways too, so callers that run `git diff` pin it with
+// --src-prefix=a/ --dst-prefix=b/ --no-color --no-ext-diff --submodule=short
+// -M. Without --submodule=short, diff.submodule=log or diff prints
+// "Submodule ..." lines with no "diff --git" header, which Parse refuses.
+// Combined diffs of merges ("@@@") are not read.
 package diff
 
 import (
@@ -277,7 +282,7 @@ header:
 			}
 			break header
 		case hasPrefix(line, "--- "):
-			if err := setPatchPath(s, f, &f.OldPath, line[len("--- "):], Added); err != nil {
+			if err := setPatchPath(s, f, &f.OldPath, line[len("--- "):], 'a', Added); err != nil {
 				return nil, err
 			}
 			if !s.next() {
@@ -287,7 +292,7 @@ header:
 			if !hasPrefix(line, "+++ ") {
 				return nil, s.errorf(`expected "+++" after "---"`)
 			}
-			if err := setPatchPath(s, f, &f.NewPath, line[len("+++ "):], Deleted); err != nil {
+			if err := setPatchPath(s, f, &f.NewPath, line[len("+++ "):], 'b', Deleted); err != nil {
 				return nil, err
 			}
 			sawPatch = true
@@ -497,15 +502,15 @@ func atoi(b []byte) (int, bool) {
 	return n, true
 }
 
-// setPatchPath reads the name on a "---" or "+++" line into *p. /dev/null
-// marks the file added (on "---") or deleted (on "+++").
-func setPatchPath(s *scanner, f *File, p *string, name []byte, devNull Status) error {
+// setPatchPath reads the name on a "---" (side 'a') or "+++" (side 'b') line
+// into *p. /dev/null marks the file added (on "---") or deleted (on "+++").
+func setPatchPath(s *scanner, f *File, p *string, name []byte, side byte, devNull Status) error {
 	if len(name) > 0 && name[0] == '"' {
 		unq, rest, err := unquote(name)
 		if err != nil || len(rest) != 0 && rest[0] != '\t' {
 			return s.errorf("bad quoted file name")
 		}
-		return setPrefixed(s, p, unq)
+		return setPrefixed(s, p, unq, side)
 	}
 	// git ends a name that holds a space with a tab; other tools put a
 	// timestamp after the tab.
@@ -518,15 +523,15 @@ func setPatchPath(s *scanner, f *File, p *string, name []byte, devNull Status) e
 		}
 		return nil
 	}
-	return setPrefixed(s, p, name)
+	return setPrefixed(s, p, name, side)
 }
 
-// setPrefixed sets *p to name without its a/ or b/ prefix, reusing *p when
-// it already holds that name.
-func setPrefixed(s *scanner, p *string, name []byte) error {
-	name, ok := stripPrefix(name)
+// setPrefixed sets *p to name without side's prefix (a/ or b/), reusing *p
+// when it already holds that name.
+func setPrefixed(s *scanner, p *string, name []byte, side byte) error {
+	name, ok := stripPrefix(name, side)
 	if !ok {
-		return s.errorf("file name has no a/ or b/ prefix")
+		return s.errorf("file name has no %c/ prefix", side)
 	}
 	if string(name) != *p {
 		*p = string(name)
@@ -597,8 +602,8 @@ func gitHeaderNames(rest []byte) (old, new string, ok bool) {
 				return "", "", false
 			}
 		}
-		an, ok1 := stripPrefix(a)
-		bn, ok2 := stripPrefix(b)
+		an, ok1 := stripPrefix(a, 'a')
+		bn, ok2 := stripPrefix(b, 'b')
 		if !ok1 || !ok2 {
 			return "", "", false
 		}
@@ -611,8 +616,8 @@ func gitHeaderNames(rest []byte) (old, new string, ok bool) {
 	if rest[mid] != ' ' {
 		return "", "", false
 	}
-	an, ok1 := stripPrefix(rest[:mid])
-	bn, ok2 := stripPrefix(rest[mid+1:])
+	an, ok1 := stripPrefix(rest[:mid], 'a')
+	bn, ok2 := stripPrefix(rest[mid+1:], 'b')
 	if !ok1 || !ok2 || !bytes.Equal(an, bn) {
 		return "", "", false
 	}
@@ -620,13 +625,15 @@ func gitHeaderNames(rest []byte) (old, new string, ok bool) {
 	return name, name, true
 }
 
-// stripPrefix drops a name's first path element: git's a/ or b/.
-func stripPrefix(name []byte) ([]byte, bool) {
-	i := bytes.IndexByte(name, '/')
-	if i <= 0 || i == len(name)-1 {
+// stripPrefix drops side's prefix from a name: 'a' for git's a/ on the old
+// side, 'b' for b/ on the new. Any other first element is refused, so a diff
+// printed with diff.noprefix fails instead of losing each path's first
+// directory.
+func stripPrefix(name []byte, side byte) ([]byte, bool) {
+	if len(name) < 3 || name[0] != side || name[1] != '/' {
 		return nil, false
 	}
-	return name[i+1:], true
+	return name[2:], true
 }
 
 // unquote reads a C-style quoted name from the start of b, as git prints a

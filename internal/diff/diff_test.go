@@ -434,6 +434,20 @@ func TestSyntheticCases(t *testing.T) {
 			explain: `"old\tname" -> "new name" renamed`,
 		},
 		{
+			name: "submodule bump with --submodule=short",
+			raw: "diff --git a/sub b/sub\nindex 1234567..89abcde 160000\n--- a/sub\n+++ b/sub\n@@ -1 +1 @@\n" +
+				"-Subproject commit 1234567890123456789012345678901234567890\n" +
+				"+Subproject commit 89abcde890123456789012345678901234567890\n",
+			check:   func(f *File) bool { return f.Path() == "sub" && f.Status == Modified && f.Added == 1 && f.Removed == 1 },
+			explain: "sub modified +1 -1",
+		},
+		{
+			name:    "paths whose first directory is a or b",
+			raw:     "diff --git a/b/x b/b/x\n--- a/b/x\n+++ b/b/x\n@@ -1 +1 @@\n-a\n+b\ndiff --git a/a/y b/a/y\nnew file mode 100644\n",
+			check:   func(f *File) bool { return f.Path() == "b/x" },
+			explain: "b/x",
+		},
+		{
 			name:    "dissimilarity index",
 			raw:     "diff --git a/x b/x\ndissimilarity index 80%\nindex 1..2 100644\nBinary files a/x and b/x differ\n",
 			check:   func(f *File) bool { return f.Similarity == 20 && f.Binary && f.Status == Modified },
@@ -509,7 +523,13 @@ var malformed = []struct {
 	{"--- at the end", "diff --git a/x b/x\n--- a/x\n", 3, `expected "+++"`},
 	{"+++ without a hunk", "diff --git a/x b/x\n--- a/x\n+++ b/x\n", 4, `expected a hunk`},
 	{"+++ then junk", "diff --git a/x b/x\n--- a/x\n+++ b/x\nhello\n", 4, `expected a hunk`},
-	{"name without prefix", "diff --git a/x b/x\n--- x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n", 2, "no a/ or b/ prefix"},
+	{"name without prefix", "diff --git a/x b/x\n--- x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n", 2, "no a/ prefix"},
+	{"noprefix path in a directory", "diff --git src/x.go src/x.go\n--- src/x.go\n+++ src/x.go\n@@ -1 +1 @@\n-a\n+b\n", 2, "no a/ prefix"},
+	{"noprefix new side", "diff --git a/x b/x\n--- a/x\n+++ src/x\n@@ -1 +1 @@\n-a\n+b\n", 3, "no b/ prefix"},
+	{"sides swapped", "diff --git a/x b/x\n--- b/x\n+++ a/x\n@@ -1 +1 @@\n-a\n+b\n", 2, "no a/ prefix"},
+	{"mnemonic prefixes", "diff --git i/x w/x\n--- i/x\n+++ w/x\n@@ -1 +1 @@\n-a\n+b\n", 2, "no a/ prefix"},
+	{"noprefix mode change", "diff --git src/x src/x\nold mode 100644\nnew mode 100755\n", 1, "cannot tell the file's name"},
+	{"submodule log", "Submodule sub 1234567..89abcde:\n  > a commit\n", 1, `expected "diff --git"`},
 	{"bad quoted name", "diff --git a/x b/x\n--- \"a/x\n+++ b/x\n", 2, "bad quoted file name"},
 	{"bad rename name", "diff --git a/x b/y\nrename from \"x\\q\"\n", 2, "bad quoted file name"},
 	{"empty rename name", "diff --git a/x b/y\nrename from \n", 2, "empty file name"},
