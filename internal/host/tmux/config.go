@@ -73,13 +73,17 @@ func RenderConfig(s Settings) (string, error) {
 // where it needs to be. A key Focus doesn't know is an error.
 //
 // Ctrl-C is refused: it is the double-Ctrl-C detach, and binding it again
-// would replace that.
+// would replace that. So are the Ctrl keys a terminal sends as the same
+// byte as another key (Ctrl-H Backspace, Ctrl-I Tab, Ctrl-J newline, Ctrl-M
+// Enter): the root-table binding would take that key from the agent too.
 func TmuxKey(key string) (string, error) {
 	k := strings.ToLower(strings.TrimSpace(key))
-	unknown := fmt.Errorf("unknown detach key %q: use ctrl-<letter>, ctrl-], ctrl-\\, ctrl-^, ctrl-_, alt-<letter or digit> or f1 to f12", key)
+	unknown := fmt.Errorf("unknown detach key %q: use ctrl-<letter> (but not c, h, i, j or m), ctrl-], ctrl-\\, ctrl-^, ctrl-_, alt-<letter or digit> or f1 to f12", key)
 	switch {
 	case k == "ctrl-c":
 		return "", fmt.Errorf("detach key %q: Ctrl-C already detaches when pressed twice; choose another key", key)
+	case sameByteAs[k] != "":
+		return "", fmt.Errorf("detach key %q: a terminal sends it as the same byte as %s, which the agent needs; choose another key", key, sameByteAs[k])
 	case strings.HasPrefix(k, "ctrl-") && len(k) == len("ctrl-")+1:
 		c := k[len("ctrl-")]
 		switch {
@@ -105,6 +109,14 @@ func TmuxKey(key string) (string, error) {
 		return "", errors.New("the detach key is empty")
 	}
 	return "", unknown
+}
+
+// sameByteAs names the key whose byte each refused Ctrl key shares.
+var sameByteAs = map[string]string{
+	"ctrl-h": "Backspace",
+	"ctrl-i": "Tab",
+	"ctrl-j": "a newline (LF)",
+	"ctrl-m": "Enter",
 }
 
 // shellQuote quotes s as one word for sh.

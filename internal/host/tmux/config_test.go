@@ -306,6 +306,14 @@ func TestTmuxKey(t *testing.T) {
 			t.Errorf("TmuxKey(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
+	// Ctrl-H, Ctrl-I, Ctrl-J and Ctrl-M are the same bytes as Backspace,
+	// Tab, newline and Enter, so a root binding would take those keys too.
+	for _, in := range []string{"ctrl-h", "ctrl-i", "ctrl-j", "ctrl-m", "Ctrl-M"} {
+		_, err := TmuxKey(in)
+		if err == nil || !strings.Contains(err.Error(), "same byte as") {
+			t.Errorf("TmuxKey(%q) = %v, want a same-byte error", in, err)
+		}
+	}
 	for _, in := range []string{"", "ctrl-c", "C-]", "ctrl-", "ctrl-[", "ctrl-]]", "alt-", "alt-]", "f0", "f13", "f", "x", "]", "shift-a", "ctrl-alt-x"} {
 		if got, err := TmuxKey(in); err == nil {
 			t.Errorf("TmuxKey(%q) = %q, want an error", in, got)
