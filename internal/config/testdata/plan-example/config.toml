@@ -1,0 +1,22 @@
+# config.toml
+[defaults]
+agent    = "claude"
+model    = "opus"
+editor   = "nvim"     # opened read-only while a session is Working
+terminal = "iterm2"   # where a notification click opens Focus
+
+[[project]]
+name     = "acme-checkout"
+workflow = "ship-feature"
+tracker  = { kind = "github", board = "acme/7" }   # the Projects board sets the order
+repos = [
+  { path = "~/code/acme-checkout" },                # base branch main by default
+  { path = "~/code/acme-api", base = "master" },
+]
+
+[[project]]
+name     = "focus"
+agent    = "codex"
+workflow = "local-only"
+tracker  = { kind = "github" }                       # no board: newest first
+repos    = [{ path = "~/code/focus" }]
