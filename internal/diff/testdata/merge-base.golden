@@ -1,0 +1,83 @@
+14 files
+
+copied "copy-source.txt" -> "copied.txt" similarity 100% +0 -0 bytes 109-109
+
+copied "copy-source.txt" -> "copy-edited.txt" similarity 91% +1 -1 bytes 301-391
+  @@ -17,4 +17,4 @@ "source 16"
+    context      17   17 "source 17"
+    context      18   18 "source 18"
+    context      19   19 "source 19"
+    removed      20    . "source 20"
+    added         .   20 "source 20 edited"
+
+modified "crlf.txt" -> "crlf.txt" +1 -1 bytes 484-542
+  @@ -1,3 +1,3 @@ ""
+    context       1    1 "first\r"
+    removed       2    . "second\r"
+    added         .    2 "second changed\r"
+    context       3    3 "third\r"
+
+deleted "deleted.txt" -> "" mode "100644" -> "" +0 -5 bytes 661-717
+  @@ -1,5 +0,0 @@ ""
+    removed       1    . "gone 1"
+    removed       2    . "gone 2"
+    removed       3    . "gone 3"
+    removed       4    . "gone 4"
+    removed       5    . "gone 5"
+
+added "" -> "empty.txt" mode "" -> "100644" +0 -0 bytes 796-796
+
+modified "image.bin" -> "image.bin" binary +0 -0 bytes 909-909
+
+mode changed "mode.sh" -> "mode.sh" mode "100644" -> "100755" +0 -0 bytes 972-972
+
+modified "multi.txt" -> "multi.txt" +3 -2 bytes 1069-1354
+  @@ -1,4 +1,4 @@ ""
+    removed       1    . "line 1"
+    added         .    1 "line 1 changed"
+    context       2    2 "line 2"
+    context       3    3 "line 3"
+    context       4    4 "line 4"
+  @@ -17,6 +17,7 @@ "line 16"
+    context      17   17 "line 17"
+    context      18   18 "line 18"
+    context      19   19 "line 19"
+    added         .   20 "inserted in the middle"
+    context      20   21 "line 20"
+    context      21   22 "line 21"
+    context      22   23 "line 22"
+  @@ -37,4 +38,4 @@ "line 36"
+    context      37   38 "line 37"
+    context      38   39 "line 38"
+    context      39   40 "line 39"
+    removed      40    . "line 40"
+    added         .   41 "line 40 without a newline"
+    no newline    .    . "No newline at end of file"
+
+added "" -> "naïve.txt" mode "" -> "100644" +1 -0 bytes 1490-1511
+  @@ -0,0 +1,1 @@ ""
+    added         .    1 "café"
+
+added "" -> "new.bin" binary mode "" -> "100644" +0 -0 bytes 1630-1630
+
+renamed "rename-edit.txt" -> "renamed-edit.txt" similarity 91% +1 -1 bytes 1829-1913
+  @@ -17,4 +17,4 @@ "moved 16"
+    context      17   17 "moved 17"
+    context      18   18 "moved 18"
+    context      19   19 "moved 19"
+    removed      20    . "moved 20"
+    added         .   20 "moved 20 edited"
+
+renamed "rename-same.txt" -> "renamed-same.txt" similarity 100% +0 -0 bytes 2038-2038
+
+modified "tab\tquote\".txt" -> "tab\tquote\".txt" +1 -1 bytes 2171-2217
+  @@ -1,1 +1,1 @@ ""
+    removed       1    . "x"
+    added         .    1 "y"
+    no newline    .    . "No newline at end of file"
+
+modified "with space.txt" -> "with space.txt" mode "100644" -> "100755" +1 -1 bytes 2361-2394
+  @@ -1,2 +1,2 @@ ""
+    context       1    1 "one"
+    removed       2    . "two"
+    added         .    2 "three"
