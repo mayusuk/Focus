@@ -1,0 +1,52 @@
+# Focus's private tmux server: tmux -L <socket> -f <this file>.
+# Focus writes this file each time it starts; edits here are lost. Every line
+# must load on every tmux Focus supports (3.3 and later): a config error opens
+# a message pane on attach, which would swallow the developer's keys. Options
+# newer than 3.3 are set with -q.
+
+# No prefix key: nothing for the developer to learn, and no default binding
+# that could catch a key meant for the agent.
+set -g prefix None
+set -g prefix2 None
+unbind -a -T prefix
+unbind -a -T root
+
+# Dead panes stay, so their exit status can be read.
+set -g remain-on-exit on
+
+# Agents use Escape; don't hold it back waiting for a sequence.
+set -s escape-time 10
+
+# Pass the terminal's focus changes through to the agent. The client-focus-*
+# hooks that record them come in Phase 2.
+set -g focus-events on
+
+# The status bar: the counts from focus status, and after a first Ctrl-C a
+# hint that a second one returns to Focus.
+set -g status on
+set -g status-interval 1
+set -g status-left "#{?#{==:#{client_key_table},focus-ctrl-c},Ctrl-C again to return to Focus ,}"
+set -g status-left-length 40
+set -g status-right {{.StatusRight}}
+set -g status-right-length 60
+
+# Ctrl-C: the first press goes to the agent and opens the detach window; a
+# second press inside the window detaches, and the agent never sees it.
+#
+# The window is tmux's repeat timer. The root binding is repeatable (-r), so
+# pressing it starts the timer, and it switches the client to the focus-ctrl-c
+# table. When the timer runs out, tmux puts the client back in the root table.
+# The second Ctrl-C must be repeatable too: tmux leaves repeat mode for a key
+# without -r. Any other key falls back to the root table and reaches the
+# agent. refresh-client -S shows the status bar's hint at once. repeat-time is
+# used for nothing else.
+set -g repeat-time {{.WindowMS}}
+set -gq initial-repeat-time {{.WindowMS}}
+bind -r -n C-c send-keys C-c \; switch-client -T focus-ctrl-c \; refresh-client -S
+bind -r -T focus-ctrl-c C-c detach-client
+
+# The backup detach key, bound in the root table so it never reaches the agent.
+bind -n {{.DetachKey}} detach-client
+
+# An agent's exit, for focus hook tmux to record, even with Focus closed.
+set-hook -g pane-died {{.PaneDied}}

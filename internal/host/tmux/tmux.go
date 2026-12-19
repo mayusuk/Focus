@@ -1,0 +1,383 @@
+// Package tmux is version 1's SessionHost: a private tmux server on its own
+// socket (tmux -L), with Focus's own config (plan.md, K2, K5 and K6). Every
+// tmux call names the socket and the rendered config, so Focus never touches
+// the developer's default tmux server. The server outlives Focus, so sessions
+// keep running when Focus closes (SC-007).
+package tmux
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/mayusuk/focus/internal/config"
+	"github.com/mayusuk/focus/internal/host"
+)
+
+// StopWait is how long Stop waits for a program to exit after its Ctrl-C
+// before it kills the session.
+const StopWait = 5 * time.Second
+
+// Server is a private tmux server. It starts with its first session.
+type Server struct {
+	socket string
+	config string // the rendered config file
+
+	stopWait time.Duration
+}
+
+var _ host.SessionHost = (*Server)(nil)
+
+// New writes the config rendered from s to configPath and returns the server
+// on socket. The server reads the config when it starts; a server that is
+// already running keeps the config it started with.
+func New(socket, configPath string, s Settings) (*Server, error) {
+	if socket == "" || strings.ContainsAny(socket, "/\x00") {
+		return nil, fmt.Errorf("tmux socket name %q is empty or holds a slash", socket)
+	}
+	text, err := RenderConfig(s)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeFileAtomic(configPath, []byte(text)); err != nil {
+		return nil, fmt.Errorf("writing the tmux config: %w", err)
+	}
+	return &Server{socket: socket, config: configPath, stopWait: StopWait}, nil
+}
+
+// ForDataDir returns the server for a data directory: its socket name comes
+// from the directory (SocketName), so two data directories never share a
+// server, and its config is tmux.conf in the directory.
+func ForDataDir(dataDir string, s Settings) (*Server, error) {
+	return New(SocketName(dataDir), filepath.Join(dataDir, "tmux.conf"), s)
+}
+
+// SocketName derives a tmux socket name from a data directory: "focus-" and
+// a short hash of its path.
+func SocketName(dataDir string) string {
+	sum := sha256.Sum256([]byte(filepath.Clean(dataDir)))
+	return "focus-" + hex.EncodeToString(sum[:6])
+}
+
+// Socket is the server's socket name (tmux -L).
+func (s *Server) Socket() string { return s.socket }
+
+// ConfigPath is the rendered config file (tmux -f).
+func (s *Server) ConfigPath() string { return s.config }
+
+// Where names the place sessions run (FR-034).
+func (s *Server) Where() string { return config.Host }
+
+// sessionName matches the session IDs Focus uses as tmux session names.
+// tmux turns ":" and "." into "_", and other characters would need quoting,
+// so anything else is refused.
+var sessionName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// Start makes a detached session named id in dir, running argv directly,
+// with env set in it.
+func (s *Server) Start(id, dir string, argv []string, env map[string]string) (host.Target, error) {
+	if !sessionName.MatchString(id) {
+		return "", fmt.Errorf("session id %q: only letters, digits, - and _ are allowed", id)
+	}
+	if len(argv) == 0 || argv[0] == "" {
+		return "", errors.New("no command to start")
+	}
+	if strings.HasPrefix(argv[0], "-") {
+		return "", fmt.Errorf("command %q starts with -", argv[0])
+	}
+	args := []string{"new-session", "-d", "-s", id, "-c", dir}
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		if k == "" || strings.ContainsAny(k, "=\x00") {
+			return "", fmt.Errorf("environment variable name %q is empty or holds =", k)
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		args = append(args, "-e", k+"="+env[k])
+	}
+	// tmux runs a lone argument through sh -c, and more than one directly.
+	// env runs the program without a shell.
+	if len(argv) == 1 {
+		argv = []string{"/usr/bin/env", argv[0]}
+	}
+	args = append(args, argv...)
+	if _, err := s.run(nil, args...); err != nil {
+		return "", err
+	}
+	return host.Target(id), nil
+}
+
+// pasteSeq tells apart the buffers of pastes that overlap.
+var pasteSeq atomic.Int64
+
+// Paste puts text into the session's pane as one bracketed paste, then
+// presses Enter (K6).
+func (s *Server) Paste(t host.Target, text string) error {
+	if text != "" {
+		buf := fmt.Sprintf("focus-%d-%d", os.Getpid(), pasteSeq.Add(1))
+		if _, err := s.run(strings.NewReader(text), "load-buffer", "-b", buf, "-"); err != nil {
+			return err
+		}
+		if _, err := s.run(nil, "paste-buffer", "-p", "-d", "-b", buf, "-t", paneTarget(t)); err != nil {
+			s.run(nil, "delete-buffer", "-b", buf)
+			return err
+		}
+	}
+	_, err := s.run(nil, "send-keys", "-t", paneTarget(t), "Enter")
+	return err
+}
+
+// Capture returns the last lines lines of the pane's text, history included,
+// without escape codes. Wrapped lines are joined, trailing spaces and blank
+// lines at the bottom are dropped.
+func (s *Server) Capture(t host.Target, lines int) (string, error) {
+	if lines < 1 {
+		return "", fmt.Errorf("capture of %d lines", lines)
+	}
+	out, err := s.run(nil, "capture-pane", "-p", "-J", "-t", paneTarget(t), "-S", strconv.Itoa(-lines))
+	if err != nil {
+		return "", err
+	}
+	return lastLines(out, lines), nil
+}
+
+// lastLines trims trailing spaces from each line of text and blank lines
+// from its end, and returns its last n lines.
+func lastLines(text string, n int) string {
+	all := strings.Split(text, "\n")
+	for i, l := range all {
+		all[i] = strings.TrimRight(l, " ")
+	}
+	for len(all) > 0 && all[len(all)-1] == "" {
+		all = all[:len(all)-1]
+	}
+	if len(all) > n {
+		all = all[len(all)-n:]
+	}
+	return strings.Join(all, "\n")
+}
+
+// Attach attaches the developer's terminal to the session, with this
+// process's own stdin, stdout and stderr, and returns when the client
+// detaches.
+func (s *Server) Attach(t host.Target) error {
+	cmd := s.attachCommand(t)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("tmux attach -t %s: %w", t, err)
+	}
+	return nil
+}
+
+// attachCommand is the tmux client Attach runs, for tests to run on a pty.
+func (s *Server) attachCommand(t host.Target) *exec.Cmd {
+	return s.command("attach-session", "-t", sessionTarget(t))
+}
+
+// Stop sends the program Ctrl-C, waits up to StopWait for it to exit, then
+// kills the session. A session that is already gone is not an error.
+func (s *Server) Stop(t host.Target) error {
+	st, err := s.pane(t)
+	if err != nil {
+		if isMissing(err) {
+			return nil
+		}
+		return err
+	}
+	if !st.dead {
+		if _, err := s.run(nil, "send-keys", "-t", paneTarget(t), "C-c"); err != nil {
+			if isMissing(err) {
+				return nil
+			}
+			return err
+		}
+		for deadline := time.Now().Add(s.stopWait); time.Now().Before(deadline); {
+			time.Sleep(50 * time.Millisecond)
+			st, err := s.pane(t)
+			if err != nil {
+				if isMissing(err) {
+					return nil
+				}
+				return err
+			}
+			if st.dead {
+				break
+			}
+		}
+	}
+	if _, err := s.run(nil, "kill-session", "-t", sessionTarget(t)); err != nil && !isMissing(err) {
+		return err
+	}
+	return nil
+}
+
+// Exit returns nil while the session's program runs, and how it ended once
+// it has. A session that no longer exists, because the server or the machine
+// restarted, is lost.
+func (s *Server) Exit(t host.Target) (*host.Exit, error) {
+	st, err := s.pane(t)
+	if err != nil {
+		if isMissing(err) {
+			return &host.Exit{Lost: true}, nil
+		}
+		return nil, err
+	}
+	if !st.dead {
+		return nil, nil
+	}
+	switch {
+	case st.signal != "":
+		n, err := strconv.Atoi(st.signal)
+		if err != nil {
+			return nil, fmt.Errorf("tmux pane_dead_signal %q: %w", st.signal, err)
+		}
+		return &host.Exit{Signal: n}, nil
+	case st.status != "":
+		n, err := strconv.Atoi(st.status)
+		if err != nil {
+			return nil, fmt.Errorf("tmux pane_dead_status %q: %w", st.status, err)
+		}
+		return &host.Exit{Status: n}, nil
+	default:
+		// The pane has closed but tmux has not collected the exit status
+		// yet; it will on its next turn.
+		return nil, nil
+	}
+}
+
+type paneState struct {
+	dead           bool
+	status, signal string
+}
+
+// pane reads whether the session's pane is dead, and its exit status or signal.
+func (s *Server) pane(t host.Target) (paneState, error) {
+	out, err := s.run(nil, "display-message", "-p", "-t", paneTarget(t), "#{pane_dead}:#{pane_dead_status}:#{pane_dead_signal}")
+	if err != nil {
+		return paneState{}, err
+	}
+	parts := strings.Split(strings.TrimSpace(out), ":")
+	if len(parts) != 3 {
+		return paneState{}, fmt.Errorf("tmux pane state %q: want three fields", out)
+	}
+	return paneState{dead: parts[0] == "1", status: parts[1], signal: parts[2]}, nil
+}
+
+// sessionTarget names the session t exactly: without the "=", tmux would
+// take a session whose name starts with t's when t's is gone.
+func sessionTarget(t host.Target) string { return "=" + string(t) }
+
+// paneTarget names the active pane of the session t exactly.
+func paneTarget(t host.Target) string { return "=" + string(t) + ":" }
+
+// tmuxError is a tmux command that ran and failed.
+type tmuxError struct {
+	args   []string
+	err    error
+	output string
+}
+
+func (e *tmuxError) Error() string {
+	return fmt.Sprintf("tmux %s: %v: %s", strings.Join(e.args, " "), e.err, e.output)
+}
+
+func (e *tmuxError) Unwrap() error { return e.err }
+
+// isMissing reports whether err says the session, or its whole server, is
+// not there.
+func isMissing(err error) bool {
+	var te *tmuxError
+	if !errors.As(err, &te) {
+		return false
+	}
+	var exit *exec.ExitError
+	if !errors.As(te.err, &exit) {
+		return false
+	}
+	out := te.output
+	return strings.Contains(out, "can't find session") ||
+		strings.Contains(out, "can't find window") ||
+		strings.Contains(out, "can't find pane") ||
+		strings.Contains(out, "no server running") ||
+		(strings.Contains(out, "error connecting to") && strings.Contains(out, "No such file or directory"))
+}
+
+// command returns a tmux command on the private socket with Focus's config.
+// TMUX and TMUX_PANE are left out of its environment, so it works even
+// when the caller runs inside tmux.
+func (s *Server) command(args ...string) *exec.Cmd {
+	cmd := exec.Command("tmux", append([]string{"-L", s.socket, "-f", s.config}, args...)...)
+	cmd.Env = environWithoutTmux()
+	return cmd
+}
+
+// run runs a tmux command, with stdin when it is not nil, and returns its
+// standard output. A failure carries tmux's error message.
+func (s *Server) run(stdin io.Reader, args ...string) (string, error) {
+	cmd := s.command(args...)
+	cmd.Stdin = stdin
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = strings.TrimSpace(stdout.String())
+		}
+		return "", &tmuxError{args: args, err: err, output: msg}
+	}
+	return stdout.String(), nil
+}
+
+// environWithoutTmux is os.Environ without TMUX and TMUX_PANE.
+func environWithoutTmux() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "TMUX=") || strings.HasPrefix(kv, "TMUX_PANE=") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return env
+}
+
+// writeFileAtomic writes data to path through a temporary file in the same
+// folder, so a tmux server starting at that moment never reads half a config.
+func writeFileAtomic(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".tmux.conf-*")
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(data)
+	cerr := f.Close()
+	if err := errors.Join(werr, cerr); err != nil {
+		os.Remove(f.Name())
+		return err
+	}
+	if err := os.Chmod(f.Name(), 0o644); err != nil {
+		os.Remove(f.Name())
+		return err
+	}
+	if err := os.Rename(f.Name(), path); err != nil {
+		os.Remove(f.Name())
+		return err
+	}
+	return nil
+}
