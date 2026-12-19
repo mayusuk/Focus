@@ -1,0 +1,496 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"testing"
+	"time"
+)
+
+var ctx = context.Background()
+
+func fullSession() Session {
+	return Session{
+		ID: "f-1", Project: "focus", RepoPath: "/src/focus", Repo: "mayusuk/focus",
+		TicketNumber: 40, TicketTitle: "SQLite store", GroupID: "g-1",
+		Agent: "claude", Model: "opus", AgentSessionID: "a-1", Origin: OriginFocus,
+		Host: "tmux", TmuxTarget: "focus:1", WorktreePath: "/wt/focus/pr-40", Branch: "pr-40", BaseBranch: "main",
+		State: "working", Reason: "mid-turn", LastOutput: "running tests", Summary: "builds the store",
+		PromptMark: PromptMark{At: t0.Add(-time.Minute), PushedHead: "abc", LocalHead: "def"},
+		PRNumber:   41, PRURL: "https://github.com/mayusuk/focus/pull/41",
+		Stopped: true, Done: true, Archived: false,
+		Created: t0.Add(-time.Hour), Updated: t0.Add(-time.Hour),
+	}
+}
+
+func TestSessionRoundTrip(t *testing.T) {
+	s := newStore(t)
+	want := fullSession()
+	got, err := s.InsertSession(ctx, want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("InsertSession returned\n%+v\nwant\n%+v", got, want)
+	}
+	read, err := s.GetSession(ctx, want.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(read, want) {
+		t.Errorf("GetSession =\n%+v\nwant\n%+v", read, want)
+	}
+}
+
+func TestInsertSessionDefaults(t *testing.T) {
+	s := newStore(t)
+	got, err := s.InsertSession(ctx, Session{ID: "s", Project: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Origin != OriginFocus || !got.Created.Equal(t0) || !got.Updated.Equal(t0) || got.GroupID != "" {
+		t.Errorf("defaults: %+v", got)
+	}
+	if _, err := s.InsertSession(ctx, Session{ID: "s", Project: "p"}); err == nil {
+		t.Error("inserting a duplicate ID succeeded")
+	}
+	if _, err := s.InsertSession(ctx, Session{Project: "p"}); err == nil {
+		t.Error("inserting a session without an ID succeeded")
+	}
+}
+
+func TestUpdateSession(t *testing.T) {
+	s := newStore(t)
+	orig := fullSession()
+	if _, err := s.InsertSession(ctx, orig); err != nil {
+		t.Fatal(err)
+	}
+	later := t0.Add(time.Minute)
+	s.now = func() time.Time { return later }
+	got, err := s.UpdateSession(ctx, orig.ID, func(ss *Session) error {
+		ss.State, ss.Reason = "blocked", "question"
+		ss.GroupID = ""
+		ss.ID = "ignored"
+		ss.Created = time.Time{}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := orig
+	want.State, want.Reason, want.GroupID, want.Updated = "blocked", "question", "", later
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("UpdateSession returned\n%+v\nwant\n%+v", got, want)
+	}
+	read, err := s.GetSession(ctx, orig.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(read, want) {
+		t.Errorf("after UpdateSession, GetSession =\n%+v\nwant\n%+v", read, want)
+	}
+
+	if _, err := s.UpdateSession(ctx, "missing", func(*Session) error { return nil }); !errors.Is(err, ErrNotFound) {
+		t.Errorf("UpdateSession of a missing session: err = %v, want ErrNotFound", err)
+	}
+	boom := errors.New("boom")
+	if _, err := s.UpdateSession(ctx, orig.ID, func(ss *Session) error { ss.State = "x"; return boom }); !errors.Is(err, boom) {
+		t.Errorf("UpdateSession with a failing change: err = %v, want boom", err)
+	}
+	if read, _ := s.GetSession(ctx, orig.ID); read.State != "blocked" {
+		t.Errorf("a failed change was written: state %q", read.State)
+	}
+}
+
+func TestGetSessionNotFound(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.GetSession(ctx, "nope"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestProjectSessions(t *testing.T) {
+	s := newStore(t)
+	for i, ss := range []Session{
+		{ID: "b", Project: "p", Created: t0.Add(2 * time.Second)},
+		{ID: "a", Project: "p", Created: t0.Add(1 * time.Second)},
+		{ID: "archived", Project: "p", Archived: true, Created: t0},
+		{ID: "other", Project: "q", Created: t0},
+	} {
+		if _, err := s.InsertSession(ctx, ss); err != nil {
+			t.Fatalf("insert %d: %v", i, err)
+		}
+	}
+	got, err := s.ProjectSessions(ctx, "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, ss := range got {
+		ids = append(ids, ss.ID)
+	}
+	if want := []string{"a", "b"}; !reflect.DeepEqual(ids, want) {
+		t.Errorf("ProjectSessions(p) = %v, want %v", ids, want)
+	}
+	if got, err := s.ProjectSessions(ctx, "none"); err != nil || len(got) != 0 {
+		t.Errorf("ProjectSessions(none) = %v, %v; want empty", got, err)
+	}
+}
+
+func TestEvents(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.InsertSession(ctx, Session{ID: "s", Project: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.InsertSession(ctx, Session{ID: "other", Project: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(e Event) int64 {
+		t.Helper()
+		id, err := s.AppendEvent(ctx, e)
+		if err != nil {
+			t.Fatalf("AppendEvent(%+v): %v", e, err)
+		}
+		return id
+	}
+	id1 := add(Event{Session: "s", Time: t0.Add(-time.Second), Source: SourceAgent, Kind: "UserPromptSubmit", Details: json.RawMessage(`{"prompt":"go"}`)})
+	id2 := add(Event{Session: "s", Time: t0, Source: SourceTmux, Kind: "pane-died", Details: json.RawMessage(`{"status":1}`)})
+	id3 := add(Event{Session: "s", Source: SourceFocus, Kind: "stop"}) // time defaults to now (t0), details to {}
+	add(Event{Session: "other", Time: t0, Source: SourceFocus, Kind: "prompt"})
+	if !(id1 < id2 && id2 < id3) {
+		t.Errorf("event IDs not increasing: %d %d %d", id1, id2, id3)
+	}
+
+	all, err := s.EventsSince(ctx, "s", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Event{
+		{ID: id1, Session: "s", Time: t0.Add(-time.Second), Source: SourceAgent, Kind: "UserPromptSubmit", Details: json.RawMessage(`{"prompt":"go"}`)},
+		{ID: id2, Session: "s", Time: t0, Source: SourceTmux, Kind: "pane-died", Details: json.RawMessage(`{"status":1}`)},
+		{ID: id3, Session: "s", Time: t0, Source: SourceFocus, Kind: "stop", Details: json.RawMessage(`{}`)},
+	}
+	if !reflect.DeepEqual(all, want) {
+		t.Errorf("EventsSince(zero) =\n%+v\nwant\n%+v", all, want)
+	}
+	since, err := s.EventsSince(ctx, "s", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(since, want[1:]) {
+		t.Errorf("EventsSince(t0) =\n%+v\nwant (at or after t0)\n%+v", since, want[1:])
+	}
+	if after, err := s.EventsSince(ctx, "s", t0.Add(time.Nanosecond)); err != nil || len(after) != 0 {
+		t.Errorf("EventsSince(t0+1ns) = %v, %v; want none", after, err)
+	}
+}
+
+func TestAppendEventRejects(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.InsertSession(ctx, Session{ID: "s", Project: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	for name, e := range map[string]Event{
+		"unknown source":  {Session: "s", Source: "screen", Kind: "k"},
+		"no kind":         {Session: "s", Source: SourceAgent},
+		"bad JSON":        {Session: "s", Source: SourceAgent, Kind: "k", Details: json.RawMessage(`{`)},
+		"unknown session": {Session: "ghost", Source: SourceAgent, Kind: "k"},
+	} {
+		if _, err := s.AppendEvent(ctx, e); err == nil {
+			t.Errorf("%s: AppendEvent succeeded, want an error", name)
+		}
+	}
+	if got := changes(t, s); got != 1 {
+		t.Errorf("Changes = %d after rejected events, want 1 (the session insert)", got)
+	}
+}
+
+func tickets(numbers ...int) []Ticket {
+	var out []Ticket
+	for _, n := range numbers {
+		out = append(out, Ticket{
+			Repo: "mayusuk/focus", Number: n, Title: "t" + string(rune('0'+n)), Body: "b", Author: "mayusuk",
+			Labels: []string{"feature"}, State: "open", URL: "https://example.com/" + string(rune('0'+n)),
+			Created: t0.Add(-time.Duration(n) * time.Hour),
+		})
+	}
+	return out
+}
+
+func ticketNumbers(set TicketSet) []int {
+	var out []int
+	for _, t := range set.Tickets {
+		out = append(out, t.Number)
+	}
+	return out
+}
+
+func TestReplaceTickets(t *testing.T) {
+	s := newStore(t)
+	fetched := t0.Add(-time.Minute)
+	if err := s.ReplaceTickets(ctx, "p", tickets(3, 1, 2), fetched); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReplaceTickets(ctx, "q", tickets(9), fetched); err != nil {
+		t.Fatal(err)
+	}
+	set, err := s.Tickets(ctx, "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ticketNumbers(set), []int{3, 1, 2}; !reflect.DeepEqual(got, want) {
+		t.Errorf("tickets in order %v, want board order %v", got, want)
+	}
+	first := set.Tickets[0]
+	want := tickets(3)[0]
+	want.Project, want.Position, want.FetchedAt, want.Assignees = "p", 0, fetched, []string{}
+	if !reflect.DeepEqual(first, want) {
+		t.Errorf("first ticket =\n%+v\nwant\n%+v", first, want)
+	}
+	if !set.FetchedAt.Equal(fetched) || set.Error != "" || !set.FailedAt.IsZero() {
+		t.Errorf("set freshness: fetched %v, error %q, failed %v", set.FetchedAt, set.Error, set.FailedAt)
+	}
+
+	// A new set replaces the old one, and leaves other projects alone.
+	if err := s.ReplaceTickets(ctx, "p", tickets(2), t0); err != nil {
+		t.Fatal(err)
+	}
+	if set, _ := s.Tickets(ctx, "p"); !reflect.DeepEqual(ticketNumbers(set), []int{2}) || set.Tickets[0].Position != 0 {
+		t.Errorf("after replacing: %v", ticketNumbers(set))
+	}
+	if set, _ := s.Tickets(ctx, "q"); !reflect.DeepEqual(ticketNumbers(set), []int{9}) {
+		t.Errorf("project q changed: %v", ticketNumbers(set))
+	}
+
+	// A set that fails halfway (a ticket of another project) writes nothing.
+	bad := append(tickets(5), Ticket{Project: "q", Repo: "r", Number: 6})
+	if err := s.ReplaceTickets(ctx, "p", bad, t0); err == nil {
+		t.Error("ReplaceTickets with another project's ticket succeeded")
+	}
+	if set, _ := s.Tickets(ctx, "p"); !reflect.DeepEqual(ticketNumbers(set), []int{2}) {
+		t.Errorf("a failed replace changed the set: %v", ticketNumbers(set))
+	}
+}
+
+func TestFailedTicketRefreshKeepsTickets(t *testing.T) {
+	s := newStore(t)
+	fetched := t0.Add(-time.Hour)
+	if err := s.ReplaceTickets(ctx, "p", tickets(1, 2), fetched); err != nil {
+		t.Fatal(err)
+	}
+	failed := t0.Add(-time.Minute)
+	if err := s.RecordTicketError(ctx, "p", "gh: HTTP 502", failed); err != nil {
+		t.Fatal(err)
+	}
+	set, err := s.Tickets(ctx, "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ticketNumbers(set); !reflect.DeepEqual(got, []int{1, 2}) {
+		t.Errorf("tickets after a failed refresh = %v, want the old set [1 2]", got)
+	}
+	if set.Error != "gh: HTTP 502" || !set.FailedAt.Equal(failed) || !set.FetchedAt.Equal(fetched) {
+		t.Errorf("set after failure: error %q, failed %v, fetched %v", set.Error, set.FailedAt, set.FetchedAt)
+	}
+	for _, tk := range set.Tickets {
+		if tk.Error != "gh: HTTP 502" || !tk.FetchedAt.Equal(fetched) {
+			t.Errorf("ticket %d: error %q, fetched %v", tk.Number, tk.Error, tk.FetchedAt)
+		}
+	}
+
+	// The next good refresh clears the error.
+	if err := s.ReplaceTickets(ctx, "p", tickets(1), t0); err != nil {
+		t.Fatal(err)
+	}
+	set, _ = s.Tickets(ctx, "p")
+	if set.Error != "" || !set.FailedAt.IsZero() || !set.FetchedAt.Equal(t0) || set.Tickets[0].Error != "" {
+		t.Errorf("after a good refresh: %+v", set)
+	}
+}
+
+func TestFailedFirstTicketRefreshIsRecorded(t *testing.T) {
+	s := newStore(t)
+	if err := s.RecordTicketError(ctx, "p", "gh: not logged in", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	set, err := s.Tickets(ctx, "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(set.Tickets) != 0 || set.Error != "gh: not logged in" || !set.FailedAt.Equal(t0) || !set.FetchedAt.IsZero() {
+		t.Errorf("set = %+v, want no tickets and the error at t0", set)
+	}
+	if set, err := s.Tickets(ctx, "never"); err != nil || len(set.Tickets) != 0 || set.Error != "" {
+		t.Errorf("Tickets of an unknown project = %+v, %v", set, err)
+	}
+}
+
+func TestPullRequests(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.GetPR(ctx, "o/r", "pr-1"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetPR of nothing: err = %v, want ErrNotFound", err)
+	}
+	pr := PullRequest{
+		Repo: "o/r", Branch: "pr-1", Number: 7, URL: "https://x/7", State: "OPEN", HeadSHA: "abc",
+		Checks: json.RawMessage(`[{"name":"test","state":"SUCCESS"}]`), ReviewState: "APPROVED",
+		FetchedAt: t0.Add(-time.Minute),
+	}
+	if err := s.UpsertPR(ctx, pr); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetPR(ctx, "o/r", "pr-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, pr) {
+		t.Errorf("GetPR =\n%+v\nwant\n%+v", got, pr)
+	}
+
+	// A failed fetch keeps the cached state.
+	if err := s.RecordPRError(ctx, "o/r", "pr-1", "gh: timeout", t0); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.GetPR(ctx, "o/r", "pr-1")
+	want := pr
+	want.Error, want.FailedAt = "gh: timeout", t0
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("after a failed fetch =\n%+v\nwant\n%+v", got, want)
+	}
+
+	// The next upsert replaces the state and clears the error.
+	pr2 := PullRequest{Repo: "o/r", Branch: "pr-1", Number: 7, State: "MERGED", Merged: true, HeadSHA: "def"}
+	if err := s.UpsertPR(ctx, pr2); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.GetPR(ctx, "o/r", "pr-1")
+	want = pr2
+	want.Checks, want.FetchedAt = json.RawMessage(`null`), t0
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("after the second upsert =\n%+v\nwant\n%+v", got, want)
+	}
+
+	// A failure for a branch never fetched is still recorded.
+	if err := s.RecordPRError(ctx, "o/r", "pr-2", "gh: boom", t0); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetPR(ctx, "o/r", "pr-2"); err != nil || got.Error != "gh: boom" || got.Number != 0 || !got.FetchedAt.IsZero() {
+		t.Errorf("GetPR(pr-2) = %+v, %v", got, err)
+	}
+	if err := s.UpsertPR(ctx, PullRequest{Repo: "o/r", Branch: "b", Checks: json.RawMessage(`{`)}); err == nil {
+		t.Error("UpsertPR with invalid checks JSON succeeded")
+	}
+}
+
+func TestRequests(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.InsertSession(ctx, Session{ID: "s", Project: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	r1, err := s.InsertRequest(ctx, Request{ID: "toolu_1", Session: "s", Payload: `{"tool":"Bash"}`, HeldAt: t0.Add(-time.Second)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r1.Kind != RequestKindPermission || r1.Status != RequestHeld {
+		t.Errorf("InsertRequest defaults: %+v", r1)
+	}
+	if _, err := s.InsertRequest(ctx, Request{ID: "toolu_2", Session: "s", Status: RequestAllowed}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.InsertRequest(ctx, Request{ID: "toolu_1", Session: "s"}); err == nil {
+		t.Error("inserting a duplicate request ID succeeded")
+	}
+	if _, err := s.InsertRequest(ctx, Request{ID: "toolu_9", Session: "ghost"}); err == nil {
+		t.Error("inserting a request for an unknown session succeeded")
+	}
+
+	held, err := s.HeldRequests(ctx, "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(held) != 2 || held[0].ID != "toolu_1" || held[1].ID != "toolu_2" || held[1].Status != RequestHeld {
+		t.Fatalf("HeldRequests = %+v, want toolu_1 then toolu_2, both held", held)
+	}
+	if !reflect.DeepEqual(held[0], r1) {
+		t.Errorf("held[0] = %+v, want %+v", held[0], r1)
+	}
+
+	// Two held requests of one session are answered on their own.
+	if ok, err := s.ClaimRequest(ctx, "toolu_2", RequestDenied, "not that", t0); err != nil || !ok {
+		t.Fatalf("ClaimRequest(toolu_2) = %v, %v; want true", ok, err)
+	}
+	got, err := s.GetRequest(ctx, "toolu_2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != RequestDenied || got.Note != "not that" || !got.AnsweredAt.Equal(t0) {
+		t.Errorf("after the claim: %+v", got)
+	}
+	if held, _ := s.HeldRequests(ctx, "s"); len(held) != 1 || held[0].ID != "toolu_1" {
+		t.Errorf("HeldRequests after one claim = %+v", held)
+	}
+
+	// An answered request can't be claimed or withdrawn again.
+	if ok, err := s.ClaimRequest(ctx, "toolu_2", RequestAllowed, "", t0); err != nil || ok {
+		t.Errorf("second claim = %v, %v; want false", ok, err)
+	}
+	if ok, err := s.WithdrawRequest(ctx, "toolu_2", t0); err != nil || ok {
+		t.Errorf("withdraw after the claim = %v, %v; want false", ok, err)
+	}
+	if got, _ := s.GetRequest(ctx, "toolu_2"); got.Status != RequestDenied || got.Note != "not that" {
+		t.Errorf("a refused claim or withdraw changed the request: %+v", got)
+	}
+
+	// A withdrawn request refuses a late answer.
+	if ok, err := s.WithdrawRequest(ctx, "toolu_1", t0); err != nil || !ok {
+		t.Fatalf("WithdrawRequest(toolu_1) = %v, %v; want true", ok, err)
+	}
+	if ok, err := s.ClaimRequest(ctx, "toolu_1", RequestAllowed, "", t0); err != nil || ok {
+		t.Errorf("claim after the withdraw = %v, %v; want false", ok, err)
+	}
+	if got, _ := s.GetRequest(ctx, "toolu_1"); got.Status != RequestReleased {
+		t.Errorf("status after the withdraw = %q, want released", got.Status)
+	}
+
+	if ok, err := s.ClaimRequest(ctx, "missing", RequestAllowed, "", t0); err != nil || ok {
+		t.Errorf("claim of a missing request = %v, %v; want false", ok, err)
+	}
+	if _, err := s.ClaimRequest(ctx, "toolu_1", RequestReleased, "", t0); err == nil {
+		t.Error("ClaimRequest with status released succeeded")
+	}
+	if _, err := s.GetRequest(ctx, "missing"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetRequest(missing): err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestUI(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.GetUI(ctx); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetUI with no TUI: err = %v, want ErrNotFound", err)
+	}
+	if err := s.PutUI(ctx, UI{PID: 100, Front: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetUI(ctx); err != nil || !reflect.DeepEqual(got, UI{PID: 100, Heartbeat: t0, Front: true}) {
+		t.Errorf("GetUI = %+v, %v", got, err)
+	}
+	if err := s.PutUI(ctx, UI{PID: 200, Heartbeat: t0.Add(time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.ClearUI(ctx, 100); err != nil || ok {
+		t.Errorf("ClearUI of an older pid = %v, %v; want false", ok, err)
+	}
+	if got, _ := s.GetUI(ctx); got.PID != 200 || got.Front {
+		t.Errorf("GetUI = %+v, want pid 200 in the back", got)
+	}
+	if ok, err := s.ClearUI(ctx, 200); err != nil || !ok {
+		t.Errorf("ClearUI(200) = %v, %v; want true", ok, err)
+	}
+	if _, err := s.GetUI(ctx); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetUI after ClearUI: err = %v, want ErrNotFound", err)
+	}
+	if err := s.PutUI(ctx, UI{}); err == nil {
+		t.Error("PutUI without a pid succeeded")
+	}
+}
