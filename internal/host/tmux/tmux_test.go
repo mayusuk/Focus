@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/mayusuk/focus/internal/host"
@@ -197,6 +198,31 @@ func TestIsMissing(t *testing.T) {
 	notRun := &tmuxError{err: exec.ErrNotFound, output: "can't find session"}
 	if isMissing(notRun) || isMissing(errors.New("can't find session")) {
 		t.Error("isMissing is true for an error that is not tmux exiting")
+	}
+}
+
+func TestParseSignal(t *testing.T) {
+	for in, want := range map[string]syscall.Signal{
+		"9":       syscall.SIGKILL, // tmux without sys_signame, as on Linux
+		"kill":    syscall.SIGKILL, // Homebrew's tmux on macOS
+		"KILL":    syscall.SIGKILL,
+		"SIGKILL": syscall.SIGKILL,
+		"int":     syscall.SIGINT,
+		"term":    syscall.SIGTERM,
+		"hup":     syscall.SIGHUP,
+		"segv":    syscall.SIGSEGV,
+		"abrt":    syscall.SIGABRT,
+		"15":      syscall.SIGTERM,
+	} {
+		got, err := ParseSignal(in)
+		if err != nil || got != int(want) {
+			t.Errorf("ParseSignal(%q) = %d, %v; want %d", in, got, err, int(want))
+		}
+	}
+	for _, in := range []string{"", "0", "-9", "nosuchsignal", "SIG", "9x"} {
+		if got, err := ParseSignal(in); err == nil {
+			t.Errorf("ParseSignal(%q) = %d, want an error", in, got)
+		}
 	}
 }
 

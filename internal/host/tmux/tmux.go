@@ -22,6 +22,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/host"
 )
@@ -241,9 +243,9 @@ func (s *Server) Exit(t host.Target) (*host.Exit, error) {
 	}
 	switch {
 	case st.signal != "":
-		n, err := strconv.Atoi(st.signal)
+		n, err := ParseSignal(st.signal)
 		if err != nil {
-			return nil, fmt.Errorf("tmux pane_dead_signal %q: %w", st.signal, err)
+			return nil, fmt.Errorf("tmux pane_dead_signal: %w", err)
 		}
 		return &host.Exit{Signal: n}, nil
 	case st.status != "":
@@ -257,6 +259,27 @@ func (s *Server) Exit(t host.Target) (*host.Exit, error) {
 		// yet; it will on its next turn.
 		return nil, nil
 	}
+}
+
+// ParseSignal reads the signal in tmux's #{pane_dead_signal}, which the
+// pane-died hook also passes on. tmux built where the C library has
+// sys_signame, as on macOS, gives the signal's name in lower case ("kill");
+// elsewhere it gives the number ("9"). Both give the number, as is "SIGKILL".
+func ParseSignal(s string) (int, error) {
+	if n, err := strconv.Atoi(s); err == nil {
+		if n < 1 {
+			return 0, fmt.Errorf("signal %q is not a signal number", s)
+		}
+		return n, nil
+	}
+	name := strings.ToUpper(s)
+	if !strings.HasPrefix(name, "SIG") {
+		name = "SIG" + name
+	}
+	if n := unix.SignalNum(name); n != 0 {
+		return int(n), nil
+	}
+	return 0, fmt.Errorf("unknown signal %q", s)
 }
 
 type paneState struct {

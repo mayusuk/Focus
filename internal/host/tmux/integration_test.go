@@ -145,16 +145,28 @@ func (ts *testServer) waitExit(tg host.Target) *host.Exit {
 // waitLog waits until the stand-in focus binary has logged line.
 func (ts *testServer) waitLog(line string) {
 	ts.t.Helper()
+	ts.waitLogLine(line, func(l string) bool { return l == line })
+}
+
+// waitLogPrefix waits until the stand-in focus binary has logged a line
+// starting with prefix, and returns it.
+func (ts *testServer) waitLogPrefix(prefix string) string {
+	ts.t.Helper()
+	return ts.waitLogLine(prefix+"...", func(l string) bool { return strings.HasPrefix(l, prefix) })
+}
+
+func (ts *testServer) waitLogLine(what string, ok func(string) bool) string {
+	ts.t.Helper()
 	deadline := time.Now().Add(waitLimit)
 	for {
 		b, _ := os.ReadFile(ts.log)
 		for _, l := range strings.Split(string(b), "\n") {
-			if l == line {
-				return
+			if ok(l) {
+				return l
 			}
 		}
 		if time.Now().After(deadline) {
-			ts.t.Fatalf("the focus binary never logged %s; its log:\n%s", line, b)
+			ts.t.Fatalf("the focus binary never logged %s; its log:\n%s", what, b)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -175,9 +187,7 @@ func (ts *testServer) configProblems(tg host.Target, client string) []string {
 		problems = append(problems, fmt.Sprintf("show-messages: %v", err))
 	} else {
 		for _, l := range strings.Split(out, "\n") {
-			low := strings.ToLower(l)
-			if strings.Contains(l, ts.config) || strings.Contains(low, "unknown") || strings.Contains(low, "invalid") ||
-				strings.Contains(low, "error") || strings.Contains(low, "usage:") || strings.Contains(low, "ambiguous") {
+			if messageShowsProblem(l, ts.config, ts.dir) {
 				problems = append(problems, "show-messages: "+l)
 			}
 		}
@@ -191,6 +201,55 @@ func (ts *testServer) configProblems(tg host.Target, client string) []string {
 		problems = append(problems, "the pane is in a mode, as tmux shows config errors")
 	}
 	return problems
+}
+
+// messageShowsProblem reports whether a line of show-messages shows a config
+// problem: it names the config file, as a config error does ("<file>:<line>:
+// ..."), or it holds a word of a tmux error. tmux 3.2 and later also log
+// every command they run there, with its arguments, and those hold the
+// test's folder, whose name comes from the test's. So the folder is taken
+// out before the words are looked for: a test named ...WithoutErrors must
+// not find "error" in its own paths.
+func messageShowsProblem(line, config, dir string) bool {
+	if strings.Contains(line, config) {
+		return true
+	}
+	dirs := []string{dir}
+	if real, err := filepath.EvalSymlinks(dir); err == nil && real != dir {
+		dirs = append(dirs, real)
+	}
+	for _, d := range dirs {
+		line = strings.ReplaceAll(line, d, "<test dir>")
+	}
+	low := strings.ToLower(line)
+	for _, word := range []string{"unknown", "invalid", "error", "usage:", "ambiguous"} {
+		if strings.Contains(low, word) {
+			return true
+		}
+	}
+	return false
+}
+
+// The check itself needs no tmux: lines as tmux logs them.
+func TestMessageShowsProblem(t *testing.T) {
+	dir := "/var/folders/xy/T/TestIntegrationConfigLoadsWithoutErrors123/001"
+	config := dir + "/tmux.conf"
+	for line, want := range map[string]bool{
+		"Thu Dec 19 22:52:40 2026: command: new-session -d -s cfg -c " + dir + " sleep 300":                         false,
+		"Thu Dec 19 22:52:40 2026: command: set-option -g status-right \"#('" + dir + "/focus bin/focus' status)\"": false,
+		"Thu Dec 19 22:52:41 2026: /dev/ttys003 command: show-options -gv repeat-time":                              false,
+		"": false,
+		"Thu Dec 19 22:52:40 2026: " + config + ":12: invalid option: focus-no-such-option": true,
+		"Thu Dec 19 22:52:40 2026: " + config + ":3: something":                             true,
+		"Thu Dec 19 22:52:40 2026: unknown command: sett":                                   true,
+		"Thu Dec 19 22:52:40 2026: usage: bind-key [-nr] key command":                       true,
+		"Thu Dec 19 22:52:40 2026: ambiguous option: status-r":                              true,
+		"Thu Dec 19 22:52:40 2026: parse ERROR in " + dir + "/other":                        true,
+	} {
+		if got := messageShowsProblem(line, config, dir); got != want {
+			t.Errorf("messageShowsProblem(%q) = %v, want %v", line, got, want)
+		}
+	}
 }
 
 func TestIntegrationConfigLoadsWithoutErrors(t *testing.T) {
@@ -590,7 +649,14 @@ func TestIntegrationExitSignal(t *testing.T) {
 	if exit := ts.waitExit(tg); *exit != (host.Exit{Signal: int(syscall.SIGKILL)}) {
 		t.Errorf("Exit = %+v, want signal %d", *exit, syscall.SIGKILL)
 	}
-	ts.waitLog(fmt.Sprintf("[hook][tmux][pane-died][killed][][%d]", syscall.SIGKILL))
+	// The hook gets the signal as tmux gives it: a name ("kill") where tmux
+	// has sys_signame, as on macOS, and a number elsewhere. ParseSignal reads both.
+	prefix := "[hook][tmux][pane-died][killed][]["
+	line := ts.waitLogPrefix(prefix)
+	sig := strings.TrimSuffix(strings.TrimPrefix(line, prefix), "]")
+	if n, err := ParseSignal(sig); err != nil || n != int(syscall.SIGKILL) {
+		t.Errorf("the pane-died hook got signal %q (%d, %v), want SIGKILL", sig, n, err)
+	}
 }
 
 func TestIntegrationExitLost(t *testing.T) {
@@ -605,6 +671,12 @@ func TestIntegrationExitLost(t *testing.T) {
 		t.Errorf("Exit of a missing session = %+v, %v; want lost", exit, err)
 	}
 	ts.tmux("kill-server")
+	// The server exits on its next turn; a command that reaches it before
+	// then gets a transient error, not "no server running".
+	waitFor(t, "the server to exit", func() bool {
+		_, err := ts.run(nil, "list-sessions")
+		return isMissing(err)
+	})
 	if exit, err := ts.Exit(tg); err != nil || exit == nil || !exit.Lost || !exit.Clean() {
 		t.Errorf("Exit after the server was killed = %+v, %v; want lost", exit, err)
 	}
