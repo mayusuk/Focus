@@ -77,3 +77,11 @@ These are the planner's choices. The owner should check them, and in particular 
     - **A write that changes nothing does not bump the counter.** A claim or withdrawal that finds the request no longer held, or an update of a missing session, rolls back and leaves the change counter alone, so the TUI isn't woken for nothing.
     - **Times are Unix nanoseconds** in `INTEGER` columns, NULL when unset, so "since the latest prompt" is a plain comparison.
     - **`modernc.org/sqlite` v1.62.0.**
+14. **Rules details (`rules`).** These came up while building `internal/rules`:
+    - **A prompt or a resume starts every fact again.** `FactsFrom` ignores events before the mark, and resets all its facts on each prompt or resume event after it, so a caller that passes an older mark still gets "since the latest prompt". A resume opens no mid-turn window, since no prompt went in; if it carries one, Focus records a prompt event too.
+    - **A new turn clears the last turn's facts.** A turn-started event (the developer typing while attached, say) clears turn-ended, a pending permission and a limit; a turn ending clears a pending permission. A crash is never downgraded by a later clean exit event, since SessionEnd and pane-died can both report one exit.
+    - **Any idle prompt ends the turn**, not only one after an interrupt: the agent says it waits for input either way.
+    - **The prompt window closes on any agent or tmux event**, not on Focus's own (answering or releasing a permission). With a mark but no prompt event, the window opens at the mark's time.
+    - **A passed finish-signal check is recorded as an event.** `focus hook` checks the signal on Stop and on exit; when it is given, it appends a finish-signal event, and `FactsFrom` sets `FinishSignal` from it, so a later recompute (such as the TUI's) needs no second `gh` call. `PRSignal`, `PushSignal` and `DoneSignal` are the comparisons the hook makes.
+    - **`FactsFrom` leaves `MarkedDone` and `PRMerged` to the caller**, who reads them from the session row and its pull request. It sets `StoppedByUser` from stop events; the caller may also OR in the session's stopped flag.
+    - **A group with no sessions is Blocked: unclear**, and a Blocked group takes its first blocked session's reason. A group with a Stopped session and the rest Done is Working, as FR-040's "until then" reads.
