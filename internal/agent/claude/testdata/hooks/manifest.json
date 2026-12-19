@@ -1,0 +1,142 @@
+[
+  {
+    "file": "permission-request-bash.json",
+    "source": "hand-built",
+    "from": "The PermissionRequest input example in the Claude Code hooks reference (code.claude.com/docs/en/hooks), with a UUID session ID and paths filled in; the spike's claude-permission-request.json",
+    "want": {"hook": "PermissionRequest", "kind": "PermissionRequest", "tool": "Bash", "request_id": "generated"}
+  },
+  {
+    "file": "permission-request-bash.json",
+    "source": "hand-built",
+    "from": "The same payload, with the event name given by the caller as well",
+    "event": "PermissionRequest",
+    "want": {"hook": "PermissionRequest", "kind": "PermissionRequest", "tool": "Bash", "request_id": "generated"}
+  },
+  {
+    "file": "permission-request-write.json",
+    "source": "hand-built",
+    "from": "The spike's claude-permission-request-write.json, built from the same reference for the Write tool",
+    "want": {"hook": "PermissionRequest", "kind": "PermissionRequest", "tool": "Write", "request_id": "generated"}
+  },
+  {
+    "file": "user-prompt-submit.json",
+    "source": "hand-built",
+    "from": "The UserPromptSubmit input example in the hooks reference, with the common prompt_id field",
+    "want": {"hook": "UserPromptSubmit", "kind": "TurnStarted", "message": "Write a function to calculate the factorial of a number"}
+  },
+  {
+    "file": "pre-tool-use.json",
+    "source": "hand-built",
+    "from": "The PreToolUse input example in the hooks reference, with every common field it lists",
+    "want": {"hook": "PreToolUse", "kind": "ToolStarted", "tool": "Bash", "request_id": "toolu_01ABC123"}
+  },
+  {
+    "file": "post-tool-use.json",
+    "source": "hand-built",
+    "from": "The PostToolUse input example in the hooks reference",
+    "want": {"hook": "PostToolUse", "kind": "ToolEnded", "tool": "Write", "request_id": "toolu_01DEF456"}
+  },
+  {
+    "file": "stop.json",
+    "source": "hand-built",
+    "from": "The Stop input example in the hooks reference; background_tasks and session_crons are fields Focus doesn't read",
+    "want": {"hook": "Stop", "kind": "TurnEnded", "message": "I've completed the refactoring. Here's a summary..."}
+  },
+  {
+    "file": "stop-failure-rate-limit.json",
+    "source": "hand-built",
+    "from": "The StopFailure input example in the hooks reference",
+    "want": {"hook": "StopFailure", "kind": "LimitOrLogin", "limit": "usage limit", "message": "API Error: Rate limit reached"}
+  },
+  {
+    "file": "stop-failure-authentication-failed.json",
+    "source": "hand-built",
+    "from": "The StopFailure example with the error type authentication_failed from the reference's list",
+    "want": {"hook": "StopFailure", "kind": "LimitOrLogin", "limit": "login expired", "message": "API Error: OAuth token has expired"}
+  },
+  {
+    "file": "stop-failure-billing-error.json",
+    "source": "hand-built",
+    "from": "The StopFailure example with the error type billing_error from the reference's list",
+    "want": {"hook": "StopFailure", "kind": "LimitOrLogin", "limit": "billing", "message": "API Error: Credit balance is too low"}
+  },
+  {
+    "file": "stop-failure-server-error.json",
+    "source": "hand-built",
+    "from": "The StopFailure example with the error type server_error (an HTTP 529), which is no limit or login",
+    "want": {"hook": "StopFailure", "kind": "TurnEnded", "message": "API Error: Overloaded"}
+  },
+  {
+    "file": "notification-idle-prompt.json",
+    "source": "hand-built",
+    "from": "The Notification input example in the hooks reference, with notification_type idle_prompt",
+    "want": {"hook": "Notification", "kind": "IdlePrompt", "message": "Claude is waiting for your input"}
+  },
+  {
+    "file": "notification-permission-prompt.json",
+    "source": "hand-built",
+    "from": "The Notification input example in the hooks reference, as given (permission_prompt), which the rules don't read",
+    "want": {"hook": "Notification", "kind": "", "message": "Claude needs your permission"}
+  },
+  {
+    "file": "session-end.json",
+    "source": "hand-built",
+    "from": "The SessionEnd input example in the hooks reference, with the reason prompt_input_exit",
+    "want": {"hook": "SessionEnd", "kind": "Exit", "exit": "clean"}
+  },
+  {
+    "file": "session-end-clear.json",
+    "source": "hand-built",
+    "from": "The SessionEnd example with the reason clear: /clear starts a new conversation in the same process, so it is no exit",
+    "want": {"hook": "SessionEnd", "kind": ""}
+  },
+  {
+    "file": "unknown-event.json",
+    "source": "hand-built",
+    "from": "An event Focus doesn't know, whose fields reuse known names with other types; it is kept as a raw event",
+    "want": {"hook": "PostToolBatchFailure", "kind": ""}
+  },
+  {
+    "file": "malformed-truncated.json",
+    "source": "hand-built",
+    "from": "The spike's truncated payload",
+    "error": true
+  },
+  {
+    "file": "malformed-wrong-event.json",
+    "source": "hand-built",
+    "from": "The spike's wrong-event payload: a PreToolUse payload given to the PermissionRequest event",
+    "event": "PermissionRequest",
+    "error": true
+  },
+  {
+    "file": "malformed-no-session.json",
+    "source": "hand-built",
+    "from": "A Stop payload without session_id",
+    "error": true
+  },
+  {
+    "file": "malformed-no-tool-name.json",
+    "source": "hand-built",
+    "from": "A PermissionRequest payload without tool_name",
+    "error": true
+  },
+  {
+    "file": "malformed-wrong-type.json",
+    "source": "hand-built",
+    "from": "A PreToolUse payload whose tool_name is a number",
+    "error": true
+  },
+  {
+    "file": "malformed-trailing-data.json",
+    "source": "hand-built",
+    "from": "Two JSON objects where one is expected",
+    "error": true
+  },
+  {
+    "file": "malformed-not-object.json",
+    "source": "hand-built",
+    "from": "A JSON array where an object is expected",
+    "error": true
+  }
+]

@@ -1,0 +1,19 @@
+{
+  "session_id": "8d1f2a6e-3c4b-4f0a-9a57-0c2f1e7b9d10",
+  "transcript_path": "/Users/dev/.claude/projects/-Users-dev-repo/8d1f2a6e-3c4b-4f0a-9a57-0c2f1e7b9d10.jsonl",
+  "cwd": "/Users/dev/repo",
+  "permission_mode": "default",
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "I've completed the refactoring. Here's a summary...",
+  "background_tasks": [
+    {
+      "id": "task-001",
+      "type": "shell",
+      "status": "running",
+      "description": "tail logs",
+      "command": "tail -f /var/log/system.log"
+    }
+  ],
+  "session_crons": []
+}

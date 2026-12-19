@@ -1,0 +1,108 @@
+// Package claude is the AgentDriver for Claude Code: its launch and resume
+// commands, the hooks Focus adds to ~/.claude/settings.json, the mapping of
+// its hook payloads onto the rules' facts, its permission answers, and a
+// session's one-line summary from its transcript (plan.md, Interfaces and
+// Session state engine; spikes/FINDINGS.md, Inputs for Phase 1).
+package claude
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+
+	"github.com/mayusuk/focus/internal/agent"
+)
+
+// Name is the driver's name, as in `focus hook claude` and config.toml's
+// agent = "claude".
+const Name = "claude"
+
+// Aliases are the models Focus offers for Claude Code before any the config
+// names. Claude Code resolves each to the latest model of its family.
+var Aliases = []string{"opus", "sonnet", "haiku"}
+
+// Runner runs a command and returns its standard output. A command that
+// exits non-zero returns its output with an *exec.ExitError; one that is not
+// installed returns an error that wraps exec.ErrNotFound. Tests pass a fake.
+type Runner func(ctx context.Context, name string, args ...string) ([]byte, error)
+
+// ExecRunner runs commands for real.
+func ExecRunner(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return exec.CommandContext(ctx, name, args...).Output()
+}
+
+// Driver is Claude Code's AgentDriver.
+type Driver struct {
+	// Bin is the claude command, "claude" by default, found on PATH.
+	Bin string
+	// SettingsFile is Claude Code's user settings file, where Focus's hooks
+	// go. Tests point it at a temporary file.
+	SettingsFile string
+	// FocusBin is the absolute path of the focus binary, which Check looks
+	// for in the hooks.
+	FocusBin string
+	// Models are models the config names for Claude Code, offered after the
+	// aliases.
+	Models []string
+	// Run runs commands; ExecRunner when nil.
+	Run Runner
+}
+
+var (
+	_ agent.AgentDriver = (*Driver)(nil)
+	_ agent.HookRemover = (*Driver)(nil)
+)
+
+// New returns the driver for the developer's own Claude Code: claude from
+// PATH and its user settings file (SettingsFile).
+func New(focusBin string, models []string) *Driver {
+	return &Driver{Bin: "claude", SettingsFile: SettingsFile(), FocusBin: focusBin, Models: models}
+}
+
+// SettingsFile is Claude Code's user settings file: settings.json in
+// CLAUDE_CONFIG_DIR when that is set, as Claude Code itself reads it, and
+// in ~/.claude otherwise.
+func SettingsFile() string {
+	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+		return filepath.Join(dir, "settings.json")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return filepath.Join(".claude", "settings.json")
+	}
+	return filepath.Join(home, ".claude", "settings.json")
+}
+
+// Name is "claude".
+func (d *Driver) Name() string { return Name }
+
+func (d *Driver) bin() string {
+	if d.Bin == "" {
+		return "claude"
+	}
+	return d.Bin
+}
+
+// LaunchCommand starts a new interactive session under the session ID Focus
+// chose, so Focus knows it before any hook fires, with the model when one
+// is set, and the first prompt as one argument (plan decision 9). The "--"
+// ends the options, so a prompt that starts with "-" is never read as one.
+func (d *Driver) LaunchCommand(s agent.SessionSpec, firstPrompt string) []string {
+	argv := []string{d.bin(), "--session-id", s.AgentSessionID}
+	if s.Model != "" {
+		argv = append(argv, "--model", s.Model)
+	}
+	return append(argv, "--", firstPrompt)
+}
+
+// ResumeCommand continues the session's conversation, on the session's
+// model when it has one, since Claude Code would otherwise resume on its
+// default.
+func (d *Driver) ResumeCommand(s agent.Session) []string {
+	argv := []string{d.bin(), "--resume", s.AgentSessionID}
+	if s.Model != "" {
+		argv = append(argv, "--model", s.Model)
+	}
+	return argv
+}
