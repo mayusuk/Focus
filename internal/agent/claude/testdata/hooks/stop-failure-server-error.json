@@ -1,0 +1,9 @@
+{
+  "session_id": "8d1f2a6e-3c4b-4f0a-9a57-0c2f1e7b9d10",
+  "transcript_path": "/Users/dev/.claude/projects/-Users-dev-repo/8d1f2a6e-3c4b-4f0a-9a57-0c2f1e7b9d10.jsonl",
+  "cwd": "/Users/dev/repo",
+  "hook_event_name": "StopFailure",
+  "error": "server_error",
+  "error_details": "529 Overloaded",
+  "last_assistant_message": "API Error: Overloaded"
+}
