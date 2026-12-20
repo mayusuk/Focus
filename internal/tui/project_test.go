@@ -147,7 +147,16 @@ func startProject(t *testing.T, st *store.Store, opts ProjectOptions, size ...in
 	return p, v
 }
 
-// rowKeys are the keys of the list's selectable rows, in order.
+// keysOf is rowKeys read on the UI goroutine, which reloads change.
+func keysOf(p *program, v *ProjectView) []string {
+	p.t.Helper()
+	var out []string
+	p.look(func(m *Model) { out = rowKeys(v) })
+	return out
+}
+
+// rowKeys are the keys of the list's selectable rows, in order. It reads
+// the list, so a test calls it on the UI goroutine, as keysOf does.
 func rowKeys(v *ProjectView) []string {
 	var out []string
 	for _, r := range v.list.Rows() {
@@ -244,7 +253,7 @@ func TestProjectOrder(t *testing.T) {
 		seeded{id: "working-new", ticket: 41, title: "Newer work", status: rules.Status{State: rules.Working}, since: time.Second})
 	seedSessions(t, st, more...)
 	seedBacklog(t, st, tNow.Add(-time.Minute))
-	_, v := startProject(t, st, ProjectOptions{}, 200, 40)
+	p, v := startProject(t, st, ProjectOptions{}, 200, 40)
 	want := []string{
 		"session:failed", "session:unclear", "session:ask", "session:perm", "session:limit",
 		"session:review",
@@ -252,15 +261,17 @@ func TestProjectOrder(t *testing.T) {
 		"session:stopped", "session:done",
 		"ticket:acme/api#3", "ticket:acme/web#1", "ticket:acme/api#2", "ticket:acme/web#4",
 	}
-	if got := rowKeys(v); strings.Join(got, " ") != strings.Join(want, " ") {
+	if got := keysOf(p, v); strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("rows\n%v\nwant\n%v", got, want)
 	}
 	var headings []string
-	for _, r := range v.list.Rows() {
-		if !selectable(r) {
-			headings = append(headings, r.Text())
+	p.look(func(m *Model) {
+		for _, r := range v.list.Rows() {
+			if !selectable(r) {
+				headings = append(headings, r.Text())
+			}
 		}
-	}
+	})
 	wantHeadings := []string{"Needs you (5)", "Ready for review (1)", "Working (3)", "Stopped (1)", "Done (1)", "Backlog (4)"}
 	if strings.Join(headings, "|") != strings.Join(wantHeadings, "|") {
 		t.Errorf("headings %q, want %q", headings, wantHeadings)
@@ -281,7 +292,7 @@ func TestProjectRowMovesWithoutAKey(t *testing.T) {
 			t.Fatalf("selected %s, want the working session", r.Key())
 		}
 	})
-	if got := rowKeys(v)[:3]; strings.Join(got, " ") != "session:review session:working session:stopped" {
+	if got := keysOf(p, v)[:3]; strings.Join(got, " ") != "session:review session:working session:stopped" {
 		t.Fatalf("rows before %v", got)
 	}
 
@@ -318,7 +329,7 @@ func TestProjectDispatchedTicket(t *testing.T) {
 	seedSessions(t, st, everyState[0], everyState[7], everyState[8])
 	seedBacklog(t, st, tNow.Add(-time.Minute))
 	p, v := startProject(t, st, ProjectOptions{}, 200, 40)
-	for _, key := range rowKeys(v) {
+	for _, key := range keysOf(p, v) {
 		for _, n := range []string{"#12", "#21"} {
 			if key == "ticket:acme/api"+n {
 				t.Errorf("the backlog lists %s, which has a session", n)

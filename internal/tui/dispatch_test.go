@@ -129,7 +129,7 @@ func selectRow(p *program, v *ProjectView, key string) {
 		}
 	})
 	if !found {
-		p.t.Fatalf("no row %q in %v", key, rowKeys(v))
+		p.t.Fatalf("no row %q in %v", key, keysOf(p, v))
 	}
 }
 
@@ -187,7 +187,7 @@ func TestDispatchDefaults(t *testing.T) {
 				r, ok := v.list.Selected()
 				return ok && r.Key() == "session:fs-1"
 			})
-			for _, k := range rowKeys(v) {
+			for _, k := range keysOf(p, v) {
 				if k == tc.ticket {
 					t.Errorf("%s is still in the backlog", tc.ticket)
 				}
