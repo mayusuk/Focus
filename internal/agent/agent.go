@@ -55,11 +55,27 @@ type AgentStatus struct {
 
 // Problem is one thing wrong with an agent's setup, and the fix to show.
 type Problem struct {
+	// Area is the part of the setup the problem is in, so focus doctor
+	// shows it on that part's row.
+	Area Area
 	// Message says what is wrong, such as "Claude Code is not logged in".
 	Message string
 	// Fix says what to do, such as "Run `claude` once and log in".
 	Fix string
 }
+
+// Area is the part of an agent's setup a Problem is in.
+type Area int
+
+const (
+	// AreaInstall: the agent CLI is missing, or won't run.
+	AreaInstall Area = iota + 1
+	// AreaLogin: the agent is logged out, or Focus can't tell.
+	AreaLogin
+	// AreaHooks: Focus's hooks are missing from the agent's settings, run
+	// another focus binary, or the settings can't be read.
+	AreaHooks
+)
 
 // SessionSpec is what a driver needs to start a new session.
 type SessionSpec struct {

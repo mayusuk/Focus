@@ -286,6 +286,38 @@ func isFocusCommand(cmd any, focusBin string) bool {
 	return bin == focusBin || filepath.Base(bin) == "focus"
 }
 
+// otherFocusBins lists, sorted and each once, the focus binaries other than
+// focusBin that Focus's hook entries in the settings JSON before run: what a
+// focus that has moved since it installed its hooks finds. It is empty when
+// before can't be read.
+func otherFocusBins(before []byte, focusBin string) []string {
+	settings, err := readSettings(before)
+	if err != nil {
+		return nil
+	}
+	hooks, err := hooksObject(settings, false)
+	if err != nil {
+		return nil
+	}
+	var bins []string
+	for _, ev := range HookEvents {
+		groups, _ := eventGroups(hooks, ev)
+		for _, g := range groups {
+			for _, h := range handlers(g) {
+				if !isFocusCommand(h["command"], focusBin) {
+					continue
+				}
+				bin, _, _ := firstWord(h["command"].(string))
+				if bin != focusBin && !slices.Contains(bins, bin) {
+					bins = append(bins, bin)
+				}
+			}
+		}
+	}
+	slices.Sort(bins)
+	return bins
+}
+
 // readSettings parses a settings file, keeping numbers exact. A missing or
 // empty file is an empty object.
 func readSettings(b []byte) (map[string]any, error) {

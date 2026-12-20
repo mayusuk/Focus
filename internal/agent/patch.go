@@ -58,20 +58,54 @@ func (p SettingsPatch) Write() error {
 		return fmt.Errorf("%s: %w", p.File, ErrSettingsChanged)
 	}
 
-	mode := fs.FileMode(0o644)
-	if info, err := os.Stat(p.File); err == nil {
-		mode = info.Mode().Perm()
+	return writeAtomic(p.File, p.After, p.mode())
+}
+
+// BackupSuffix ends the name of the copy Backup saves beside the settings
+// file: settings.json.focus-backup.
+const BackupSuffix = ".focus-backup"
+
+// BackupFile is where Backup saves the file.
+func (p SettingsPatch) BackupFile() string { return p.File + BackupSuffix }
+
+// Backup saves the file as the patch read it (Before) beside it, in
+// BackupFile, through a temporary file and a rename, replacing any earlier
+// backup. It returns the backup's path, or "" when there is nothing to save:
+// the file did not exist, or the patch changes nothing.
+func (p SettingsPatch) Backup() (string, error) {
+	if p.Err != nil {
+		return "", p.Err
 	}
-	dir := filepath.Dir(p.File)
+	if p.Before == nil || !p.Changed() {
+		return "", nil
+	}
+	if err := writeAtomic(p.BackupFile(), p.Before, p.mode()); err != nil {
+		return "", err
+	}
+	return p.BackupFile(), nil
+}
+
+// mode is the settings file's own permissions, or 0644 for a new file.
+func (p SettingsPatch) mode() fs.FileMode {
+	if info, err := os.Stat(p.File); err == nil {
+		return info.Mode().Perm()
+	}
+	return 0o644
+}
+
+// writeAtomic writes b to file through a temporary file in its directory
+// and a rename, so the file is never half written.
+func writeAtomic(file string, b []byte, mode fs.FileMode) error {
+	dir := filepath.Dir(file)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(p.File)+".focus-*")
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(file)+".focus-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name()) // a no-op once renamed
-	if _, err := tmp.Write(p.After); err != nil {
+	if _, err := tmp.Write(b); err != nil {
 		tmp.Close()
 		return err
 	}
@@ -82,5 +116,5 @@ func (p SettingsPatch) Write() error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), p.File)
+	return os.Rename(tmp.Name(), file)
 }
