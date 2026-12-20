@@ -139,6 +139,30 @@ func TestProjectSessions(t *testing.T) {
 	}
 }
 
+func TestActiveSessions(t *testing.T) {
+	s := newStore(t)
+	for i, ss := range []Session{
+		{ID: "b", Project: "q", Created: t0.Add(2 * time.Second)},
+		{ID: "a", Project: "p", Created: t0.Add(1 * time.Second)},
+		{ID: "archived", Project: "p", Archived: true, Created: t0},
+	} {
+		if _, err := s.InsertSession(ctx, ss); err != nil {
+			t.Fatalf("insert %d: %v", i, err)
+		}
+	}
+	got, err := s.ActiveSessions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, ss := range got {
+		ids = append(ids, ss.ID)
+	}
+	if want := []string{"a", "b"}; !reflect.DeepEqual(ids, want) {
+		t.Errorf("ActiveSessions = %v, want %v", ids, want)
+	}
+}
+
 func TestEvents(t *testing.T) {
 	s := newStore(t)
 	if _, err := s.InsertSession(ctx, Session{ID: "s", Project: "p"}); err != nil {

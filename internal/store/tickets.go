@@ -30,6 +30,10 @@ type Ticket struct {
 	FetchedAt time.Time
 	// Error is the latest refresh's error, empty when it succeeded.
 	Error string
+	// OffList marks a ticket kept only for a session's row: it is not in
+	// the tracker's open list (it was closed after dispatch, say), so it is
+	// never in the backlog. Its State says what became of it.
+	OffList bool
 }
 
 // TicketSet is a project's cached tickets and how fresh they are.
@@ -46,6 +50,7 @@ type TicketSet struct {
 // ReplaceTickets replaces a project's cached tickets with tickets, fetched at
 // fetchedAt, in board order, and clears any recorded refresh error. It is
 // one transaction, so a reader sees the old set or the new one, never a mix.
+// Tickets marked OffList go in with the rest; callers put them last.
 func (s *Store) ReplaceTickets(ctx context.Context, project string, tickets []Ticket, fetchedAt time.Time) error {
 	if project == "" {
 		return errors.New("store: tickets need a project")
@@ -68,10 +73,10 @@ func (s *Store) ReplaceTickets(ctx context.Context, project string, tickets []Ti
 				return err
 			}
 			_, err = tx.ExecContext(ctx, `INSERT INTO tickets
-				(project, repo, number, title, body, author, labels, assignees, state, url, created, position, fetched_at, error)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')`,
+				(project, repo, number, title, body, author, labels, assignees, state, url, created, position, fetched_at, error, off_list)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`,
 				project, t.Repo, t.Number, t.Title, t.Body, t.Author, labels, assignees, t.State, t.URL,
-				stamp(t.Created), i, stamp(fetchedAt))
+				stamp(t.Created), i, stamp(fetchedAt), t.OffList)
 			if err != nil {
 				return fmt.Errorf("ticket %s#%d: %w", t.Repo, t.Number, err)
 			}
@@ -113,8 +118,49 @@ func (s *Store) RecordTicketError(ctx context.Context, project, msg string, at t
 }
 
 // Tickets returns a project's cached tickets in board order, with when they
-// were fetched and the latest refresh error.
+// were fetched and the latest refresh error. It includes the tickets kept
+// for sessions' rows (OffList) and dispatched ones; Backlog leaves both out.
 func (s *Store) Tickets(ctx context.Context, project string) (TicketSet, error) {
+	return s.ticketSet(ctx, project, `SELECT `+ticketColumns+` FROM tickets t WHERE t.project = ? ORDER BY t.position`)
+}
+
+// Backlog returns the project's backlog (FR-003): its cached tickets from
+// the tracker's open list that no unarchived session of the project works
+// on, in board order, with the set's freshness. A dispatched ticket shows
+// under its session instead, and comes back when that session is archived.
+// It is the list behind the count Tallies gives.
+func (s *Store) Backlog(ctx context.Context, project string) (TicketSet, error) {
+	return s.ticketSet(ctx, project, `SELECT `+ticketColumns+` FROM tickets t
+		WHERE t.project = ? AND `+inBacklog+` ORDER BY t.position`)
+}
+
+// Ticket returns one cached ticket of a project, such as a session's own
+// for its row, or ErrNotFound.
+func (s *Store) Ticket(ctx context.Context, project, repo string, number int) (Ticket, error) {
+	t, err := scanTicket(s.db.QueryRowContext(ctx, `SELECT `+ticketColumns+` FROM tickets t
+		WHERE t.project = ? AND t.repo = ? AND t.number = ?`, project, repo, number))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Ticket{}, fmt.Errorf("store: ticket %s#%d of %s: %w", repo, number, project, ErrNotFound)
+	}
+	if err != nil {
+		return Ticket{}, fmt.Errorf("store: ticket %s#%d of %s: %w", repo, number, project, err)
+	}
+	return t, nil
+}
+
+const ticketColumns = `t.project, t.repo, t.number, t.title, t.body, t.author, t.labels, t.assignees,
+	t.state, t.url, t.created, t.position, t.fetched_at, t.error, t.off_list`
+
+// inBacklog is the condition on a tickets row t that puts it in the
+// backlog: it is on the tracker's list, and no unarchived session of its
+// project works on it.
+const inBacklog = `t.off_list = 0 AND NOT EXISTS (
+	SELECT 1 FROM sessions s
+	WHERE s.project = t.project AND s.archived = 0 AND s.repo = t.repo AND s.ticket_number = t.number)`
+
+// ticketSet reads the set's freshness and the tickets query selects, which
+// takes the project as its one parameter.
+func (s *Store) ticketSet(ctx context.Context, project, query string) (TicketSet, error) {
 	var set TicketSet
 	var fetched, failed sql.NullInt64
 	err := s.db.QueryRowContext(ctx,
@@ -125,36 +171,42 @@ func (s *Store) Tickets(ctx context.Context, project string) (TicketSet, error) 
 	}
 	set.FetchedAt, set.FailedAt = unstamp(fetched), unstamp(failed)
 
-	rows, err := s.db.QueryContext(ctx, `SELECT project, repo, number, title, body, author, labels, assignees,
-		state, url, created, position, fetched_at, error
-		FROM tickets WHERE project = ? ORDER BY position`, project)
+	rows, err := s.db.QueryContext(ctx, query, project)
 	if err != nil {
 		return TicketSet{}, fmt.Errorf("store: tickets of %s: %w", project, err)
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var (
-			t                 Ticket
-			labels, assignees string
-			created, fetchAt  sql.NullInt64
-		)
-		if err := rows.Scan(&t.Project, &t.Repo, &t.Number, &t.Title, &t.Body, &t.Author, &labels, &assignees,
-			&t.State, &t.URL, &created, &t.Position, &fetchAt, &t.Error); err != nil {
+		t, err := scanTicket(rows)
+		if err != nil {
 			return TicketSet{}, fmt.Errorf("store: tickets of %s: %w", project, err)
 		}
-		if err := json.Unmarshal([]byte(labels), &t.Labels); err != nil {
-			return TicketSet{}, fmt.Errorf("store: labels of %s#%d: %w", t.Repo, t.Number, err)
-		}
-		if err := json.Unmarshal([]byte(assignees), &t.Assignees); err != nil {
-			return TicketSet{}, fmt.Errorf("store: assignees of %s#%d: %w", t.Repo, t.Number, err)
-		}
-		t.Created, t.FetchedAt = unstamp(created), unstamp(fetchAt)
 		set.Tickets = append(set.Tickets, t)
 	}
 	if err := rows.Err(); err != nil {
 		return TicketSet{}, fmt.Errorf("store: tickets of %s: %w", project, err)
 	}
 	return set, nil
+}
+
+func scanTicket(row scanner) (Ticket, error) {
+	var (
+		t                 Ticket
+		labels, assignees string
+		created, fetchAt  sql.NullInt64
+	)
+	if err := row.Scan(&t.Project, &t.Repo, &t.Number, &t.Title, &t.Body, &t.Author, &labels, &assignees,
+		&t.State, &t.URL, &created, &t.Position, &fetchAt, &t.Error, &t.OffList); err != nil {
+		return Ticket{}, err
+	}
+	if err := json.Unmarshal([]byte(labels), &t.Labels); err != nil {
+		return Ticket{}, fmt.Errorf("labels of %s#%d: %w", t.Repo, t.Number, err)
+	}
+	if err := json.Unmarshal([]byte(assignees), &t.Assignees); err != nil {
+		return Ticket{}, fmt.Errorf("assignees of %s#%d: %w", t.Repo, t.Number, err)
+	}
+	t.Created, t.FetchedAt = unstamp(created), unstamp(fetchAt)
+	return t, nil
 }
 
 // jsonList encodes a list of strings as a JSON array, never null.
