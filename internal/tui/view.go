@@ -1,0 +1,197 @@
+package tui
+
+import (
+	"context"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/mayusuk/focus/internal/store"
+)
+
+// View is one page of the router: Projects, Project (with the peek panel
+// beside it) or Diff (spec.md, Views). Each has a fixed pane layout
+// (FR-027).
+type View interface {
+	// ID names the view.
+	ID() ViewID
+	// Title is the view's name in the status line, such as "Projects" or a
+	// project's name.
+	Title() string
+	// Panes are the view's panes, left to right. The slice and its panes
+	// stay the same for the life of the view.
+	Panes() []*Pane
+	// Actions are the view's own actions, which the registry adds to the
+	// shell's.
+	Actions() []Action
+	// Hints names the actions the key hints show, most used first
+	// (FR-028); their keys and hints come from the registry.
+	Hints() []string
+	// Load reads the view's data from the store. It runs off the UI
+	// goroutine, so it reads only the store and fields that never change,
+	// and returns the data for Show.
+	Load(ctx context.Context, st *store.Store) (any, error)
+	// Show applies what Load returned, on the UI goroutine.
+	Show(data any)
+}
+
+// Pane is one pane of a view's layout. It has one page or more, and Tab
+// and Shift-Tab move between them (FR-027).
+type Pane struct {
+	Pages []*Page
+	// Weight is the pane's share of the view's width; zero counts as one.
+	Weight int
+	page   int
+}
+
+// Page returns the page the pane shows.
+func (p *Pane) Page() *Page {
+	if len(p.Pages) == 0 {
+		return nil
+	}
+	return p.Pages[p.page]
+}
+
+// PageIndex returns the index of the page the pane shows.
+func (p *Pane) PageIndex() int { return p.page }
+
+// Turn moves to the next page, or back when delta is negative, wrapping
+// around.
+func (p *Pane) Turn(delta int) {
+	if n := len(p.Pages); n > 0 {
+		p.page = ((p.page+delta)%n + n) % n
+	}
+}
+
+func (p *Pane) weight() int { return max(p.Weight, 1) }
+
+// Page is one page of a pane: a list, or other content.
+type Page struct {
+	Title string
+	// List is the page's list, which the motions and search act on.
+	List *List
+	// Content draws the page when it has no list.
+	Content func(width, height int) string
+}
+
+// paneChrome is what a pane's border, padding and header take: four
+// columns (a border and a space each side), and three lines (the borders
+// and the header). The content starts paneLeft columns and paneTop lines
+// into the pane.
+const (
+	paneChromeW = 4
+	paneChromeH = 3
+	paneLeft    = 2
+	paneTop     = 2
+)
+
+// render draws the pane in width columns and height lines, the border
+// lit when it has the focus.
+func (p *Pane) render(width, height int, focused bool) string {
+	innerW, innerH := max(width-paneChromeW, 0), max(height-paneChromeH, 0)
+	body := ""
+	if pg := p.Page(); pg != nil {
+		switch {
+		case pg.List != nil:
+			body = pg.List.Render(innerW, innerH)
+		case pg.Content != nil:
+			body = pg.Content(innerW, innerH)
+		}
+	}
+	lines := strings.Split(body, "\n")
+	if len(lines) > innerH {
+		lines = lines[:innerH]
+	}
+	for i, l := range lines {
+		lines[i] = ansi.Truncate(l, innerW, "")
+	}
+	content := p.header(innerW) + "\n" + strings.Join(lines, "\n")
+	border := styles.border
+	if focused {
+		border = styles.borderFocused
+	}
+	return border.Width(width).Height(height).MaxHeight(height).Render(content)
+}
+
+// header is the pane's first line: its page titles, the shown one lit.
+func (p *Pane) header(width int) string {
+	titles := make([]string, len(p.Pages))
+	for i, pg := range p.Pages {
+		if i == p.page {
+			titles[i] = styles.pageOn.Render(pg.Title)
+		} else {
+			titles[i] = styles.pageOff.Render(pg.Title)
+		}
+	}
+	return ansi.Truncate(strings.Join(titles, styles.muted.Render(" │ ")), width, "…")
+}
+
+// paneWidths splits width between panes by weight, the last pane taking
+// what rounding leaves.
+func paneWidths(panes []*Pane, width int) []int {
+	total := 0
+	for _, p := range panes {
+		total += p.weight()
+	}
+	out := make([]int, len(panes))
+	left := width
+	for i, p := range panes {
+		if i == len(panes)-1 {
+			out[i] = left
+			break
+		}
+		out[i] = width * p.weight() / total
+		left -= out[i]
+	}
+	return out
+}
+
+// placeholder is a view that a later task fills in: its panes, and text
+// saying what will be there.
+type placeholder struct {
+	id    ViewID
+	title string
+	panes []*Pane
+	hints []string
+}
+
+func (v *placeholder) ID() ViewID                                      { return v.id }
+func (v *placeholder) Title() string                                   { return v.title }
+func (v *placeholder) Panes() []*Pane                                  { return v.panes }
+func (v *placeholder) Actions() []Action                               { return nil }
+func (v *placeholder) Hints() []string                                 { return v.hints }
+func (v *placeholder) Load(context.Context, *store.Store) (any, error) { return nil, nil }
+func (v *placeholder) Show(any)                                        {}
+
+// textPage is a page of fixed, muted text.
+func textPage(title, text string) *Page {
+	return &Page{Title: title, Content: func(width, height int) string {
+		return styles.muted.Render(lipgloss.Wrap(text, width, ""))
+	}}
+}
+
+// PlaceholderViews returns the router's three views as the shell ships
+// them; the tasks that build each view replace them.
+func PlaceholderViews() []View {
+	return []View{
+		&placeholder{id: Projects, title: "Projects",
+			panes: []*Pane{{Pages: []*Page{textPage("Projects", "Your projects will show here, with their counts.")}}},
+			hints: []string{"down", "up", "search", "command-line", "quit"}},
+		&placeholder{id: Project, title: "Project",
+			panes: []*Pane{
+				{Weight: 3, Pages: []*Page{
+					textPage("Sessions", "The project's sessions will show here, blocked first."),
+					textPage("Backlog", "The project's backlog will show here."),
+				}},
+				{Weight: 2, Pages: []*Page{textPage("Peek", "The selected session's latest output will show here.")}},
+			},
+			hints: []string{"next-page", "next-pane", "zoom", "back", "command-line"}},
+		&placeholder{id: Diff, title: "Diff",
+			panes: []*Pane{
+				{Weight: 1, Pages: []*Page{textPage("Files", "The changed files will show here.")}},
+				{Weight: 3, Pages: []*Page{textPage("Changes", "The selected file's hunks will show here.")}},
+			},
+			hints: []string{"next-pane", "zoom", "back", "command-line"}},
+	}
+}
