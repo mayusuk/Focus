@@ -44,8 +44,8 @@ The spike is one Go program, `r1-permission-hold`, with three commands:
     signal (SIGINT, SIGTERM, SIGHUP), or its parent process going away: exits
     0 with no output, so the agent carries on with its own permission flow;
   - a payload it cannot parse: one error line on stderr, exit 1, nothing held.
-  It takes an answer by moving it to `delivered/<request>.json` (kept, like
-  `hook.log`, as a record). Before it gives up on a deadline or a signal it
+  It takes an answer by creating its verdict file, `verdicts/<request>-<answered>`,
+  exclusively, with the text `delivered` (kept, like `hook.log`, as a record). Before it gives up on a deadline or a signal it
   removes its pending file and then looks for an answer one last time. It
   removes its pending and answer files on every way out.
 - `answer <request|session> allow|deny|release [note...]`: stands in for the
@@ -56,9 +56,15 @@ The spike is one Go program, `r1-permission-hold`, with three commands:
   a release or a deadline fails with "no held permission request", so it can
   never answer the session's next request. `answer` succeeds exactly when the
   hook gets the answer: if the request is gone once the answer is written, it
-  removes the answer, and if the hook moved it to `delivered/` first, the
-  answer went through. So an answer the hook took just before exiting is not
-  reported as failed, and one it never saw is not reported as sent.
+  tries to create the same verdict file with the text `refused`. Only one of
+  the two exclusive creates can succeed. If Answer's does, it removes the
+  answer and fails; if the hook's came first, the answer went through. Each
+  side reads the outcome from its own create, never from a later look at the
+  other's files. An earlier version moved the answer to `delivered/` and had
+  `answer` look there, and on a loaded macOS CI runner that look missed an
+  answer the hook had just taken. So an answer the hook took just before
+  exiting is not reported as failed, and one it never saw is not reported as
+  sent.
 - `pending`: lists held requests (request ID, session, agent, summary, time
   held), as the panel would.
 

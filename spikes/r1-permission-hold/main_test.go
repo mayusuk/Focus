@@ -478,6 +478,43 @@ func TestSettle(t *testing.T) {
 	}
 }
 
+// TestClaimOrRefuse races the hook's last claim against Answer's refusal of
+// one answer to a withdrawn request, with nothing in between to stagger them:
+// exactly one must win. Each side learns the outcome from its own exclusive
+// create, so neither depends on seeing the other's file operations land.
+func TestClaimOrRefuse(t *testing.T) {
+	req, _ := ParseRequest("claude", readTestdata(t, "claude-permission-request.json"))
+	for i := 0; i < 200; i++ {
+		s := Store{Dir: t.TempDir()}
+		p, err := s.Hold(req, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := Answer{RequestID: p.ID, Decision: Allow, Answered: time.Now().UTC()}
+		if err := writeJSON(s.answerPath(p.ID), a); err != nil {
+			t.Fatal(err)
+		}
+		s.withdraw(p.ID)
+		var claimed bool
+		var serr error
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() { defer wg.Done(); _, claimed = s.claim(p.ID) }()
+		go func() { defer wg.Done(); serr = s.settle(a) }()
+		wg.Wait()
+		if serr != nil && !errors.Is(serr, ErrNoPending) {
+			t.Fatal(serr)
+		}
+		if claimed != (serr == nil) {
+			t.Fatalf("run %d: claimed = %v but settle = %v", i, claimed, serr)
+		}
+		// Whoever won, the answer cannot be taken again.
+		if _, ok := s.claim(p.ID); ok {
+			t.Fatalf("run %d: the answer was claimed twice", i)
+		}
+	}
+}
+
 // TestAnswerAgreesWithHook races answers against hooks whose hold ends at
 // about the same moment: Answer must succeed exactly when the hook delivers
 // the answer, never report a delivered answer as failed or the reverse.
