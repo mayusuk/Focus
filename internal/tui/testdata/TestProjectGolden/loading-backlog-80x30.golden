@@ -26,5 +26,5 @@
 │                                              ││                              │
 │                                              ││                              │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────╯
-f filter backlog  R refresh backlog  j down  k up  / search  z zoom  Esc back
+d dispatch  f filter backlog  R refresh backlog  j down  k up  / search  z zoom
  NORMAL  api                                                Blocked 0 · Review 0

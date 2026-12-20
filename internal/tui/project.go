@@ -13,6 +13,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/rules"
 	"github.com/mayusuk/focus/internal/store"
@@ -39,6 +40,12 @@ type ProjectOptions struct {
 	// Now is the clock, for wait times and a stale backlog's age; time.Now
 	// when nil.
 	Now func() time.Time
+	// Dispatch starts a session (core.Dispatcher's Dispatch); nil when
+	// this Focus can't dispatch.
+	Dispatch func(ctx context.Context, req core.DispatchRequest) (core.Dispatched, error)
+	// Drivers are the agents Focus can start, which the dispatch picker
+	// offers and checks when it opens.
+	Drivers core.Drivers
 }
 
 // ProjectView is the Project view (spec.md, Views): one project's sessions
@@ -61,6 +68,20 @@ type ProjectView struct {
 	// choosing is set while the filter is being typed, so the labels and
 	// assignees to choose from show above the list.
 	choosing bool
+
+	// The config, which names the project's agent, model and repos for a
+	// dispatch, as the Projects view last read it.
+	cfg    *config.Config
+	cfgErr error
+	// picker is the dispatch picker while it is open, and pickers counts
+	// those opened, so a late agent check finds its own.
+	picker  *picker
+	pickers int
+	// starting holds the tickets being dispatched, whose rows show
+	// Starting…; selectKey is the row to select once it shows, such as the
+	// session a dispatch made.
+	starting  map[string]bool
+	selectKey string
 }
 
 // projectData is what Load reads from the store for one project.
@@ -131,10 +152,13 @@ func (v *ProjectView) ShowProject(name string) {
 	v.list.Select(0)
 }
 
-// Actions are the view's own: filter the backlog and refresh it.
+// Actions are the view's own: dispatch a ticket, or a finished session's
+// ticket again, and filter and refresh the backlog.
 func (v *ProjectView) Actions() []Action {
 	in := []ViewID{Project}
 	return []Action{
+		{Name: "dispatch", Views: in, Keys: []string{"d"}, Hint: "dispatch", Run: v.dispatch},
+		{Name: "dispatch-again", Views: in, Keys: []string{"ctrl+d"}, Hint: "dispatch again", Run: v.dispatchAgain},
 		{Name: "filter", Views: in, Keys: []string{"f"}, Hint: "filter backlog", Run: v.openFilter},
 		{Name: "refresh", Views: in, Keys: []string{"R"}, Hint: "refresh backlog", Run: v.refresh},
 	}
@@ -142,7 +166,7 @@ func (v *ProjectView) Actions() []Action {
 
 // Hints puts the view's own actions first.
 func (v *ProjectView) Hints() []string {
-	return []string{"filter", "refresh", "down", "up", "search", "zoom", "back", "command-line"}
+	return []string{"dispatch", "filter", "refresh", "down", "up", "search", "zoom", "back", "command-line"}
 }
 
 // Load reads the project's sessions, each with its ticket and pull
@@ -491,6 +515,16 @@ func (v *ProjectView) setRows() {
 	rows = append(rows, v.backlogRows()...)
 	v.list.Empty = ""
 	v.list.SetRows(rows)
+	if v.selectKey == "" {
+		return
+	}
+	for i, r := range rows {
+		if r.Key() == v.selectKey {
+			v.list.Select(i)
+			v.selectKey = ""
+			break
+		}
+	}
 }
 
 // backlogRows are the backlog's heading and its tickets, or a note saying
@@ -524,7 +558,8 @@ func (v *ProjectView) backlogRows() []Row {
 		return append(rows, NoteRow{ID: "note:backlog", Label: NoMatchText})
 	}
 	for _, t := range shown {
-		rows = append(rows, ticketRow{t: t})
+		key := dispatchTicket{id: tracker.TicketID{Repo: t.Repo, Number: t.Number}}.key()
+		rows = append(rows, ticketRow{t: t, starting: v.starting[key]})
 	}
 	return rows
 }
@@ -584,12 +619,19 @@ func (f backlogFilter) apply(tickets []store.Ticket) []store.Ticket {
 }
 
 // ticketRow is one backlog ticket: its number and title, and its repo,
-// labels and assignees as room allows.
-type ticketRow struct{ t store.Ticket }
+// labels and assignees as room allows. While it is being dispatched, it
+// says Starting… instead of its labels and assignees.
+type ticketRow struct {
+	t        store.Ticket
+	starting bool
+}
 
 func (r ticketRow) Key() string { return fmt.Sprintf("ticket:%s#%d", r.t.Repo, r.t.Number) }
 
 func (r ticketRow) Text() string {
+	if r.starting {
+		return fmt.Sprintf("#%d %s %s Starting…", r.t.Number, r.t.Title, r.t.Repo)
+	}
 	return fmt.Sprintf("#%d %s %s %s %s", r.t.Number, r.t.Title, r.t.Repo,
 		strings.Join(r.t.Labels, " "), strings.Join(r.t.Assignees, " "))
 }
@@ -599,6 +641,10 @@ func (r ticketRow) Text() string {
 // title is cut, down to 16 columns, before the repo goes too.
 func (r ticketRow) Render(width int, selected bool) string {
 	left := fmt.Sprintf("○ #%d %s", r.t.Number, r.t.Title)
+	if r.starting {
+		left = fmt.Sprintf("◐ #%d %s", r.t.Number, r.t.Title)
+		return r.layout(left, []string{"Starting… · " + r.t.Repo}, width)
+	}
 	metas := []string{r.t.Repo}
 	if len(r.t.Labels) > 0 {
 		metas = append(metas, metas[len(metas)-1]+" · "+strings.Join(r.t.Labels, ", "))
@@ -610,6 +656,13 @@ func (r ticketRow) Render(width int, selected bool) string {
 		}
 		metas = append(metas, metas[len(metas)-1]+" · "+strings.Join(as, ", "))
 	}
+	return r.layout(left, metas, width)
+}
+
+// layout draws left with the widest of metas that fits on the right, the
+// first of them down to a title cut to 16 columns, and left alone after
+// that.
+func (r ticketRow) layout(left string, metas []string, width int) string {
 	line := func(meta string, room int) string {
 		l := ansi.Truncate(left, room, "…")
 		gap := width - lipgloss.Width(l) - lipgloss.Width(meta)

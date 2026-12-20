@@ -84,6 +84,8 @@ type Model struct {
 
 	mode  Mode
 	input *prompt
+	// overlay is the panel open over the view, such as the dispatch picker.
+	overlay Overlay
 	// pending holds the keystrokes of a key not yet finished, such as the
 	// first g of gg.
 	pending []string
@@ -379,6 +381,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.mode == Insert {
 		return m.typeKey(msg)
 	}
+	if m.overlay != nil {
+		return m.overlay.Key(m, msg)
+	}
 	k := msg.String()
 	switch {
 	case k == "ctrl+c":
@@ -530,7 +535,7 @@ func (m *Model) layout() []rect {
 
 // click focuses the pane under the mouse and selects the row clicked.
 func (m *Model) click(ms tea.Mouse) {
-	if ms.Button != tea.MouseLeft || m.mode == Insert {
+	if ms.Button != tea.MouseLeft || m.mode == Insert || m.overlay != nil {
 		return
 	}
 	v := m.Current()
@@ -555,6 +560,9 @@ func (m *Model) click(ms tea.Mouse) {
 
 // wheel scrolls the list under the mouse by moving its selection.
 func (m *Model) wheel(ms tea.Mouse) {
+	if m.overlay != nil {
+		return
+	}
 	delta := 0
 	switch ms.Button {
 	case tea.MouseWheelDown:
@@ -618,14 +626,21 @@ func (m *Model) renderBody(height int) string {
 		}
 		cols = append(cols, panes[i].render(r.w, height, i == focused && len(panes) > 1))
 	}
-	return lipgloss.JoinHorizontal(lipgloss.Top, cols...)
+	body := lipgloss.JoinHorizontal(lipgloss.Top, cols...)
+	if m.overlay != nil {
+		body = m.overlayBody(body, m.width, height)
+	}
+	return body
 }
 
 // renderLine draws the line above the status line: what is being typed in
-// Insert mode, and the key hints otherwise.
+// Insert mode, and the key hints otherwise, the overlay's while one is open.
 func (m *Model) renderLine() string {
-	if m.input != nil {
+	switch {
+	case m.input != nil:
 		return ansi.Truncate(m.input.ti.View(), m.width, "")
+	case m.overlay != nil:
+		return m.overlayHints()
 	}
 	return m.hintLine()
 }
