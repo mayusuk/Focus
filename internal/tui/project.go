@@ -130,6 +130,16 @@ func (v *ProjectView) Title() string {
 // List returns the list of sessions and tickets.
 func (v *ProjectView) List() *List { return v.list }
 
+// SelectedSession returns the selected row's session, and false when the
+// selection is not a session.
+func (v *ProjectView) SelectedSession() (store.Session, bool) {
+	r, _ := v.list.Selected()
+	if row, ok := r.(sessionRow); ok {
+		return row.sd.session, true
+	}
+	return store.Session{}, false
+}
+
 // Project returns the name of the project shown.
 func (v *ProjectView) Project() string {
 	v.mu.Lock()
@@ -166,7 +176,7 @@ func (v *ProjectView) Actions() []Action {
 
 // Hints puts the view's own actions first.
 func (v *ProjectView) Hints() []string {
-	return []string{"dispatch", "filter", "refresh", "down", "up", "search", "zoom", "back", "command-line"}
+	return []string{"dispatch", "diff", "filter", "refresh", "down", "up", "search", "zoom", "back", "command-line"}
 }
 
 // Load reads the project's sessions, each with its ticket and pull
