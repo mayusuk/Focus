@@ -120,7 +120,17 @@ func (s *Store) GetRequest(ctx context.Context, id string) (Request, error) {
 
 // HeldRequests returns a session's held requests, oldest first.
 func (s *Store) HeldRequests(ctx context.Context, session string) ([]Request, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+requestColumns+` FROM requests
+	return heldRequests(ctx, s.db, session)
+}
+
+// HeldRequests returns a session's held requests, oldest first, as
+// Store.HeldRequests does.
+func (r Reader) HeldRequests(session string) ([]Request, error) {
+	return heldRequests(r.ctx, r.tx, session)
+}
+
+func heldRequests(ctx context.Context, q querier, session string) ([]Request, error) {
+	rows, err := q.QueryContext(ctx, `SELECT `+requestColumns+` FROM requests
 		WHERE session = ? AND status = ? ORDER BY held_at, id`, session, RequestHeld)
 	if err != nil {
 		return nil, fmt.Errorf("store: held requests of session %s: %w", session, err)
@@ -138,6 +148,39 @@ func (s *Store) HeldRequests(ctx context.Context, session string) ([]Request, er
 		return nil, fmt.Errorf("store: held requests of session %s: %w", session, err)
 	}
 	return out, nil
+}
+
+// ReleaseHeld releases every request session holds, in one transaction, as
+// Focus does before it attaches to the session, so the agent shows its own
+// dialog for each. It returns the IDs it released, oldest first; none means
+// nothing was held, and nothing was written.
+func (s *Store) ReleaseHeld(ctx context.Context, session string, at time.Time) ([]string, error) {
+	at = s.orNow(at)
+	var ids []string
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		held, err := heldRequests(ctx, tx, session)
+		if err != nil {
+			return err
+		}
+		if len(held) == 0 {
+			return errNoChange
+		}
+		for _, r := range held {
+			if _, err := tx.ExecContext(ctx, `UPDATE requests SET status = ?, note = '', answered_at = ?
+				WHERE id = ? AND status = ?`, RequestReleased, stamp(at), r.ID, RequestHeld); err != nil {
+				return err
+			}
+			ids = append(ids, r.ID)
+		}
+		return nil
+	})
+	if errors.Is(err, errNoChange) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("store: release the held requests of session %s: %w", session, err)
+	}
+	return ids, nil
 }
 
 const requestColumns = `id, session, kind, payload, status, note, held_at, answered_at`
