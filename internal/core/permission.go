@@ -289,7 +289,7 @@ func Answer(ctx context.Context, st *store.Store, drivers Drivers, requestID str
 // gets a permission-released event, and the session is recomputed. It
 // returns the request IDs it released; none means nothing was held.
 func Release(ctx context.Context, st *store.Store, drivers Drivers, id string, at time.Time) ([]string, error) {
-	ids, err := st.ReleaseHeld(ctx, id, at)
+	ids, err := st.ReleaseHeld(ctx, id, store.RequestKindPermission, at)
 	if err != nil || len(ids) == 0 {
 		return nil, err
 	}

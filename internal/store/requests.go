@@ -150,11 +150,12 @@ func heldRequests(ctx context.Context, q querier, session string) ([]Request, er
 	return out, nil
 }
 
-// ReleaseHeld releases every request session holds, in one transaction, as
-// Focus does before it attaches to the session, so the agent shows its own
-// dialog for each. It returns the IDs it released, oldest first; none means
-// nothing was held, and nothing was written.
-func (s *Store) ReleaseHeld(ctx context.Context, session string, at time.Time) ([]string, error) {
+// ReleaseHeld releases every request of the kind that session holds, in
+// one transaction, as Focus does with permission requests before it
+// attaches to the session, so the agent shows its own dialog for each. It
+// returns the IDs it released, oldest first; none means nothing was held,
+// and nothing was written.
+func (s *Store) ReleaseHeld(ctx context.Context, session, kind string, at time.Time) ([]string, error) {
 	at = s.orNow(at)
 	var ids []string
 	err := s.write(ctx, func(tx *sql.Tx) error {
@@ -162,15 +163,18 @@ func (s *Store) ReleaseHeld(ctx context.Context, session string, at time.Time) (
 		if err != nil {
 			return err
 		}
-		if len(held) == 0 {
-			return errNoChange
-		}
 		for _, r := range held {
+			if r.Kind != kind {
+				continue
+			}
 			if _, err := tx.ExecContext(ctx, `UPDATE requests SET status = ?, note = '', answered_at = ?
 				WHERE id = ? AND status = ?`, RequestReleased, stamp(at), r.ID, RequestHeld); err != nil {
 				return err
 			}
 			ids = append(ids, r.ID)
+		}
+		if len(ids) == 0 {
+			return errNoChange
 		}
 		return nil
 	})

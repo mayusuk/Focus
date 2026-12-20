@@ -473,6 +473,7 @@ func TestReleaseHeld(t *testing.T) {
 	}
 	for i, r := range []Request{
 		{ID: "a", Session: "s"}, {ID: "b", Session: "s"}, {ID: "answered", Session: "s"}, {ID: "elsewhere", Session: "other"},
+		{ID: "open", Session: "s", Kind: "open"},
 	} {
 		r.HeldAt = t0.Add(time.Duration(i) * time.Second)
 		if _, err := s.InsertRequest(ctx, r); err != nil {
@@ -489,8 +490,8 @@ func TestReleaseHeld(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if len(held) != 2 || held[0].ID != "a" || held[1].ID != "b" {
-			t.Errorf("Reader.HeldRequests = %+v, want a then b", held)
+		if len(held) != 3 || held[0].ID != "a" || held[1].ID != "b" || held[2].ID != "open" {
+			t.Errorf("Reader.HeldRequests = %+v, want a, b, open", held)
 		}
 		return nil
 	}); err != nil {
@@ -498,14 +499,14 @@ func TestReleaseHeld(t *testing.T) {
 	}
 
 	at := t0.Add(time.Minute)
-	ids, err := s.ReleaseHeld(ctx, "s", at)
+	ids, err := s.ReleaseHeld(ctx, "s", RequestKindPermission, at)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(ids, []string{"a", "b"}) {
 		t.Errorf("ReleaseHeld = %v, want [a b]", ids)
 	}
-	for id, want := range map[string]string{"a": RequestReleased, "b": RequestReleased, "answered": RequestAllowed, "elsewhere": RequestHeld} {
+	for id, want := range map[string]string{"a": RequestReleased, "b": RequestReleased, "answered": RequestAllowed, "elsewhere": RequestHeld, "open": RequestHeld} {
 		got, err := s.GetRequest(ctx, id)
 		if err != nil {
 			t.Fatal(err)
@@ -521,7 +522,7 @@ func TestReleaseHeld(t *testing.T) {
 	if ok, err := s.ClaimRequest(ctx, "a", RequestAllowed, "", at); err != nil || ok {
 		t.Errorf("claim after ReleaseHeld = %v, %v; want false", ok, err)
 	}
-	if ids, err := s.ReleaseHeld(ctx, "s", at); err != nil || len(ids) != 0 {
+	if ids, err := s.ReleaseHeld(ctx, "s", RequestKindPermission, at); err != nil || len(ids) != 0 {
 		t.Errorf("second ReleaseHeld = %v, %v; want none", ids, err)
 	}
 }

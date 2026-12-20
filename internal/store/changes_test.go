@@ -50,7 +50,7 @@ func TestEveryWriteBumpsTheCounterOnce(t *testing.T) {
 			return nil
 		}},
 		{"ReleaseHeld, two held", 1, func() error {
-			ids, err := s.ReleaseHeld(ctx, "s", t0)
+			ids, err := s.ReleaseHeld(ctx, "s", RequestKindPermission, t0)
 			if err == nil && len(ids) != 2 {
 				err = fmt.Errorf("released %v, want r3 and r4", ids)
 			}
@@ -74,7 +74,7 @@ func TestEveryWriteBumpsTheCounterOnce(t *testing.T) {
 		{"ClaimRequest, already answered", 0, func() error { return wantNotOK(s.ClaimRequest(ctx, "r1", RequestDenied, "", t0)) }},
 		{"WithdrawRequest, already answered", 0, func() error { return wantNotOK(s.WithdrawRequest(ctx, "r1", t0)) }},
 		{"ReleaseHeld, nothing held", 0, func() error {
-			ids, err := s.ReleaseHeld(ctx, "s", t0)
+			ids, err := s.ReleaseHeld(ctx, "s", RequestKindPermission, t0)
 			if err == nil && len(ids) != 0 {
 				err = fmt.Errorf("released %v, want none", ids)
 			}
