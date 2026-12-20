@@ -41,18 +41,14 @@ func (a *app) claudeDriver(focusBin string, models []string) *claude.Driver {
 // doctor is focus doctor: it prints core.Doctor's checks as a table, each
 // with its fix, and exits 1 if any is missing (plan.md, Commands; US12.1).
 func (a *app) doctor() int {
-	in := core.DoctorConfig{Run: a.runCmd, GH: a.gh}
+	var in core.DoctorConfig
 	paths, err := config.DefaultPaths()
 	if err != nil {
-		in.ConfigErr = err
+		in = a.doctorConfig("", nil, err)
 	} else {
-		in.ConfigFile = paths.Config()
-		in.Config, in.ConfigErr = config.Load(paths.Dir)
+		cfg, cfgErr := config.Load(paths.Dir)
+		in = a.doctorConfig(paths.Config(), cfg, cfgErr)
 	}
-	// Without its own path, Focus can't tell whether the hooks are its;
-	// the hooks row says so.
-	bin, _ := a.focusBin()
-	in.Agents = []agent.AgentDriver{a.claudeDriver(bin, claudeModels(in.Config))}
 
 	checks, err := core.Doctor(context.Background(), in)
 	if err != nil {
@@ -64,6 +60,19 @@ func (a *app) doctor() int {
 		return exitError
 	}
 	return exitOK
+}
+
+// doctorConfig is what focus doctor and the TUI's checks look at: the
+// config file as it loaded, or why it didn't, and the agent drivers.
+func (a *app) doctorConfig(file string, cfg *config.Config, cfgErr error) core.DoctorConfig {
+	// Without its own path, Focus can't tell whether the hooks are its;
+	// the hooks row says so.
+	bin, _ := a.focusBin()
+	return core.DoctorConfig{
+		ConfigFile: file, Config: cfg, ConfigErr: cfgErr,
+		Agents: []agent.AgentDriver{a.claudeDriver(bin, claudeModels(cfg))},
+		Run:    a.runCmd, GH: a.gh,
+	}
 }
 
 // claudeModels are the models the config names for Claude Code.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mayusuk/focus/internal/config"
@@ -77,6 +78,44 @@ func TestTUIStarts(t *testing.T) {
 		t.Fatalf("TakeLock after the TUI quit: %v", err)
 	}
 	l.Release()
+}
+
+// TestTUIOpensOnProjects: the TUI opens on the Projects view, reading
+// config.toml from the data directory, with the shell's other views after
+// it.
+func TestTUIOpensOnProjects(t *testing.T) {
+	a, fake, paths := tuiApp(t, "")
+	if code := a.run(nil); code != exitOK {
+		t.Fatalf("exit code = %d, want 0; stderr %q", code, a.stderr)
+	}
+	views := fake.opts.Views
+	if len(views) != 3 || views[0].ID() != tui.Projects || views[1].ID() != tui.Project || views[2].ID() != tui.Diff {
+		t.Fatalf("the TUI got views %v, want Projects, Project and Diff", views)
+	}
+	pv, ok := views[0].(*tui.ProjectsView)
+	if !ok {
+		t.Fatalf("the first view is %T, want the Projects view", views[0])
+	}
+	if got := pv.ConfigFile(); got != paths.Config() {
+		t.Errorf("the Projects view reads %s, want %s", got, paths.Config())
+	}
+}
+
+// TestTUIHooksPatch: the TUI's hooks offer is focus hooks install's
+// change, and says so when Focus can't find its own path.
+func TestTUIHooksPatch(t *testing.T) {
+	file := settingsHome(t, "")
+	a, _, _ := testApp("")
+	a.focusBin = func() (string, error) { return testFocusBin, nil }
+	p := a.hooksPatch()
+	if p.Err != nil || p.File != file || !p.Changed() || !strings.Contains(p.Summary, "Focus adds its hooks to "+file) {
+		t.Errorf("hooksPatch = %+v, want the install's change to %s", p, file)
+	}
+	a.focusBin = func() (string, error) { return "", os.ErrNotExist }
+	p = a.hooksPatch()
+	if p.Err == nil || !strings.Contains(p.Err.Error(), "can't tell where this focus binary is") || p.Changed() {
+		t.Errorf("hooksPatch without a path = %+v, want an error and no change", p)
+	}
 }
 
 func TestTUIRefusesInsideTmux(t *testing.T) {

@@ -1,0 +1,24 @@
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Projects                                                                     │
+│ Focus is missing something it needs:                                         │
+│ ✗ tmux: tmux is not installed                                                │
+│   fix: brew install tmux                                                     │
+│ ! Claude Code login: Focus couldn't tell whether it is logged in             │
+│   fix: update Claude Code                                                    │
+│ ✗ Claude Code hooks: Focus's hooks are not in ~/.claude/settings.json        │
+│   fix: focus hooks install                                                   │
+│   or press H to add them now                                                 │
+│                                                                              │
+│ › api  2 repos       Working 1 · Blocked 2 (1 failed) · Review 0 · Backlog 3 │
+│   web  1 repo       Working 1 · Blocked 0 · Review 2 · Backlog 2 (stale 12m) │
+│     Backlog refresh failed 12m ago: gh: HTTP 502 Bad Gateway                 │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+H add hooks  Enter open  j down  k up  e edit config  D check again  / search
+ NORMAL  Projects                                Blocked 2 (1 failed) · Review 2

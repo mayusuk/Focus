@@ -9,6 +9,7 @@ import (
 	"syscall"
 
 	"github.com/mayusuk/focus/internal/config"
+	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/store"
 	"github.com/mayusuk/focus/internal/tui"
 )
@@ -54,7 +55,15 @@ func (a *app) openTUI() int {
 		return exitError
 	}
 	defer st.Close()
-	err = a.runTUI(ctx, tui.RunOptions{Options: tui.Options{Store: st}, PID: os.Getpid()})
+	projects := tui.NewProjectsView(tui.ProjectsOptions{
+		Dir: paths.Dir,
+		Doctor: func(ctx context.Context, cfg *config.Config, cfgErr error) ([]core.Check, error) {
+			return core.Doctor(ctx, a.doctorConfig(paths.Config(), cfg, cfgErr))
+		},
+		HooksPatch: a.hooksPatch,
+		Getenv:     a.getenv,
+	})
+	err = a.runTUI(ctx, tui.RunOptions{Options: tui.Options{Store: st, Views: tui.Views(projects)}, PID: os.Getpid()})
 	if err != nil {
 		fmt.Fprintf(a.stderr, "focus: %v\n", err)
 		return exitError
