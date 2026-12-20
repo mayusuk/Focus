@@ -3,8 +3,9 @@
 
 base_branch   = "main"
 branch_prefix = "agent/"
-wip           = 2
-max_rounds    = 3
+wip           = 3
+max_rounds    = 5
+max_gate_fixes = 5
 merge_method  = "squash"
 # Merges wait for the CI job "test" (.github/workflows/ci.yml).
 gates         = ["test"]
@@ -45,16 +46,16 @@ owners   = [{ login = "mayusuk", id = 18241114 }]
 
 [stages.implement]
 command  = ["agent-loop-claude", "implement"]
-contract = "1.0"
+contract = "1.1"
 
 [stages.review]
 command  = ["agent-loop-claude", "review"]
-contract = "1.0"
+contract = "1.1"
 
 [stages.address]
 command  = ["agent-loop-claude", "address"]
-contract = "1.0"
+contract = "1.1"
 
 [stages.mint]
 command  = ["agent-loop-claude", "mint"]
-contract = "1.0"
+contract = "1.1"
