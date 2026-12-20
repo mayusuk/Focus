@@ -147,15 +147,15 @@ func (p PushSignal) Given(_ context.Context, s store.Session) (bool, error) {
 	if s.WorktreePath == "" || s.Branch == "" {
 		return false, errors.New("the session has no worktree")
 	}
-	pushed, err := p.Heads.PushedHead(worktreeOf(s))
+	pushed, err := p.Heads.PushedHead(WorktreeOf(s))
 	if err != nil {
 		return false, err
 	}
 	return rules.PushSignal(markOf(s), pushed), nil
 }
 
-// worktreeOf rebuilds a session's worktree from its row.
-func worktreeOf(s store.Session) workspace.Worktree {
+// WorktreeOf rebuilds a session's worktree from its row.
+func WorktreeOf(s store.Session) workspace.Worktree {
 	return workspace.Worktree{
 		Repo:   workspace.Repo{Project: s.Project, Path: s.RepoPath, Base: s.BaseBranch},
 		Path:   s.WorktreePath,

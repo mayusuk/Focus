@@ -146,6 +146,16 @@ func (v *ProjectView) Title() string {
 // List returns the list of sessions and tickets.
 func (v *ProjectView) List() *List { return v.list }
 
+// SelectedSession returns the selected row's session, and false when the
+// selection is not a session.
+func (v *ProjectView) SelectedSession() (store.Session, bool) {
+	r, _ := v.list.Selected()
+	if row, ok := r.(sessionRow); ok {
+		return row.sd.session, true
+	}
+	return store.Session{}, false
+}
+
 // Project returns the name of the project shown.
 func (v *ProjectView) Project() string {
 	v.mu.Lock()
@@ -182,12 +192,16 @@ func (v *ProjectView) Actions() []Action {
 }
 
 // Hints puts the view's own actions first: on a session's row, the peek
-// panel's that apply to its state, and dispatch once the session is
-// Stopped or Done; on a ticket, dispatch.
+// panel's that apply to its state, dispatch once the session is Stopped
+// or Done, and diff; on a ticket, dispatch.
 func (v *ProjectView) Hints() []string {
 	out := v.peekHints()
-	if r, isSession := v.selectedSession(); !isSession || refusal("stop", r) != "" {
+	r, isSession := v.selectedSession()
+	if !isSession || refusal("stop", r) != "" {
 		out = append(out, "dispatch")
+	}
+	if isSession {
+		out = append(out, "diff")
 	}
 	return append(out, "filter", "refresh", "down", "up", "search", "zoom", "back", "command-line")
 }

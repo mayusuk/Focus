@@ -524,6 +524,45 @@ func TestPollPRsFailureKeepsTheCachedPRStale(t *testing.T) {
 	}
 }
 
+// TestRefreshPR: the Diff view's fetch on open reads one branch now, stores
+// a change and recomputes the branch's sessions, and records a failure
+// against the branch, keeping what was cached.
+func TestRefreshPR(t *testing.T) {
+	f := newFixture(t, config.FinishPR)
+	f.prompt()
+	f.agent(turnStarted("go"))
+	f.agent(stop("Done for now."))
+	merged := openPR("c1")
+	merged.State = codehost.Merged
+	f.host.pr = func(context.Context) (*codehost.PullRequest, error) { return merged, nil }
+	// A poller that was never started does it all the same.
+	p := &Poller{Store: f.st, Drivers: f.hook.Drivers, Host: f.host, Now: f.clock.Now}
+	if err := p.RefreshPR(ctx, "acme/demo", "pr-#7"); err != nil {
+		t.Fatal(err)
+	}
+	f.wantStatus(done)
+	pr, err := f.st.GetPR(ctx, "acme/demo", "pr-#7")
+	if err != nil || pr.Number != 12 || !pr.Merged {
+		t.Errorf("cached PR %+v, %v; want #12 merged", pr, err)
+	}
+
+	f.host.pr = func(context.Context) (*codehost.PullRequest, error) { return nil, rateLimit }
+	if err := p.RefreshPR(ctx, "acme/demo", "pr-#7"); !rateLimited(err) {
+		t.Errorf("RefreshPR error %v, want the rate limit", err)
+	}
+	pr, err = f.st.GetPR(ctx, "acme/demo", "pr-#7")
+	if err != nil || pr.Number != 12 || !strings.Contains(pr.Error, "rate limit") {
+		t.Errorf("cached PR %+v, %v; want #12, stale with the rate limit", pr, err)
+	}
+
+	if err := (&Poller{Store: f.st}).RefreshPR(ctx, "acme/demo", "pr-#7"); err == nil {
+		t.Error("RefreshPR without a code host worked")
+	}
+	if err := p.RefreshPR(ctx, "", "pr-#7"); err == nil {
+		t.Error("RefreshPR without a repo worked")
+	}
+}
+
 func TestPollTimeEndsTheMidTurnWindow(t *testing.T) {
 	f := newFixture(t, config.FinishPR)
 	other := session("fs-2", config.FinishPR)

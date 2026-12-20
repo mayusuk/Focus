@@ -1,0 +1,30 @@
+╭────────────────────────╮╭────────────────────────────────────────────────────╮
+│ Files  3 files · +4 −5 ││ Hunks │ Checks  docs/b.md                          │
+│   M …re/store.go +3 −4 ││ PR #31 · open · review required · w: worktree      │
+│ › R docs/b.md    +1 −1 ││ Worktree is ahead of the PR · w shows the worktree │
+│   M logo.png    binary ││ diff                                               │
+│                        ││                                                    │
+│                        ││   Renamed from docs/a.md (90% similar)             │
+│                        ││ › @@ -1,3 +1,3 @@                                  │
+│                        ││   1 1  # Title                                     │
+│                        ││   2   -Old line                                    │
+│                        ││     2 +New line                                    │
+│                        ││   3 3  End                                         │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+╰────────────────────────╯╰────────────────────────────────────────────────────╯
+Enter open file  j down  k up  ] next hunk  [ previous hunk
+ NORMAL  api › Diff #18                                     Blocked 0 · Review 1

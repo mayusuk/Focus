@@ -1,0 +1,30 @@
+╭────────────────────────╮╭────────────────────────────────────────────────────╮
+│ Files  3 files · +6 −6 ││ Hunks │ Checks  internal/store/changes.go          │
+│   M …re/store.go +3 −4 ││ Worktree · pr-#18                                  │
+│ › A …/changes.go +3 −0 ││                                                    │
+│   D old.txt      +0 −2 ││   New file                                         │
+│                        ││ › @@ -0,0 +1,3 @@                                  │
+│                        ││     1 +package store                               │
+│                        ││     2 +                                            │
+│                        ││     3 +// Changes counts the writes.               │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+│                        ││                                                    │
+╰────────────────────────╯╰────────────────────────────────────────────────────╯
+Enter open file  j down  k up  ] next hunk  [ previous hunk
+ NORMAL  api › Diff #18                                     Blocked 0 · Review 1

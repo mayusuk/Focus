@@ -57,6 +57,12 @@ type ProjectShower interface {
 	ShowProject(name string)
 }
 
+// SessionSelector is a view with a selected session, such as the Project
+// view, whose D opens the Diff view on it.
+type SessionSelector interface {
+	SelectedSession() (store.Session, bool)
+}
+
 // Clearer is a view with something Esc clears before it goes back, such as
 // the Project view's filter. Clear reports whether it cleared anything; when
 // it did, the view stays.

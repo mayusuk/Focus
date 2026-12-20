@@ -252,16 +252,19 @@ func (l *List) scroll(width, height int) {
 			l.offset--
 		}
 	}
-	for l.offset < l.sel {
-		used := 0
-		for i := l.offset; i <= l.sel; i++ {
-			used += lipgloss.Height(l.rows[i].Render(max(width-2, 0), l.selected(i)))
+	// The first row drawn is the earliest, from offset on, from which the
+	// rows down to the selection fit; the selection alone when it doesn't
+	// fit. Walking back from the selection draws only what fits, so a jump
+	// to the end of a long list stays fast.
+	first, used := l.sel, 0
+	for i := l.sel; i >= l.offset; i-- {
+		used += lipgloss.Height(l.rows[i].Render(max(width-2, 0), l.selected(i)))
+		if used > height {
+			break
 		}
-		if used <= height {
-			return
-		}
-		l.offset++
+		first = i
 	}
+	l.offset = max(l.offset, first)
 }
 
 // RowAt returns the index of the row drawn on line y of the list as last

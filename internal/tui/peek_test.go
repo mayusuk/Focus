@@ -573,12 +573,12 @@ func TestPeekHints(t *testing.T) {
 		row  string
 		want []string
 	}{
-		{"perm", []string{"peek", "approve", "deny", "stop", "mark-done", "filter"}},
-		{"ask", []string{"peek", "reply", "stop", "mark-done", "filter"}},
-		{"review", []string{"peek", "reply", "stop", "mark-done", "filter"}},
-		{"working", []string{"peek", "stop", "mark-done", "filter"}},
-		{"stopped", []string{"peek", "mark-done", "dispatch", "filter"}},
-		{"done", []string{"peek", "dispatch", "filter"}},
+		{"perm", []string{"peek", "approve", "deny", "stop", "mark-done", "diff", "filter"}},
+		{"ask", []string{"peek", "reply", "stop", "mark-done", "diff", "filter"}},
+		{"review", []string{"peek", "reply", "stop", "mark-done", "diff", "filter"}},
+		{"working", []string{"peek", "stop", "mark-done", "diff", "filter"}},
+		{"stopped", []string{"peek", "mark-done", "dispatch", "diff", "filter"}},
+		{"done", []string{"peek", "dispatch", "diff", "filter"}},
 	} {
 		selectRow(p, v, "session:"+tc.row)
 		p.look(func(m *Model) {
