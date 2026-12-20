@@ -64,6 +64,14 @@ type Waiting struct {
 	RequestID string          `json:"request_id,omitempty"`
 	Tool      string          `json:"tool,omitempty"`
 	ToolInput json.RawMessage `json:"tool_input,omitempty"`
+	// OtherChoices says the agent's own dialog offers more than approve
+	// and deny, such as "always allow": the panel says those need attach
+	// (US3.3), and still approves or denies.
+	OtherChoices bool `json:"other_choices,omitempty"`
+	// Held says the request is held for the panel, so approve and deny
+	// work. A request the hook released itself (its deadline passed) is
+	// answered only in the agent's own dialog, by attaching.
+	Held bool `json:"held,omitempty"`
 	// Limit is what stopped the agent, such as "usage limit", and Message
 	// the agent's own words for it, for Blocked: limit or login.
 	Limit   string `json:"limit,omitempty"`

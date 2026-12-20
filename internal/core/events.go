@@ -86,6 +86,12 @@ type Details struct {
 	RequestID string          `json:"request_id,omitempty"`
 	Tool      string          `json:"tool,omitempty"`
 	ToolInput json.RawMessage `json:"tool_input,omitempty"`
+	// OtherChoices says a permission request's own dialog offers more than
+	// approve and deny.
+	OtherChoices bool `json:"other_choices,omitempty"`
+	// Decision is a panel answer's: allow or deny, with the deny's note in
+	// Message.
+	Decision string `json:"decision,omitempty"`
 	// Message is the event's text: the prompt, the agent's last reply (its
 	// question), a notification, or a limit's API error.
 	Message        string `json:"message,omitempty"`
@@ -122,7 +128,7 @@ func AgentEvent(session string, e agent.Event, at time.Time) store.Event {
 	case 0:
 		kind, d.Payload = KindOther, e.Raw
 	case rules.KindPermissionRequest:
-		d.RequestID, d.ToolInput = e.RequestID, e.ToolInput
+		d.RequestID, d.ToolInput, d.OtherChoices = e.RequestID, e.ToolInput, e.OtherChoices
 	case rules.KindLimitOrLogin:
 		d.Limit = limitNames[e.Limit]
 	case rules.KindExit:
