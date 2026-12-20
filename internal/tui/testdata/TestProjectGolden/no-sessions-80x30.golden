@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────╮
+│ Sessions                                     ││ Peek                         │
+│   No sessions yet. Pick a ticket and press d ││ The selected session's       │
+│   to dispatch.                               ││ latest output will show      │
+│   Backlog (7)                                ││ here.                        │
+│ › ○ #3 Show the board's order       acme/api ││                              │
+│   ○ #12 Add the dispatch picker     acme/api ││                              │
+│   ○ #1 Fix the login redirect       acme/web ││                              │
+│   ○ #14 Rename the config key       acme/api ││                              │
+│   ○ #2 Handle a closed board        acme/api ││                              │
+│   ○ #4 Dark mode for the settings…  acme/web ││                              │
+│   ○ #21 Bump Go                     acme/api ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+f filter backlog  R refresh backlog  j down  k up  / search  z zoom  Esc back
+ NORMAL  api                                                Blocked 0 · Review 0

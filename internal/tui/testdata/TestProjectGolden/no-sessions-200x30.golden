@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
+│ Sessions                                                                                                             ││ Peek                                                                         │
+│   No sessions yet. Pick a ticket and press d to dispatch.                                                            ││ The selected session's latest output will show here.                         │
+│   Backlog (7)                                                                                                        ││                                                                              │
+│ › ○ #3 Show the board's order                                                             acme/api · feature · @dev1 ││                                                                              │
+│   ○ #12 Add the dispatch picker                                                                             acme/api ││                                                                              │
+│   ○ #1 Fix the login redirect                                                                 acme/web · bug · @dev2 ││                                                                              │
+│   ○ #14 Rename the config key                                                                               acme/api ││                                                                              │
+│   ○ #2 Handle a closed board                                                        acme/api · bug, good first issue ││                                                                              │
+│   ○ #4 Dark mode for the settings page                                                                      acme/web ││                                                                              │
+│   ○ #21 Bump Go                                                                                             acme/api ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
+f filter backlog  R refresh backlog  j down  k up  / search  z zoom  Esc back  : command
+ NORMAL  api                                                                                                                                                                        Blocked 0 · Review 0

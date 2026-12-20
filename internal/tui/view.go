@@ -57,6 +57,13 @@ type ProjectShower interface {
 	ShowProject(name string)
 }
 
+// Clearer is a view with something Esc clears before it goes back, such as
+// the Project view's filter. Clear reports whether it cleared anything; when
+// it did, the view stays.
+type Clearer interface {
+	Clear(m *Model) bool
+}
+
 // Pane is one pane of a view's layout. It has one page or more, and Tab
 // and Shift-Tab move between them (FR-027).
 type Pane struct {
@@ -98,6 +105,10 @@ type Page struct {
 	Above func(width int) string
 	// Content draws the page when it has no list.
 	Content func(width, height int) string
+	// Status is what the pane's header shows after the page titles while
+	// the page is shown, such as an active filter or a stale list; nil or
+	// empty shows nothing.
+	Status func() string
 }
 
 // above returns the page's lines above its list, at most height of them.
@@ -159,7 +170,8 @@ func (p *Pane) render(width, height int, focused bool) string {
 	return border.Width(width).Height(height).MaxHeight(height).Render(content)
 }
 
-// header is the pane's first line: its page titles, the shown one lit.
+// header is the pane's first line: its page titles, the shown one lit, and
+// the shown page's status.
 func (p *Pane) header(width int) string {
 	titles := make([]string, len(p.Pages))
 	for i, pg := range p.Pages {
@@ -169,7 +181,13 @@ func (p *Pane) header(width int) string {
 			titles[i] = styles.pageOff.Render(pg.Title)
 		}
 	}
-	return ansi.Truncate(strings.Join(titles, styles.muted.Render(" │ ")), width, "…")
+	line := strings.Join(titles, styles.muted.Render(" │ "))
+	if pg := p.Page(); pg != nil && pg.Status != nil {
+		if status := pg.Status(); status != "" {
+			line += "  " + status
+		}
+	}
+	return ansi.Truncate(line, width, "…")
 }
 
 // paneWidths splits width between panes by weight, the last pane taking

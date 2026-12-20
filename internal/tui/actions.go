@@ -41,6 +41,9 @@ func ShellActions() []Action {
 		{Name: "next-pane", Keys: []string{"ctrl+w"}, Hint: "next pane", Run: (*Model).nextPane},
 		{Name: "zoom", Keys: []string{"z"}, Hint: "zoom", Run: (*Model).toggleZoom},
 		{Name: "back", Views: []ViewID{Project, Diff}, Keys: []string{"esc"}, Hint: "back", Run: func(m *Model) tea.Cmd {
+			if c, ok := m.Current().(Clearer); ok && c.Clear(m) {
+				return nil
+			}
 			cmd, ok := m.Back()
 			if !ok {
 				m.Inform("This is the first view")
