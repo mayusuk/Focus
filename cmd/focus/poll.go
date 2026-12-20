@@ -10,10 +10,8 @@ import (
 	"time"
 
 	"github.com/mayusuk/focus/internal/agent/claude"
-	ghhost "github.com/mayusuk/focus/internal/codehost/github"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
-	"github.com/mayusuk/focus/internal/ghcli"
 	"github.com/mayusuk/focus/internal/host"
 	"github.com/mayusuk/focus/internal/host/tmux"
 	"github.com/mayusuk/focus/internal/store"
@@ -129,14 +127,8 @@ func (a *app) buildPoller(paths config.Paths, st *store.Store) *core.Poller {
 		projects = cfg.Projects
 		settings.DetachWindowMS, settings.DetachKey = cfg.Attached.DetachWindowMS, cfg.Attached.DetachKey
 	}
-	gh := ghcli.New()
-	if a.gh != nil {
-		gh = &ghcli.Client{Runner: a.gh}
-	}
-	codeHost := a.codeHost
-	if codeHost == nil {
-		codeHost = ghhost.New(gh)
-	}
+	gh := a.ghClient()
+	codeHost := a.gitHubHost(gh)
 	p := &core.Poller{
 		Store:    st,
 		Drivers:  core.Drivers{claude.Name: &claude.Driver{}},

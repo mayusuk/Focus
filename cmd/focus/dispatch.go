@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/mayusuk/focus/internal/codehost"
+	ghhost "github.com/mayusuk/focus/internal/codehost/github"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/ghcli"
@@ -70,17 +72,43 @@ func (a *app) dispatcher(paths config.Paths, st *store.Store, drivers core.Drive
 	if err != nil {
 		return nil, fmt.Errorf("can't dispatch: set up Focus's tmux server: %w", err)
 	}
-	gh := ghcli.New()
-	if a.gh != nil {
-		gh = &ghcli.Client{Runner: a.gh}
-	}
+	gh := a.ghClient()
 	return &core.Dispatcher{
 		Store:      st,
 		Drivers:    drivers,
 		Tracker:    trackergh.New(gh),
 		Workspaces: workspace.New(paths.Worktrees()),
 		Host:       server,
+		CodeHost:   a.gitHubHost(gh),
 		FocusBin:   bin,
 		Now:        a.now,
 	}, nil
+}
+
+// tuiSendFailedCheck is the Diff view's SendFailedCheck: a core.Dispatcher
+// made for each send, as for a dispatch.
+func (a *app) tuiSendFailedCheck(paths config.Paths, st *store.Store, drivers core.Drivers, cfg func() *config.Config) func(context.Context, string, string) (store.Session, error) {
+	return func(ctx context.Context, id, check string) (store.Session, error) {
+		d, err := a.dispatcher(paths, st, drivers, cfg())
+		if err != nil {
+			return store.Session{}, err
+		}
+		return d.SendFailedCheck(ctx, id, check)
+	}
+}
+
+// ghClient is gh, or the test's runner.
+func (a *app) ghClient() *ghcli.Client {
+	if a.gh != nil {
+		return &ghcli.Client{Runner: a.gh}
+	}
+	return ghcli.New()
+}
+
+// gitHubHost is the code host: the test's, or GitHub through gh.
+func (a *app) gitHubHost(gh *ghcli.Client) codehost.CodeHost {
+	if a.codeHost != nil {
+		return a.codeHost
+	}
+	return ghhost.New(gh)
 }
