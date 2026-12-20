@@ -25,6 +25,7 @@ var styles = struct {
 	hintKey, hintText                lipgloss.Style
 	info, failure, pending           lipgloss.Style
 	blocked, review, quiet           lipgloss.Style
+	working                          lipgloss.Style
 }{
 	muted:         lipgloss.NewStyle().Foreground(colorMuted),
 	selected:      lipgloss.NewStyle().Reverse(true),
@@ -42,4 +43,5 @@ var styles = struct {
 	blocked:       lipgloss.NewStyle().Foreground(colorAmber),
 	review:        lipgloss.NewStyle().Foreground(colorBlue),
 	quiet:         lipgloss.NewStyle().Foreground(colorMuted),
+	working:       lipgloss.NewStyle().Foreground(colorGreen),
 }

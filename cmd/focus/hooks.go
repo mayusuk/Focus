@@ -6,14 +6,14 @@ import (
 	"strings"
 
 	"github.com/mayusuk/focus/internal/agent"
+	"github.com/mayusuk/focus/internal/core"
 )
 
 const hooksUsage = "usage: focus hooks install [--yes] | focus hooks remove [--yes]"
 
 // DeclineWarning is what focus hooks install says when the developer
-// declines (J0.3).
-const DeclineWarning = "Focus's hooks were not added. Without them, Blocked may show late or not at all. " +
-	"Run focus hooks install when you want them."
+// declines (J0.3); the TUI says the same.
+const DeclineWarning = core.HooksDeclined
 
 // hooksCommand is focus hooks install and focus hooks remove: each shows the
 // change to Claude Code's settings, asks, saves a backup beside the file,
@@ -45,7 +45,7 @@ func (a *app) hooksCommand(args []string) int {
 func (a *app) hooksInstall(yes bool) int {
 	bin, err := a.focusBin()
 	if err != nil {
-		fmt.Fprintf(a.stderr, "focus: can't tell where this focus binary is, which its hooks must run: %v\n", err)
+		fmt.Fprintf(a.stderr, "focus: %v\n", noBinError(err))
 		return exitError
 	}
 	p := a.claudeDriver(bin, nil).HookPatch(bin)
@@ -65,6 +65,21 @@ func (a *app) hooksInstall(yes bool) int {
 	}
 	fmt.Fprintf(a.stdout, "Added Focus's hooks to %s. focus hooks remove takes them out.\n", p.File)
 	return exitOK
+}
+
+// noBinError says Focus can't add hooks without its own path.
+func noBinError(err error) error {
+	return fmt.Errorf("can't tell where this focus binary is, which its hooks must run: %w", err)
+}
+
+// hooksPatch is the change focus hooks install shows, for the TUI's offer
+// to add the hooks (FR-044).
+func (a *app) hooksPatch() agent.SettingsPatch {
+	bin, err := a.focusBin()
+	if err != nil {
+		return agent.SettingsPatch{Err: noBinError(err)}
+	}
+	return a.claudeDriver(bin, nil).HookPatch(bin)
 }
 
 func (a *app) hooksRemove(yes bool) int {

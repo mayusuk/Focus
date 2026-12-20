@@ -148,6 +148,46 @@ func (s *Store) Ticket(ctx context.Context, project, repo string, number int) (T
 	return t, nil
 }
 
+// Refresh is how fresh a project's cached tickets are: when they were last
+// fetched, and the latest failure since then. A project with no Refresh has
+// never been fetched, so its backlog is still loading.
+type Refresh struct {
+	Project string
+	// FetchedAt is the last good fetch; zero when none has succeeded yet.
+	FetchedAt time.Time
+	// Error and FailedAt are the latest failure since FetchedAt; empty when
+	// the last refresh succeeded.
+	Error    string
+	FailedAt time.Time
+}
+
+// Refreshes returns every project's Refresh that has one, by project name,
+// for the projects view's "loading" and "stale" (FR-045).
+func (s *Store) Refreshes(ctx context.Context) ([]Refresh, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT project, fetched_at, failed_at, error FROM ticket_refreshes ORDER BY project`)
+	if err != nil {
+		return nil, fmt.Errorf("store: refreshes: %w", err)
+	}
+	defer rows.Close()
+	var out []Refresh
+	for rows.Next() {
+		var (
+			r               Refresh
+			fetched, failed sql.NullInt64
+		)
+		if err := rows.Scan(&r.Project, &fetched, &failed, &r.Error); err != nil {
+			return nil, fmt.Errorf("store: refreshes: %w", err)
+		}
+		r.FetchedAt, r.FailedAt = unstamp(fetched), unstamp(failed)
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: refreshes: %w", err)
+	}
+	return out, nil
+}
+
 const ticketColumns = `t.project, t.repo, t.number, t.title, t.body, t.author, t.labels, t.assignees,
 	t.state, t.url, t.created, t.position, t.fetched_at, t.error, t.off_list`
 

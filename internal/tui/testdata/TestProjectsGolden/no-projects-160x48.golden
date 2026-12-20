@@ -1,0 +1,48 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Projects                                                                                                                                                     │
+│ No projects yet. Add one to /Users/dev/Library/Application Support/Focus/config.toml, such as:                                                               │
+│                                                                                                                                                              │
+│   [[project]]                                                                                                                                                │
+│   name    = "my-app"                                                                                                                                         │
+│   tracker = { kind = "github" }                                                                                                                              │
+│   repos   = [{ path = "~/code/my-app" }]                                                                                                                     │
+│                                                                                                                                                              │
+│ Press e to open it in your editor (nvim). Once you save and quit, the project shows here with its counts.                                                    │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+e edit config  D check again  : command  q quit
+ NORMAL  Projects                                                                                                                Blocked 2 (1 failed) · Review 2

@@ -74,6 +74,8 @@ type Model struct {
 	reg   *Registry
 	st    *store.Store
 	views map[ViewID]View
+	// order is the views in the order they were given.
+	order []ViewID
 	// stack is the router's history: the view shown is the last one.
 	stack []ViewID
 	// focus is each view's focused pane, and zoom whether it is zoomed.
@@ -146,6 +148,7 @@ func New(opts Options) (*Model, error) {
 			return nil, fmt.Errorf("tui: the %s view has no panes", v.ID())
 		}
 		m.views[v.ID()] = v
+		m.order = append(m.order, v.ID())
 		actions = append(actions, v.Actions()...)
 	}
 	reg, err := NewRegistry(actions...)
@@ -222,8 +225,28 @@ func (m *Model) FocusedList() *List {
 // Zoomed reports whether the current view's focused pane is zoomed.
 func (m *Model) Zoomed() bool { return m.zoom[m.Current().ID()] }
 
-// Init starts watching the store, with a first read at once.
-func (m *Model) Init() tea.Cmd { return m.reload(true) }
+// Init starts watching the store, with a first read at once, and starts
+// each view's own work.
+func (m *Model) Init() tea.Cmd {
+	cmds := []tea.Cmd{m.reload(true)}
+	for _, id := range m.order {
+		if s, ok := m.views[id].(Starter); ok {
+			cmds = append(cmds, s.Start(m))
+		}
+	}
+	return tea.Batch(cmds...)
+}
+
+// ViewNamed returns the view called id, and false when the router has
+// none.
+func (m *Model) ViewNamed(id ViewID) (View, bool) {
+	v, ok := m.views[id]
+	return v, ok
+}
+
+// Reload reads the counts and the current view's data at once, as after
+// the view's own data changed outside the store.
+func (m *Model) Reload() tea.Cmd { return m.reload(false) }
 
 // watchTick asks for the next read of the change counter.
 type watchTick struct{}
@@ -336,9 +359,18 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.click(msg.Mouse())
 	case tea.MouseWheelMsg:
 		m.wheel(msg.Mouse())
+	default:
+		// The views take what the shell doesn't, such as what their own
+		// commands found. Anything else, such as the focus reports Phase 2
+		// reads, is left alone.
+		var cmds []tea.Cmd
+		for _, id := range m.order {
+			if r, ok := m.views[id].(Receiver); ok {
+				cmds = append(cmds, r.Receive(m, msg))
+			}
+		}
+		return m, tea.Batch(cmds...)
 	}
-	// Anything else, such as the focus reports Phase 2 reads, is left
-	// alone.
 	return m, nil
 }
 
@@ -511,9 +543,10 @@ func (m *Model) click(ms tea.Mouse) {
 		if pg == nil || pg.List == nil {
 			return
 		}
-		// The list starts below the top border and the header; a click on
-		// the border selects nothing.
-		if row, ok := pg.List.RowAt(ms.Y-r.y-paneTop, r.w-paneChromeW); ok && ms.X > r.x && ms.X < r.x+r.w-1 {
+		// The list starts below the top border, the header and what sits
+		// above it; a click on the border selects nothing.
+		top := paneTop + len(pg.above(r.w-paneChromeW, max(r.h-paneChromeH, 0)))
+		if row, ok := pg.List.RowAt(ms.Y-r.y-top, r.w-paneChromeW); ok && ms.X > r.x && ms.X < r.x+r.w-1 {
 			pg.List.Select(row)
 		}
 		return
