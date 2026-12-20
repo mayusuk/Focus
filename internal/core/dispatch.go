@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mayusuk/focus/internal/agent"
+	"github.com/mayusuk/focus/internal/codehost"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/host"
 	"github.com/mayusuk/focus/internal/rules"
@@ -59,6 +60,8 @@ type Dispatcher struct {
 	Tracker    tracker.Tracker
 	Workspaces workspace.Workspaces
 	Host       host.SessionHost
+	// CodeHost is where sessions' pull requests are, for SendFailedCheck.
+	CodeHost codehost.CodeHost
 	// FocusBin is the focus binary's absolute path. Its folder goes first
 	// on the agent's PATH, so the agent's `focus done` runs this focus.
 	FocusBin string
