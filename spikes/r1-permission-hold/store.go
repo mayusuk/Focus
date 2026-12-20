@@ -220,20 +220,54 @@ func (s Store) settle(a Answer) error {
 		return nil
 	}
 	// The request is gone: either the hook took this answer and exited, or it
-	// gave up first. Removing the answer settles which, since only one of the
-	// remove and the hook's claim (a rename) can win.
-	if err := os.Remove(s.answerPath(id)); err == nil {
+	// gave up first. Refusing the answer settles which, since only one of the
+	// refusal and the hook's claim can record a verdict for it (see decide).
+	switch err := s.decide(a, verdictRefused); {
+	case err == nil:
+		os.Remove(s.answerPath(id))
 		return ErrNoPending
+	case errors.Is(err, fs.ErrExist):
+		return nil // the hook claimed this answer first
+	default:
+		return err
 	}
-	var got Answer
-	if err := readJSON(s.deliveredPath(id), &got); err == nil && got.RequestID == id && got.Answered.Equal(a.Answered) {
-		return nil
-	}
-	return ErrNoPending
 }
 
-func (s Store) deliveredPath(id string) string {
-	return filepath.Join(s.Dir, "delivered", fileKey(id)+".json")
+// What became of an answer, as decide records it.
+const (
+	verdictDelivered = "delivered"
+	verdictRefused   = "refused"
+)
+
+// verdictPath names the file that records what became of answer a. There is
+// one per answer, not per request, so an older answer the hook took does not
+// vouch for a newer one.
+func (s Store) verdictPath(a Answer) string {
+	return filepath.Join(s.Dir, "verdicts", fmt.Sprintf("%s-%d", fileKey(a.RequestID), a.Answered.UnixNano()))
+}
+
+// decide records verdict for answer a, or fails with fs.ErrExist if a verdict
+// is already recorded. It creates the verdict file exclusively, so when the
+// hook's claim and Answer's refusal race, exactly one of them wins, and each
+// learns which from its own create. Neither depends on seeing the other's
+// rename or remove land. An earlier version did: the claim moved the answer to
+// delivered/ and Answer, finding it gone from answers/, looked for it there.
+// On a loaded macOS CI runner the hook took an answer that Answer reported as
+// failed (TestAnswerAgreesWithHook).
+func (s Store) decide(a Answer, verdict string) error {
+	path := s.verdictPath(a)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	// The file's existence is the verdict; its text is only a record for
+	// people, so failing to write it changes nothing.
+	_, _ = f.WriteString(verdict + "\n")
+	_ = f.Close()
+	return nil
 }
 
 // withdraw removes a held request, so no new answer is accepted for it.
@@ -242,21 +276,16 @@ func (s Store) withdraw(id string) {
 }
 
 // claim takes the answer to request id, or returns false if there is none
-// yet. It moves answers/<id>.json to delivered/<id>.json, so Answer can tell
-// an answer the hook took from one it never saw. delivered/ is kept, like
-// hook.log, as a record of what each request was answered with.
+// yet or Answer has refused it. It records the answer as delivered (see
+// decide), which is how Answer tells an answer the hook took from one it never
+// saw. verdicts/ is kept, like hook.log, as a record of what became of each
+// answer. The hook's Clear removes the answer file itself.
 func (s Store) claim(id string) (Answer, bool) {
 	var a Answer
 	if err := readJSON(s.answerPath(id), &a); err != nil || a.RequestID != id {
 		return Answer{}, false
 	}
-	if err := os.MkdirAll(filepath.Dir(s.deliveredPath(id)), 0o700); err != nil {
-		return Answer{}, false
-	}
-	if err := os.Rename(s.answerPath(id), s.deliveredPath(id)); err != nil {
-		return Answer{}, false
-	}
-	if err := readJSON(s.deliveredPath(id), &a); err != nil || a.RequestID != id {
+	if err := s.decide(a, verdictDelivered); err != nil {
 		return Answer{}, false
 	}
 	return a, true

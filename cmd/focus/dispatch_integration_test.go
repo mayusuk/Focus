@@ -46,27 +46,41 @@ func (o oneTicket) Get(_ context.Context, _ config.Project, id tracker.TicketID)
 	return o.t, nil
 }
 
-// TestDispatchToFakeAgentInTmux dispatches a ticket to test/fakeagent in
-// Focus's own tmux server, with Focus's hooks in its settings: the session
-// shows Working within 10 seconds with the agent's own turn started, its
-// pane runs in the new worktree, and the agent got the rendered first
-// prompt.
-func TestDispatchToFakeAgentInTmux(t *testing.T) {
+// tmuxDispatch is a Dispatcher on Focus's own tmux server, with Focus's
+// hooks in Claude Code's settings and test/fakeagent as Claude Code, a bare
+// origin and the developer's checkout of it, and one ticket.
+type tmuxDispatch struct {
+	t       *testing.T
+	st      *store.Store
+	d       *core.Dispatcher
+	project config.Project
+	ticket  tracker.Ticket
+	home    string // FOCUS_HOME
+	dev     string // the developer's checkout
+	tmux    func(args ...string) (string, error)
+	// id is the session dispatched, whose pane and log a failed test shows.
+	id string
+}
+
+// newTmuxDispatch sets everything up for the fake agent to run script, in a
+// project whose workflow is wf.
+func newTmuxDispatch(t *testing.T, script string, wf *config.Workflow) *tmuxDispatch {
+	t.Helper()
 	integrationOnly(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	home := filepath.Join(root, "focus-home")
+	r := &tmuxDispatch{t: t, home: filepath.Join(root, "focus-home"), dev: filepath.Join(root, "dev")}
 	claudeDir := filepath.Join(root, "claude")
 	userHome := filepath.Join(root, "home")
-	for _, d := range []string{home, claudeDir, userHome} {
+	for _, d := range []string{r.home, claudeDir, userHome} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	scriptFile := filepath.Join(root, "script.txt")
-	if err := os.WriteFile(scriptFile, []byte("prompt\ncommit\n"), 0o644); err != nil {
+	if err := os.WriteFile(scriptFile, []byte(script), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// The tmux server starts with this environment, and the agent and its
@@ -79,7 +93,7 @@ func TestDispatchToFakeAgentInTmux(t *testing.T) {
 	for k, v := range map[string]string{
 		"HOME":                userHome,
 		"CLAUDE_CONFIG_DIR":   claudeDir,
-		"FOCUS_HOME":          home,
+		"FOCUS_HOME":          r.home,
 		"FAKEAGENT_SCRIPT":    scriptFile,
 		"GIT_CONFIG_NOSYSTEM": "1",
 		"GIT_AUTHOR_NAME":     "Focus Test",
@@ -101,16 +115,15 @@ func TestDispatchToFakeAgentInTmux(t *testing.T) {
 
 	// A bare origin with one commit on main, and the developer's checkout.
 	origin := filepath.Join(root, "origin.git")
-	dev := filepath.Join(root, "dev")
 	runGit(t, root, "init", "--quiet", "--bare", "--initial-branch=main", origin)
-	runGit(t, root, "clone", "--quiet", origin, dev)
-	if err := os.WriteFile(filepath.Join(dev, "README.md"), []byte("# Demo\n"), 0o644); err != nil {
+	runGit(t, root, "clone", "--quiet", origin, r.dev)
+	if err := os.WriteFile(filepath.Join(r.dev, "README.md"), []byte("# Demo\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runGit(t, dev, "checkout", "--quiet", "-b", "main")
-	runGit(t, dev, "add", ".")
-	runGit(t, dev, "commit", "--quiet", "-m", "first")
-	runGit(t, dev, "push", "--quiet", "origin", "main")
+	runGit(t, r.dev, "checkout", "--quiet", "-b", "main")
+	runGit(t, r.dev, "add", ".")
+	runGit(t, r.dev, "commit", "--quiet", "-m", "first")
+	runGit(t, r.dev, "push", "--quiet", "origin", "main")
 
 	var b [6]byte
 	_, _ = rand.Read(b[:])
@@ -119,85 +132,110 @@ func TestDispatchToFakeAgentInTmux(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tmuxCmd := func(args ...string) (string, error) {
+	r.tmux = func(args ...string) (string, error) {
 		out, err := exec.Command("tmux", append([]string{"-L", srv.Socket(), "-f", srv.ConfigPath()}, args...)...).CombinedOutput()
 		return strings.TrimSpace(string(out)), err
 	}
 
-	st, err := store.Open(context.Background(), filepath.Join(home, "focus.db"))
+	r.st, err = store.Open(context.Background(), filepath.Join(r.home, "focus.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { st.Close() })
+	t.Cleanup(func() { r.st.Close() })
 
-	ticket := tracker.Ticket{Repo: "acme/demo", Number: 7, Title: "Add the store", Body: "Keep sessions in SQLite.",
+	r.ticket = tracker.Ticket{Repo: "acme/demo", Number: 7, Title: "Add the store", Body: "Keep sessions in SQLite.",
 		Comments: []tracker.Comment{{Author: "ana", Body: "Use WAL mode."}}}
-	project := config.Project{Name: "demo", Agent: claude.Name, Workflow: config.DefaultWorkflow(),
-		Repos: []config.Repo{{Path: dev, Base: "main", GitHub: config.GitHubRepo{Owner: "acme", Name: "demo"}}}}
-	d := &core.Dispatcher{
-		Store:      st,
+	r.project = config.Project{Name: "demo", Agent: claude.Name, Workflow: wf,
+		Repos: []config.Repo{{Path: r.dev, Base: "main", GitHub: config.GitHubRepo{Owner: "acme", Name: "demo"}}}}
+	r.d = &core.Dispatcher{
+		Store:      r.st,
 		Drivers:    core.Drivers{claude.Name: readyFakeAgent{&claude.Driver{Bin: fakeagentBin}}},
-		Tracker:    oneTicket{ticket},
-		Workspaces: workspace.New(filepath.Join(home, "worktrees")),
+		Tracker:    oneTicket{r.ticket},
+		Workspaces: workspace.New(filepath.Join(r.home, "worktrees")),
 		Host:       srv,
 		FocusBin:   focusBin,
 	}
 
-	var id string
 	t.Cleanup(func() {
-		if t.Failed() && id != "" {
-			if out, err := tmuxCmd("capture-pane", "-p", "-t", "="+id+":", "-S", "-200"); err == nil {
+		if t.Failed() && r.id != "" {
+			if out, err := r.tmux("capture-pane", "-p", "-t", "="+r.id+":", "-S", "-200"); err == nil {
 				t.Logf("pane:\n%s", out)
 			}
-			if b, err := os.ReadFile(filepath.Join(home, "focus.log")); err == nil {
+			if b, err := os.ReadFile(filepath.Join(r.home, "focus.log")); err == nil {
 				t.Logf("focus.log:\n%s", b)
 			}
 		}
-		_, _ = tmuxCmd("kill-server")
+		_, _ = r.tmux("kill-server")
 		time.Sleep(300 * time.Millisecond) // let a last hook finish its log line
 	})
+	return r
+}
 
-	start := time.Now()
-	out, err := d.Dispatch(context.Background(), core.DispatchRequest{Project: project, Ticket: ticket.ID(), Note: "Keep it small."})
+// dispatch dispatches the ticket with note.
+func (r *tmuxDispatch) dispatch(note string) store.Session {
+	r.t.Helper()
+	out, err := r.d.Dispatch(context.Background(), core.DispatchRequest{Project: r.project, Ticket: r.ticket.ID(), Note: note})
 	if err != nil {
-		t.Fatalf("Dispatch: %v", err)
+		r.t.Fatalf("Dispatch: %v", err)
 	}
-	s := out.Session
-	id = s.ID
+	r.id = out.Session.ID
+	return out.Session
+}
+
+// waitFor waits until the session's stored status is want and, when ok is
+// not nil, ok says its events are as wanted too. It fails the test after
+// stateDeadline, and returns the session and its events.
+func (r *tmuxDispatch) waitFor(what string, want rules.Status, ok func(evs []store.Event) bool) (store.Session, []store.Event) {
+	r.t.Helper()
+	start := time.Now()
+	for {
+		got, err := r.st.GetSession(context.Background(), r.id)
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		evs, err := r.st.EventsSince(context.Background(), r.id, time.Time{})
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		status, _ := core.ParseStatus(got.State, got.Reason)
+		if status == want && (ok == nil || ok(evs)) {
+			r.t.Logf("%s after %v", what, time.Since(start).Round(time.Millisecond))
+			return got, evs
+		}
+		if time.Since(start) > stateDeadline {
+			r.t.Fatalf("not %s within %v: %q %q, events %d", what, stateDeadline, got.State, got.Reason, len(evs))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// TestDispatchToFakeAgentInTmux dispatches a ticket to test/fakeagent in
+// Focus's own tmux server, with Focus's hooks in its settings: the session
+// shows Working within 10 seconds with the agent's own turn started, its
+// pane runs in the new worktree, and the agent got the rendered first
+// prompt.
+func TestDispatchToFakeAgentInTmux(t *testing.T) {
+	r := newTmuxDispatch(t, "prompt\ncommit\n", config.DefaultWorkflow())
+	start := time.Now()
+	s := r.dispatch("Keep it small.")
 	want := config.DefaultWorkflow().Render(config.Ticket{Repo: "acme/demo", Number: 7, Title: "Add the store",
 		Body: "Keep sessions in SQLite.", Comments: []config.Comment{{Author: "ana", Body: "Use WAL mode."}}}, "Keep it small.")
 
 	// Working, with the agent's own turn started on the first prompt.
-	for {
-		got, err := st.GetSession(context.Background(), id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		evs, err := st.EventsSince(context.Background(), id, time.Time{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		status, _ := core.ParseStatus(got.State, got.Reason)
-		prompt, ok := agentPrompt(evs)
-		if status == (rules.Status{State: rules.Working}) && ok {
-			if prompt != want {
-				t.Errorf("the agent got the first prompt\n%q\nwant\n%q", prompt, want)
-			}
-			t.Logf("Working with the agent's turn started %v after dispatch", time.Since(start).Round(time.Millisecond))
-			break
-		}
-		if time.Since(start) > stateDeadline {
-			t.Fatalf("no Working with the agent's turn started within %v: %q %q, events %d", stateDeadline, got.State, got.Reason, len(evs))
-		}
-		time.Sleep(20 * time.Millisecond)
+	_, evs := r.waitFor("Working with the agent's turn started", rules.Status{State: rules.Working}, func(evs []store.Event) bool {
+		_, ok := agentPrompt(evs)
+		return ok
+	})
+	if prompt, _ := agentPrompt(evs); prompt != want {
+		t.Errorf("the agent got the first prompt\n%q\nwant\n%q", prompt, want)
 	}
 
 	// The pane runs in the worktree: the agent's commit step, which works
 	// in its own folder, lands on the session's branch there, and the
 	// developer's checkout is left as it was (SC-006).
-	wantDir := filepath.Join(home, "worktrees", "demo", "demo", "pr-7")
-	if s.WorktreePath != wantDir || s.TmuxTarget != id || s.Branch != "pr-#7" {
-		t.Errorf("worktree %q, tmux target %q, branch %q; want %q, %q, pr-#7", s.WorktreePath, s.TmuxTarget, s.Branch, wantDir, id)
+	wantDir := filepath.Join(r.home, "worktrees", "demo", "demo", "pr-7")
+	if s.WorktreePath != wantDir || s.TmuxTarget != s.ID || s.Branch != "pr-#7" {
+		t.Errorf("worktree %q, tmux target %q, branch %q; want %q, %q, pr-#7", s.WorktreePath, s.TmuxTarget, s.Branch, wantDir, s.ID)
 	}
 	for {
 		subject, _ := exec.Command("git", "-C", wantDir, "log", "-1", "--format=%s", "pr-#7").Output()
@@ -212,26 +250,36 @@ func TestDispatchToFakeAgentInTmux(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(wantDir, "fakeagent.txt")); err != nil {
 		t.Errorf("the agent's file is not in the worktree: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dev, "fakeagent.txt")); err == nil {
+	if _, err := os.Stat(filepath.Join(r.dev, "fakeagent.txt")); err == nil {
 		t.Errorf("the agent wrote to the developer's checkout")
 	}
-	if status, _ := exec.Command("git", "-C", dev, "status", "--porcelain").Output(); len(status) != 0 {
+	if status, _ := exec.Command("git", "-C", r.dev, "status", "--porcelain").Output(); len(status) != 0 {
 		t.Errorf("the developer's checkout changed: %s", status)
 	}
 }
 
 // agentPrompt is the prompt of the agent's first turn-started event.
 func agentPrompt(evs []store.Event) (string, bool) {
+	prompts := agentPrompts(evs)
+	if len(prompts) == 0 {
+		return "", false
+	}
+	return prompts[0], true
+}
+
+// agentPrompts are the prompts of the agent's turn-started events, in order.
+func agentPrompts(evs []store.Event) []string {
+	var out []string
 	for _, e := range evs {
 		if e.Source == store.SourceAgent && e.Kind == "turn-started" {
 			var d core.Details
 			if err := json.Unmarshal(e.Details, &d); err != nil {
-				return "", false
+				continue
 			}
-			return d.Message, true
+			out = append(out, d.Message)
 		}
 	}
-	return "", false
+	return out
 }
 
 func runGit(t *testing.T, dir string, args ...string) {
