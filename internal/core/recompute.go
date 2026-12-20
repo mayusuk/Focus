@@ -271,6 +271,8 @@ func lastCrash(evs []decoded) *decoded {
 
 func exitText(d Details) string {
 	switch {
+	case d.Hook == HookDispatch:
+		return "didn't start"
 	case d.Signal != "":
 		return "killed by signal " + d.Signal
 	case d.Status != nil:
