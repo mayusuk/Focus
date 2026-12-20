@@ -74,6 +74,12 @@ func (h *Hook) PaneDied(ctx context.Context, id, status, signal string) (Result,
 	if err != nil {
 		return Result{}, err
 	}
+	return h.exited(ctx, id, "pane-died", exit, code, strings.TrimSpace(signal))
+}
+
+// exited records an exit of session id's agent, found by hook (tmux's
+// pane-died, or the poller's start-up check), as PaneDied describes.
+func (h *Hook) exited(ctx context.Context, id, hook string, exit rules.Exit, code *int, signal string) (Result, error) {
 	s, err := h.Store.GetSession(ctx, id)
 	if err != nil {
 		return Result{}, err
@@ -91,7 +97,7 @@ func (h *Hook) PaneDied(ctx context.Context, id, status, signal string) (Result,
 		}
 		output = lastLines(out, OutputLines)
 	}
-	if _, err := h.Store.AppendEvent(ctx, ExitEvent(id, exit, code, strings.TrimSpace(signal), output, h.now())); err != nil {
+	if _, err := h.Store.AppendEvent(ctx, exitEvent(id, hook, exit, code, signal, output, h.now())); err != nil {
 		return res, err
 	}
 	if exit.Clean() {

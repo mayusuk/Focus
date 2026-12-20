@@ -159,6 +159,12 @@ CREATE TABLE outside_sessions (
 ALTER TABLE sessions ADD COLUMN waiting TEXT NOT NULL DEFAULT '';
 ALTER TABLE sessions ADD COLUMN finish TEXT NOT NULL DEFAULT '';
 `,
+	// 3: tickets kept only so a session's row can show its ticket's state,
+	// such as one closed after dispatch. They are not in the tracker's open
+	// list, so they are never in the backlog.
+	`
+ALTER TABLE tickets ADD COLUMN off_list INTEGER NOT NULL DEFAULT 0;
+`,
 }
 
 // SchemaVersion is the schema version this binary writes.

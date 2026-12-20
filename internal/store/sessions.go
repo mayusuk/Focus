@@ -271,22 +271,37 @@ func (s *Store) GetSession(ctx context.Context, id string) (Session, error) {
 // ProjectSessions returns a project's sessions that are not archived, oldest
 // first.
 func (s *Store) ProjectSessions(ctx context.Context, project string) ([]Session, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+sessionColumns+` FROM sessions WHERE project = ? AND archived = 0 ORDER BY created, id`, project)
+	out, err := s.sessions(ctx, `WHERE project = ? AND archived = 0`, project)
 	if err != nil {
 		return nil, fmt.Errorf("store: sessions of %s: %w", project, err)
+	}
+	return out, nil
+}
+
+// ActiveSessions returns every project's sessions that are not archived,
+// oldest first, for the TUI's polling.
+func (s *Store) ActiveSessions(ctx context.Context) ([]Session, error) {
+	out, err := s.sessions(ctx, `WHERE archived = 0`)
+	if err != nil {
+		return nil, fmt.Errorf("store: sessions: %w", err)
+	}
+	return out, nil
+}
+
+// sessions reads the sessions that where selects, oldest first.
+func (s *Store) sessions(ctx context.Context, where string, args ...any) ([]Session, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+sessionColumns+` FROM sessions `+where+` ORDER BY created, id`, args...)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 	var out []Session
 	for rows.Next() {
 		ss, err := scanSession(rows)
 		if err != nil {
-			return nil, fmt.Errorf("store: sessions of %s: %w", project, err)
+			return nil, err
 		}
 		out = append(out, ss)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: sessions of %s: %w", project, err)
-	}
-	return out, nil
+	return out, rows.Err()
 }

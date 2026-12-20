@@ -62,7 +62,25 @@ func (h *home) waitHeld(n int) []string {
 		if err != nil {
 			h.t.Fatal(err)
 		}
-		if len(held) >= n {
+		// The hold inserts its row before it records the event and
+		// recomputes, so wait for those too: the n-th request's event, and
+		// the state it gives.
+		evs, err := st.EventsSince(context.Background(), "fs-1", time.Time{})
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		asked := 0
+		for _, e := range evs {
+			if e.Kind == core.KindName(rules.KindPermissionRequest) {
+				asked++
+			}
+		}
+		s, err := st.GetSession(context.Background(), "fs-1")
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		recomputed := s.State == core.StateName(rules.Blocked) && s.Reason == core.ReasonName(rules.Permission)
+		if len(held) >= n && asked >= n && recomputed {
 			ids := make([]string, len(held))
 			for i, r := range held {
 				ids[i] = r.ID
