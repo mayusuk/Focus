@@ -114,6 +114,50 @@ func TestRenderConfigSettings(t *testing.T) {
 	}
 }
 
+// The config loads again into a server that already read it: tmux's
+// unbind -a drops the whole table and fails when the table doesn't exist,
+// even with -q on tmux 3.3, and bind makes a table that is missing. This
+// plays the key tables through two loads.
+func TestRenderConfigUnbindsWorkOnASecondLoad(t *testing.T) {
+	lines := configLines(t, defaultSettings())
+	tables := map[string]bool{"root": true, "prefix": true} // tmux's defaults
+	for load := 1; load <= 2; load++ {
+		for _, l := range lines {
+			f := strings.Fields(l)
+			switch {
+			case len(f) > 0 && (f[0] == "bind" || f[0] == "bind-key"):
+				tables[keyTable(f)] = true
+			case len(f) > 0 && (f[0] == "unbind" || f[0] == "unbind-key") && strings.Contains(f[1], "a"):
+				table := keyTable(f)
+				if !tables[table] {
+					t.Errorf("load %d: %q fails: table %s doesn't exist", load, l, table)
+				}
+				delete(tables, table)
+			}
+		}
+	}
+	if tables["prefix"] {
+		t.Error("the prefix table is left with bindings in it")
+	}
+}
+
+// keyTable is the key table a bind or unbind command's fields name: -T's
+// value, root for -n, and prefix otherwise.
+func keyTable(f []string) string {
+	for i, a := range f[1:] {
+		if a == "-T" && i+2 < len(f) {
+			return f[i+2]
+		}
+		if a == "--" || !strings.HasPrefix(a, "-") {
+			break
+		}
+		if strings.Contains(a, "n") {
+			return "root"
+		}
+	}
+	return "prefix"
+}
+
 // rootBindings counts the bind commands for the root table (-n).
 func rootBindings(lines []string) int {
 	n := 0
