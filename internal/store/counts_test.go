@@ -150,3 +150,51 @@ func TestTallies(t *testing.T) {
 		t.Errorf("Tallies moved the change counter from %d to %d (%v)", before, after, err)
 	}
 }
+
+func TestRefreshes(t *testing.T) {
+	s := newStore(t)
+	if got, err := s.Refreshes(ctx); err != nil || len(got) != 0 {
+		t.Fatalf("Refreshes of a new store = %+v, %v; want none", got, err)
+	}
+	// web was fetched, then failed; docs was fetched; api failed before any
+	// fetch, so it has a failure and no tickets.
+	if err := s.ReplaceTickets(ctx, "web", tickets(1, 2), t0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordTicketError(ctx, "web", "gh: HTTP 502", t0.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReplaceTickets(ctx, "docs", nil, t0.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordTicketError(ctx, "api", "gh: not logged in", t0.Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Refreshes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Refresh{
+		{Project: "api", Error: "gh: not logged in", FailedAt: t0.Add(3 * time.Minute)},
+		{Project: "docs", FetchedAt: t0.Add(2 * time.Minute)},
+		{Project: "web", FetchedAt: t0, Error: "gh: HTTP 502", FailedAt: t0.Add(time.Minute)},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("Refreshes = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		g, w := got[i], want[i]
+		if g.Project != w.Project || g.Error != w.Error || !g.FetchedAt.Equal(w.FetchedAt) || !g.FailedAt.Equal(w.FailedAt) {
+			t.Errorf("Refreshes[%d] = %+v, want %+v", i, g, w)
+		}
+	}
+
+	// A good fetch clears the failure.
+	if err := s.ReplaceTickets(ctx, "web", tickets(1), t0.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.Refreshes(ctx)
+	if w := got[2]; w.Error != "" || !w.FailedAt.IsZero() || !w.FetchedAt.Equal(t0.Add(time.Hour)) {
+		t.Errorf("web after a good fetch = %+v, want fresh with no error", w)
+	}
+}
