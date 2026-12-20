@@ -74,10 +74,14 @@ func (a *app) openTUI() int {
 	poll := a.newPoller(paths, st)
 	bin, _ := a.focusBin()
 	drivers := core.Drivers{claude.Name: a.claudeDriver(bin, nil)}
+	// The peek panel steers sessions and reads their panes the same way.
+	steer := a.newTUISteer(paths, st, drivers, cfgs.get)
 	project := tui.NewProjectView(tui.ProjectOptions{
 		Refresh:  poll.Refresh,
 		Drivers:  drivers,
 		Dispatch: a.tuiDispatch(paths, st, drivers, cfgs.get),
+		Steer:    steer,
+		Capture:  steer.Capture,
 	})
 	err = a.runTUI(ctx, tui.RunOptions{
 		Options:    tui.Options{Store: st, Views: tui.Views(projects, project)},
