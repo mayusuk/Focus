@@ -439,6 +439,23 @@ func gitRepo(t *testing.T) string {
 	return dir
 }
 
+// unwrapped is the screen's text with the pane borders and all whitespace
+// taken out, so a sentence holding a temporary path can be found however
+// the path's length made the view wrap it.
+func unwrapped(screen string) string {
+	return strings.Map(func(r rune) rune {
+		if strings.ContainsRune("│ \t\n", r) {
+			return -1
+		}
+		return r
+	}, screen)
+}
+
+// showsUnwrapped reports whether screen shows want, wrapped or not.
+func showsUnwrapped(screen, want string) bool {
+	return strings.Contains(unwrapped(screen), unwrapped(want))
+}
+
 // editorScript writes a script that appends text to the file it is given,
 // for $EDITOR.
 func editorScript(t *testing.T, text string) string {
@@ -468,7 +485,7 @@ func TestEditConfigAddsAProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, v := startProjects(t, st, ProjectsOptions{Dir: dir, Getenv: os.Getenv}, 120, 30)
-	if s := p.screen(); !strings.Contains(s, "No projects yet. Add one to "+filepath.Join(dir, "config.toml")) {
+	if s := p.screen(); !showsUnwrapped(s, "No projects yet. Add one to "+filepath.Join(dir, "config.toml")) {
 		t.Fatalf("the no-projects screen is missing:\n%s", s)
 	}
 	p.keys("e")
@@ -521,7 +538,7 @@ func TestEditConfigError(t *testing.T) {
 		"fix: fix the path, or clone the repository there",
 		"Press e to fix it in your editor",
 	} {
-		if !strings.Contains(s, want) {
+		if !showsUnwrapped(s, want) {
 			t.Errorf("the screen doesn't show %q:\n%s", want, s)
 		}
 	}
