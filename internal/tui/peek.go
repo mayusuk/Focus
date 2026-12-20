@@ -224,9 +224,11 @@ func (v *ProjectView) togglePeek(m *Model) tea.Cmd {
 	return v.readPane(v.peek.gen)
 }
 
-// closePeek closes the panel; its reads stop with it.
+// closePeek closes the panel; its reads stop with it, and what they read
+// is dropped, so the panel never opens on old output.
 func (v *ProjectView) closePeek() {
 	v.peek.open = false
+	v.peek.output = nil
 	v.peek.reqFor = ""
 	v.peek.requests.SetRows(nil)
 }

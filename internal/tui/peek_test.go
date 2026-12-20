@@ -337,17 +337,24 @@ func TestPeekFollowsTheCursor(t *testing.T) {
 			t.Errorf("Esc: open %v, view %s; want the panel closed and the Project view", v.PeekOpen(), m.Current().ID())
 		}
 	})
+	// Closed, the panel reads nothing, even on a session whose output it
+	// would show. The panel closed on perm, whose pane it doesn't read, so
+	// no read is still under way.
+	selectRow(p, v, "session:working")
 	reads := c.count("focus-working")
-	p.keys("enter", "enter")
+	time.Sleep(100 * time.Millisecond)
+	if n := c.count("focus-working"); n != reads {
+		t.Errorf("the closed panel kept reading: %d reads after %d", n, reads)
+	}
+	p.keys("enter")
+	waitScreen(p, "of focus-working")
+	p.keys("enter")
 	p.look(func(m *Model) {
 		if v.PeekOpen() {
 			t.Error("Enter on the open panel didn't close it")
 		}
 	})
-	time.Sleep(100 * time.Millisecond)
-	if n := c.count("focus-working"); n > reads+1 {
-		t.Errorf("the closed panel kept reading: %d reads after %d", n, reads)
-	}
+	waitScreen(p, "Enter peeks")
 }
 
 // TestPeekPaneGone: a pane that can't be read says why, with the last
@@ -521,6 +528,7 @@ func TestPeekStopAsksFirst(t *testing.T) {
 // TestPeekRefusesWhatDoesntApply: an action that doesn't apply to the
 // session's state says why and calls nothing, and its hint doesn't show.
 func TestPeekRefusesWhatDoesntApply(t *testing.T) {
+	p, v, f, _ := startPeek(t, peekSetup{size: []int{300, 30}})
 	for _, tc := range []struct {
 		row, key, action, want string
 	}{
@@ -534,29 +542,27 @@ func TestPeekRefusesWhatDoesntApply(t *testing.T) {
 		{"done", "m", "mark-done", "#21 is already done"},
 		{"ticket", "r", "reply", "Select a session to reply to it"},
 	} {
-		t.Run(tc.row+"-"+tc.action, func(t *testing.T) {
-			p, v, f, _ := startPeek(t, peekSetup{size: []int{300, 30}})
-			key := "session:" + tc.row
-			if tc.row == "ticket" {
-				key = "ticket:acme/api#3"
-			}
-			selectRow(p, v, key)
-			p.look(func(m *Model) {
-				if slices.Contains(v.Hints(), tc.action) {
-					t.Errorf("hints %v show %s", v.Hints(), tc.action)
-				}
-			})
-			p.keys(tc.key)
-			waitMessage(p, tc.want)
-			p.look(func(m *Model) {
-				if m.Mode() != Normal {
-					t.Error("a refused action opened a line to type in")
-				}
-			})
-			if calls := f.recorded(); len(calls) != 0 {
-				t.Errorf("calls %+v", calls)
+		// One program for every case: each refusal says something else.
+		key := "session:" + tc.row
+		if tc.row == "ticket" {
+			key = "ticket:acme/api#3"
+		}
+		selectRow(p, v, key)
+		p.look(func(m *Model) {
+			if slices.Contains(v.Hints(), tc.action) {
+				t.Errorf("%s: hints %v show %s", tc.row, v.Hints(), tc.action)
 			}
 		})
+		p.keys(tc.key)
+		waitMessage(p, tc.want)
+		p.look(func(m *Model) {
+			if m.Mode() != Normal {
+				t.Errorf("%s: a refused %s opened a line to type in", tc.row, tc.action)
+			}
+		})
+	}
+	if calls := f.recorded(); len(calls) != 0 {
+		t.Errorf("calls %+v", calls)
 	}
 }
 

@@ -164,7 +164,6 @@ func (v *ProjectView) ShowProject(name string) {
 		return
 	}
 	v.data, v.loaded, v.filter, v.choosing = projectData{}, false, backlogFilter{}, false
-	v.peek.output = nil
 	v.closePeek()
 	v.list.SetRows(nil)
 	v.list.Select(0)
