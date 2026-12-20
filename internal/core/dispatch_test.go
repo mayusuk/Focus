@@ -305,7 +305,7 @@ func TestDispatchStartsTheAgentInANewWorktree(t *testing.T) {
 		State: "working", Finish: "pr",
 	}
 	got := s
-	got.PromptMark, got.Created, got.Updated = store.PromptMark{}, time.Time{}, time.Time{}
+	got.PromptMark, got.Created, got.Updated, got.StateSince = store.PromptMark{}, time.Time{}, time.Time{}, time.Time{}
 	if fmt.Sprintf("%+v", got) != fmt.Sprintf("%+v", want) {
 		t.Errorf("stored\n%+v\nwant\n%+v", got, want)
 	}

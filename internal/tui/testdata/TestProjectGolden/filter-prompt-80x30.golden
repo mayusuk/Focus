@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────╮
+│ Sessions                                     ││ Peek                         │
+│ Labels: bug, feature, good first issue       ││ The selected session's       │
+│ Assignees: @dev1, @dev2, no:assignee         ││ latest output will show      │
+│ Separate them with commas; Tab completes.    ││ here.                        │
+│                                              ││                              │
+│   Ready for review (1)                       ││                              │
+│ › ● Ready for review  #18 Show the PR's che… ││                              │
+│   Backlog (7)                                ││                              │
+│   ○ #3 Show the board's order       acme/api ││                              │
+│   ○ #12 Add the dispatch picker     acme/api ││                              │
+│   ○ #1 Fix the login redirect       acme/web ││                              │
+│   ○ #14 Rename the config key       acme/api ││                              │
+│   ○ #2 Handle a closed board        acme/api ││                              │
+│   ○ #4 Dark mode for the settings…  acme/web ││                              │
+│   ○ #21 Bump Go                     acme/api ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+filter: feat                                                                    
+ INSERT  api                                                Blocked 0 · Review 1

@@ -88,13 +88,13 @@ func NewProjectsView(opts ProjectsOptions) *ProjectsView {
 	return v
 }
 
-// Views returns the router's views with the Projects view first, then the
-// Project and Diff views as the shell ships them, until their tasks
-// replace them.
-func Views(projects *ProjectsView) []View {
-	out := []View{projects}
+// Views returns the router's views: the Projects view first, then the
+// Project view, then the Diff view as the shell ships it, until its task
+// replaces it.
+func Views(projects *ProjectsView, project *ProjectView) []View {
+	out := []View{projects, project}
 	for _, v := range PlaceholderViews() {
-		if v.ID() != Projects {
+		if v.ID() == Diff {
 			out = append(out, v)
 		}
 	}

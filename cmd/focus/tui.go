@@ -63,7 +63,15 @@ func (a *app) openTUI() int {
 		HooksPatch: a.hooksPatch,
 		Getenv:     a.getenv,
 	})
-	err = a.runTUI(ctx, tui.RunOptions{Options: tui.Options{Store: st, Views: tui.Views(projects)}, PID: os.Getpid()})
+	// The poller runs while the TUI does, and the Project view's refresh
+	// asks it for the tickets now.
+	poll := a.newPoller(paths, st)
+	project := tui.NewProjectView(tui.ProjectOptions{Refresh: poll.Refresh})
+	err = a.runTUI(ctx, tui.RunOptions{
+		Options:    tui.Options{Store: st, Views: tui.Views(projects, project)},
+		Background: poll,
+		PID:        os.Getpid(),
+	})
 	if err != nil {
 		fmt.Fprintf(a.stderr, "focus: %v\n", err)
 		return exitError

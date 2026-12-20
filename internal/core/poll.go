@@ -465,7 +465,8 @@ func (p *Poller) pollPR(ctx context.Context, k branchKey, cached store.PullReque
 }
 
 // prChanged reports whether row, as just fetched, says something the
-// cached row doesn't: a new PR, a merge, a new head, new checks or review.
+// cached row doesn't: a new PR, a merge, a draft made ready, a new head, new
+// checks or review.
 // A cached failure always counts, so the fetch clears it, which also
 // settles a session left at Blocked: unclear by a failed pr check.
 func prChanged(cached store.PullRequest, found bool, row store.PullRequest) bool {
@@ -475,7 +476,7 @@ func prChanged(cached store.PullRequest, found bool, row store.PullRequest) bool
 	if cached.Error != "" {
 		return true
 	}
-	return cached.Number != row.Number || cached.URL != row.URL || cached.State != row.State ||
+	return cached.Number != row.Number || cached.URL != row.URL || cached.State != row.State || cached.Draft != row.Draft ||
 		cached.HeadSHA != row.HeadSHA || cached.Merged != row.Merged || cached.ReviewState != row.ReviewState ||
 		!bytes.Equal(checksJSON(cached.Checks), checksJSON(row.Checks))
 }

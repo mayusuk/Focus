@@ -39,6 +39,11 @@ type Session struct {
 	// State and Reason are what the rule function last decided (plan.md K14).
 	State  string
 	Reason string
+	// StateSince is when State last changed: the store sets it on any write
+	// that changes State, unless the write sets it too. A Blocked or Failed
+	// row's wait time counts from it. Zero for a session stored before it
+	// was kept.
+	StateSince time.Time
 	// Waiting is what a Blocked or Failed session waits on, as JSON that
 	// internal/core writes and reads; empty for any other state.
 	Waiting    json.RawMessage
@@ -74,7 +79,7 @@ const OriginFocus = "focus"
 const sessionColumns = `id, project, repo_path, repo, ticket_number, ticket_title, group_id,
 	agent, model, agent_session_id, origin, host, tmux_target, worktree_path, branch, base_branch,
 	state, reason, waiting, last_output, summary, finish, prompt_at, prompt_pushed_head, prompt_local_head,
-	pr_number, pr_url, stopped, done, archived, created, updated`
+	pr_number, pr_url, stopped, done, archived, created, updated, state_since`
 
 // values returns the session's fields in sessionColumns order.
 func (ss *Session) values() []any {
@@ -82,7 +87,7 @@ func (ss *Session) values() []any {
 		ss.ID, ss.Project, ss.RepoPath, ss.Repo, ss.TicketNumber, ss.TicketTitle, nullString(ss.GroupID),
 		ss.Agent, ss.Model, ss.AgentSessionID, ss.Origin, ss.Host, ss.TmuxTarget, ss.WorktreePath, ss.Branch, ss.BaseBranch,
 		ss.State, ss.Reason, string(ss.Waiting), ss.LastOutput, ss.Summary, ss.Finish, stamp(ss.PromptMark.At), ss.PromptMark.PushedHead, ss.PromptMark.LocalHead,
-		ss.PRNumber, ss.PRURL, ss.Stopped, ss.Done, ss.Archived, stamp(ss.Created), stamp(ss.Updated),
+		ss.PRNumber, ss.PRURL, ss.Stopped, ss.Done, ss.Archived, stamp(ss.Created), stamp(ss.Updated), stamp(ss.StateSince),
 	}
 }
 
@@ -94,12 +99,13 @@ func scanSession(row scanner) (Session, error) {
 		group                    sql.NullString
 		waiting                  string
 		promptAt, created, updat sql.NullInt64
+		since                    sql.NullInt64
 	)
 	err := row.Scan(
 		&ss.ID, &ss.Project, &ss.RepoPath, &ss.Repo, &ss.TicketNumber, &ss.TicketTitle, &group,
 		&ss.Agent, &ss.Model, &ss.AgentSessionID, &ss.Origin, &ss.Host, &ss.TmuxTarget, &ss.WorktreePath, &ss.Branch, &ss.BaseBranch,
 		&ss.State, &ss.Reason, &waiting, &ss.LastOutput, &ss.Summary, &ss.Finish, &promptAt, &ss.PromptMark.PushedHead, &ss.PromptMark.LocalHead,
-		&ss.PRNumber, &ss.PRURL, &ss.Stopped, &ss.Done, &ss.Archived, &created, &updat,
+		&ss.PRNumber, &ss.PRURL, &ss.Stopped, &ss.Done, &ss.Archived, &created, &updat, &since,
 	)
 	if err != nil {
 		return Session{}, err
@@ -111,11 +117,13 @@ func scanSession(row scanner) (Session, error) {
 	ss.PromptMark.At = unstamp(promptAt)
 	ss.Created = unstamp(created)
 	ss.Updated = unstamp(updat)
+	ss.StateSince = unstamp(since)
 	return ss, nil
 }
 
 // InsertSession adds a new session and returns it as stored. Origin defaults
-// to "focus", and Created and Updated to now.
+// to "focus", Created and Updated to now, and StateSince to Created when the
+// session has a state.
 func (s *Store) InsertSession(ctx context.Context, ss Session) (Session, error) {
 	if ss.ID == "" || ss.Project == "" {
 		return Session{}, errors.New("store: a session needs an ID and a project")
@@ -127,12 +135,15 @@ func (s *Store) InsertSession(ctx context.Context, ss Session) (Session, error) 
 	if ss.Updated.IsZero() {
 		ss.Updated = ss.Created
 	}
+	if ss.StateSince.IsZero() && ss.State != "" {
+		ss.StateSince = ss.Created
+	}
 	if err := checkWaiting(ss); err != nil {
 		return Session{}, err
 	}
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			`INSERT INTO sessions (`+sessionColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO sessions (`+sessionColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			ss.values()...)
 		return err
 	})
@@ -146,8 +157,8 @@ func (s *Store) InsertSession(ctx context.Context, ss Session) (Session, error) 
 // edits it in place, and returns the session as stored. The read and the write
 // are one transaction holding the write lock, so two processes updating one
 // session never lose each other's changes. The ID and Created can't change;
-// Updated is set to now. If change returns an error, nothing is written and
-// UpdateSession returns that error.
+// Updated is set to now, and StateSince too when State changes. If change
+// returns an error, nothing is written and UpdateSession returns that error.
 func (s *Store) UpdateSession(ctx context.Context, id string, change func(*Session) error) (Session, error) {
 	var out Session
 	err := s.write(ctx, func(tx *sql.Tx) error {
@@ -158,11 +169,12 @@ func (s *Store) UpdateSession(ctx context.Context, id string, change func(*Sessi
 		if err != nil {
 			return err
 		}
-		created := ss.Created
+		before := ss
 		if err := change(&ss); err != nil {
 			return err
 		}
-		ss.ID, ss.Created, ss.Updated = id, created, s.now()
+		ss.ID, ss.Created, ss.Updated = id, before.Created, s.now()
+		ss.StateSince = s.stateSince(before, ss, ss.Updated)
 		if err := checkWaiting(ss); err != nil {
 			return err
 		}
@@ -182,7 +194,7 @@ func updateRow(ctx context.Context, tx *sql.Tx, ss Session) error {
 		project = ?, repo_path = ?, repo = ?, ticket_number = ?, ticket_title = ?, group_id = ?,
 		agent = ?, model = ?, agent_session_id = ?, origin = ?, host = ?, tmux_target = ?, worktree_path = ?, branch = ?, base_branch = ?,
 		state = ?, reason = ?, waiting = ?, last_output = ?, summary = ?, finish = ?, prompt_at = ?, prompt_pushed_head = ?, prompt_local_head = ?,
-		pr_number = ?, pr_url = ?, stopped = ?, done = ?, archived = ?, created = ?, updated = ?
+		pr_number = ?, pr_url = ?, stopped = ?, done = ?, archived = ?, created = ?, updated = ?, state_since = ?
 		WHERE id = ?`, append(vals[1:], ss.ID)...)
 	return err
 }
@@ -233,6 +245,7 @@ func (s *Store) UpdateSessionReading(ctx context.Context, id string, change func
 			return err
 		}
 		ss.Updated = s.now()
+		ss.StateSince = s.stateSince(before, ss, ss.Updated)
 		if err := updateRow(ctx, tx, ss); err != nil {
 			return err
 		}
@@ -246,6 +259,15 @@ func (s *Store) UpdateSessionReading(ctx context.Context, id string, change func
 		return Session{}, false, fmt.Errorf("store: update session %s: %w", id, err)
 	}
 	return out, true, nil
+}
+
+// stateSince is StateSince for a row written over before: at, when the
+// write changes the state and doesn't set StateSince itself.
+func (s *Store) stateSince(before, after Session, at time.Time) time.Time {
+	if after.State != before.State && after.StateSince.Equal(before.StateSince) {
+		return at
+	}
+	return after.StateSince
 }
 
 // checkWaiting refuses a Waiting that is not valid JSON.
