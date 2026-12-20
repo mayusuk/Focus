@@ -3,14 +3,14 @@
     "file": "permission-request-bash.json",
     "source": "hand-built",
     "from": "The PermissionRequest input example in the Claude Code hooks reference (code.claude.com/docs/en/hooks), with a UUID session ID and paths filled in; the spike's claude-permission-request.json",
-    "want": {"hook": "PermissionRequest", "kind": "PermissionRequest", "tool": "Bash", "request_id": "generated"}
+    "want": {"hook": "PermissionRequest", "kind": "PermissionRequest", "tool": "Bash", "request_id": "generated", "other_choices": true}
   },
   {
     "file": "permission-request-bash.json",
     "source": "hand-built",
     "from": "The same payload, with the event name given by the caller as well",
     "event": "PermissionRequest",
-    "want": {"hook": "PermissionRequest", "kind": "PermissionRequest", "tool": "Bash", "request_id": "generated"}
+    "want": {"hook": "PermissionRequest", "kind": "PermissionRequest", "tool": "Bash", "request_id": "generated", "other_choices": true}
   },
   {
     "file": "permission-request-write.json",

@@ -26,6 +26,8 @@ type hookCase struct {
 		Limit     string `json:"limit"`
 		Exit      string `json:"exit"`
 		Message   string `json:"message"`
+		// OtherChoices is a PermissionRequest's permission_suggestions.
+		OtherChoices bool `json:"other_choices"`
 	} `json:"want"`
 }
 
@@ -123,6 +125,9 @@ func TestParseHookContract(t *testing.T) {
 					t.Errorf("request ID %q, want %q", e.RequestID, w.RequestID)
 				}
 			}
+			if e.OtherChoices != w.OtherChoices {
+				t.Errorf("OtherChoices %v, want %v", e.OtherChoices, w.OtherChoices)
+			}
 			if kind == rules.KindLimitOrLogin && e.Limit.String() != w.Limit {
 				t.Errorf("limit %q, want %q", e.Limit, w.Limit)
 			}
@@ -178,6 +183,28 @@ func TestParseHookKeepsToolUseIDOnPermissionRequest(t *testing.T) {
 	}
 	if e.RequestID != "toolu_1" {
 		t.Errorf("RequestID %q, want toolu_1", e.RequestID)
+	}
+}
+
+func TestParseHookOtherChoices(t *testing.T) {
+	for suggestions, want := range map[string]bool{
+		``:                               false,
+		`,"permission_suggestions":null`: false,
+		`,"permission_suggestions":[ ]`:  false,
+		`,"permission_suggestions":{}`:   false,
+		`,"permission_suggestions":[{"type":"setMode","mode":"acceptEdits","destination":"session"}]`: true,
+		// A shape Focus doesn't expect still offers something, and never
+		// fails the payload.
+		`,"permission_suggestions":"always"`: true,
+	} {
+		e, err := ParseHook("", []byte(`{"session_id":"s","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{}`+suggestions+`}`))
+		if err != nil {
+			t.Errorf("%s: %v", suggestions, err)
+			continue
+		}
+		if e.OtherChoices != want {
+			t.Errorf("%s: OtherChoices = %v, want %v", suggestions, e.OtherChoices, want)
+		}
 	}
 }
 
