@@ -228,8 +228,8 @@ func (s *Server) Stop(t host.Target) error {
 }
 
 // Exit returns nil while the session's program runs, and how it ended once
-// it has. A session that no longer exists, because the server or the machine
-// restarted, is lost.
+// it has. A session that no longer exists, because it was stopped or killed,
+// or the server or the machine restarted, is lost.
 func (s *Server) Exit(t host.Target) (*host.Exit, error) {
 	st, err := s.pane(t)
 	if err != nil {
@@ -287,17 +287,39 @@ type paneState struct {
 	status, signal string
 }
 
-// pane reads whether the session's pane is dead, and its exit status or signal.
+// paneFormat is what pane asks display-message for. The session's name
+// comes first, so output that isn't about the session can be told apart.
+const paneFormat = "#{session_name}:#{pane_dead}:#{pane_dead_status}:#{pane_dead_signal}"
+
+// errNoPane is display-message finding no pane for a session. isMissing
+// counts it as a missing session.
+var errNoPane = errors.New("tmux has no pane for the session")
+
+// pane reads whether the session's pane is dead, and its exit status or
+// signal. A session the running server doesn't have gives an error that
+// isMissing reports.
 func (s *Server) pane(t host.Target) (paneState, error) {
-	out, err := s.run(nil, "display-message", "-p", "-t", paneTarget(t), "#{pane_dead}:#{pane_dead_status}:#{pane_dead_signal}")
+	out, err := s.run(nil, "display-message", "-p", "-t", paneTarget(t), paneFormat)
 	if err != nil {
 		return paneState{}, err
 	}
-	parts := strings.Split(strings.TrimSpace(out), ":")
-	if len(parts) != 3 {
-		return paneState{}, fmt.Errorf("tmux pane state %q: want three fields", out)
+	return parsePaneState(t, out)
+}
+
+// parsePaneState reads display-message's paneFormat output for t. tmux lets
+// display-message run without its target (-t is CMD_FIND_CANFAIL), so a
+// session the server doesn't have does not fail the command: it exits 0 and
+// every field is empty. Any session name but t's is taken as that, never as
+// t's pane.
+func parsePaneState(t host.Target, out string) (paneState, error) {
+	parts := strings.Split(strings.TrimRight(out, "\r\n"), ":")
+	if len(parts) != 4 {
+		return paneState{}, fmt.Errorf("tmux pane state %q: want four fields", out)
 	}
-	return paneState{dead: parts[0] == "1", status: parts[1], signal: parts[2]}, nil
+	if parts[0] != string(t) {
+		return paneState{}, fmt.Errorf("session %q: %w", t, errNoPane)
+	}
+	return paneState{dead: parts[1] == "1", status: parts[2], signal: parts[3]}, nil
 }
 
 // sessionTarget names the session t exactly: without the "=", tmux would
@@ -323,6 +345,9 @@ func (e *tmuxError) Unwrap() error { return e.err }
 // isMissing reports whether err says the session, or its whole server, is
 // not there.
 func isMissing(err error) bool {
+	if errors.Is(err, errNoPane) {
+		return true
+	}
 	var te *tmuxError
 	if !errors.As(err, &te) {
 		return false

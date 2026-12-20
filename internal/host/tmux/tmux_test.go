@@ -201,6 +201,41 @@ func TestIsMissing(t *testing.T) {
 	}
 }
 
+func TestParsePaneState(t *testing.T) {
+	tg := host.Target("s1")
+	for out, want := range map[string]paneState{
+		"s1:0::\n":     {},
+		"s1:0::":       {},
+		"s1:1:0:\n":    {dead: true, status: "0"},
+		"s1:1:3:\n":    {dead: true, status: "3"},
+		"s1:1::kill\n": {dead: true, signal: "kill"},
+		"s1:1::9\r\n":  {dead: true, signal: "9"},
+		"s1:1::\n":     {dead: true},
+	} {
+		got, err := parsePaneState(tg, out)
+		if err != nil || got != want {
+			t.Errorf("parsePaneState(%q) = %+v, %v; want %+v", out, got, err, want)
+		}
+	}
+
+	// A session the running server doesn't have: display-message exits 0
+	// with every field empty, as tmux 3.8a does on CI. Another session's
+	// name is never taken for s1's.
+	for _, out := range []string{":::\n", ":::", "s10:0::\n", "s:1:0:\n", "other:1::kill\n"} {
+		_, err := parsePaneState(tg, out)
+		if !errors.Is(err, errNoPane) || !isMissing(err) {
+			t.Errorf("parsePaneState(%q) error = %v; want a missing session", out, err)
+		}
+	}
+
+	for _, out := range []string{"", "\n", "s1:0:\n", "s1:1:0::\n", "0::"} {
+		_, err := parsePaneState(tg, out)
+		if err == nil || isMissing(err) {
+			t.Errorf("parsePaneState(%q) error = %v; want a format error, not a missing session", out, err)
+		}
+	}
+}
+
 func TestParseSignal(t *testing.T) {
 	for in, want := range map[string]syscall.Signal{
 		"9":       syscall.SIGKILL, // tmux without sys_signame, as on Linux
