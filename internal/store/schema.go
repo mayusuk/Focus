@@ -153,6 +153,12 @@ CREATE TABLE outside_sessions (
 	PRIMARY KEY (agent, agent_session_id)
 );
 `,
+	// 2: what a Blocked or Failed session waits on, and the session's finish
+	// signal, which focus hook checks without reading config.toml.
+	`
+ALTER TABLE sessions ADD COLUMN waiting TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN finish TEXT NOT NULL DEFAULT '';
+`,
 }
 
 // SchemaVersion is the schema version this binary writes.
