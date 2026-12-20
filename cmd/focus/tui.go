@@ -75,7 +75,8 @@ func (a *app) openTUI() int {
 	poll := a.newPoller(paths, st)
 	bin, _ := a.focusBin()
 	drivers := core.Drivers{claude.Name: a.claudeDriver(bin, nil)}
-	// The peek panel steers sessions and reads their panes the same way.
+	// The peek panel steers sessions and reads their panes the same way,
+	// and a attaches to them in this window.
 	steer := a.newTUISteer(paths, st, drivers, cfgs.get)
 	project := tui.NewProjectView(tui.ProjectOptions{
 		Refresh:  poll.Refresh,
@@ -83,6 +84,7 @@ func (a *app) openTUI() int {
 		Dispatch: a.tuiDispatch(paths, st, drivers, cfgs.get),
 		Steer:    steer,
 		Capture:  steer.Capture,
+		Attach:   steer,
 	})
 	// The Diff view reads worktrees with git and pull requests through the
 	// code host. Its fetch on open stores the pull request as a poll pass

@@ -1,0 +1,218 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"sort"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/mayusuk/focus/internal/core"
+	"github.com/mayusuk/focus/internal/rules"
+	"github.com/mayusuk/focus/internal/store"
+)
+
+// Attach and jump (spec.md, J3.1, J3.4, J4; US3.3 to US3.5; FR-018,
+// FR-019, FR-038, SC-003). a attaches the terminal to the selected session
+// in place: Bubble Tea steps aside while tmux runs in the same window, and
+// Focus comes back on the same view, on the same session, once the client
+// detaches. b moves to the next Blocked or Failed session, in any project,
+// and opens its peek panel.
+
+// NothingBlockedText is what b says when no session is Blocked or Failed.
+const NothingBlockedText = "Nothing is blocked"
+
+// AttachCheckTimeout bounds the check before an attach.
+const AttachCheckTimeout = 10 * time.Second
+
+// Attacher attaches the terminal to a session: core.Dispatcher's
+// CheckAttach and Attach.
+type Attacher interface {
+	// CheckAttach refuses an attach that can't be made, with the reason.
+	CheckAttach(ctx context.Context, id string) (store.Session, error)
+	// Attach releases the session's held permission requests, then attaches
+	// the terminal and returns when the developer detaches.
+	Attach(ctx context.Context, id string) error
+}
+
+// The messages of attach and jump.
+type (
+	// attachChecked is what the check before an attach found.
+	attachChecked struct {
+		id, name string
+		err      error
+	}
+	// attachDone is the end of an attach: the client detached, or it
+	// failed.
+	attachDone struct {
+		id, name string
+		err      error
+	}
+	// jumpFound lists the Blocked and Failed sessions, longest waiting
+	// first, for b.
+	jumpFound struct {
+		sessions []store.Session
+		err      error
+	}
+)
+
+// attachActions are the view's attach and jump.
+func (v *ProjectView) attachActions() []Action {
+	return []Action{
+		{Name: "attach", Views: []ViewID{Project}, Keys: []string{"a"}, Hint: "attach", Run: v.attach},
+		// b works in every view; while attached, keys go to the agent.
+		{Name: "jump-next-blocked", Keys: []string{"b"}, Hint: "next blocked", Run: v.jump},
+	}
+}
+
+// attach checks the selected session can be attached to, off the UI
+// goroutine; receiveAttach attaches once it can.
+func (v *ProjectView) attach(m *Model) tea.Cmd {
+	r, ok := v.target(m, "attach to")
+	if !ok || refuse(m, "attach", r) {
+		return nil
+	}
+	a := v.opts.Attach
+	if a == nil {
+		m.Fail("This Focus can't attach to sessions")
+		return nil
+	}
+	id, name := r.sd.session.ID, label(r.sd.session)
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), AttachCheckTimeout)
+		defer cancel()
+		_, err := a.CheckAttach(ctx, id)
+		return attachChecked{id: id, name: name, err: err}
+	}
+}
+
+// attachExec runs an attach while Bubble Tea has stepped aside. The host's
+// Attach takes the process's own terminal, so the program's input and
+// output are not passed on.
+type attachExec struct{ run func() error }
+
+func (e attachExec) Run() error        { return e.run() }
+func (attachExec) SetStdin(io.Reader)  {}
+func (attachExec) SetStdout(io.Writer) {}
+func (attachExec) SetStderr(io.Writer) {}
+
+// receiveAttach takes the messages of an attach.
+func (v *ProjectView) receiveAttach(m *Model, msg tea.Msg) tea.Cmd {
+	switch msg := msg.(type) {
+	case attachChecked:
+		if msg.err != nil {
+			m.Fail(fmt.Sprintf("Can't attach to %s: %v", msg.name, msg.err))
+			return nil
+		}
+		a, id := v.opts.Attach, msg.id
+		return tea.Exec(attachExec{run: func() error { return a.Attach(context.Background(), id) }}, func(err error) tea.Msg {
+			return attachDone{id: msg.id, name: msg.name, err: err}
+		})
+	case attachDone:
+		if msg.err != nil {
+			m.Fail(fmt.Sprintf("The attach to %s ended with an error: %v", msg.name, msg.err))
+		} else {
+			m.Inform("Back from " + msg.name + ". It keeps running.")
+		}
+		// Bubble Tea handled nothing while the terminal was attached, so the
+		// view and its cursor are as they were: reload the session's state.
+		return m.Reload()
+	}
+	return nil
+}
+
+// jump lists the Blocked and Failed sessions off the UI goroutine, for
+// receiveJump.
+func (v *ProjectView) jump(m *Model) tea.Cmd {
+	st := m.Store()
+	if st == nil {
+		m.Inform(NothingBlockedText)
+		return nil
+	}
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
+		defer cancel()
+		ss, err := blockedSessions(ctx, st)
+		return jumpFound{sessions: ss, err: err}
+	}
+}
+
+// jumpedFrom is the session b moves on from: the one the Project view
+// shows selected, or is about to, as after a b whose view hasn't loaded
+// yet. It is empty in the other views, where b starts from the longest
+// waiting.
+func (v *ProjectView) jumpedFrom(m *Model) string {
+	if m.Current().ID() != Project {
+		return ""
+	}
+	if id, pending := strings.CutPrefix(v.selectKey, "session:"); pending && id != "" {
+		return id
+	}
+	if r, ok := v.selectedSession(); ok {
+		return r.sd.session.ID
+	}
+	return ""
+}
+
+// blockedSessions are the sessions that are Blocked or Failed, in every
+// project, longest waiting first.
+func blockedSessions(ctx context.Context, st *store.Store) ([]store.Session, error) {
+	all, err := st.ActiveSessions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []store.Session
+	for _, s := range all {
+		if status, ok := core.ParseStatus(s.State, s.Reason); ok && (status.State == rules.Blocked || status.State == rules.Failed) {
+			out = append(out, s)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := since(out[i]), since(out[j])
+		if !a.Equal(b) {
+			return a.Before(b)
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
+}
+
+// receiveJump moves to the session after the one b moved on from, or the
+// longest waiting, in its project's view with the peek panel open.
+func (v *ProjectView) receiveJump(m *Model, msg jumpFound) tea.Cmd {
+	if msg.err != nil {
+		m.Fail("Couldn't look for blocked sessions: " + msg.err.Error())
+		return nil
+	}
+	if len(msg.sessions) == 0 {
+		m.Inform(NothingBlockedText)
+		return nil
+	}
+	// The session to move on from is read now, not when b was pressed, so
+	// a second b before the first one's list came moves on from the first.
+	after := v.jumpedFrom(m)
+	next := msg.sessions[0]
+	for i, s := range msg.sessions {
+		if s.ID == after {
+			next = msg.sessions[(i+1)%len(msg.sessions)]
+			break
+		}
+	}
+	v.ShowProject(next.Project)
+	v.selectKey = "session:" + next.ID
+	if v.loaded {
+		v.setRows()
+	}
+	var cmds []tea.Cmd
+	if !v.peek.open {
+		v.peek.open = true
+		v.peek.gen++
+		cmds = append(cmds, v.readPane(v.peek.gen))
+	}
+	// The list has the focus, and the panel shows beside it.
+	m.focus[Project], m.zoom[Project] = 0, false
+	return tea.Batch(append(cmds, m.GoTo(Project))...)
+}

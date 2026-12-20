@@ -150,6 +150,17 @@ func (s *tuiSteer) MarkDone(ctx context.Context, id string) (store.Session, erro
 	return s.run(func(d *core.Dispatcher) (store.Session, error) { return d.MarkDone(ctx, id) })
 }
 
+func (s *tuiSteer) CheckAttach(ctx context.Context, id string) (store.Session, error) {
+	return s.run(func(d *core.Dispatcher) (store.Session, error) { return d.CheckAttach(ctx, id) })
+}
+
+// Attach releases the session's held requests, then attaches the terminal
+// to it, in the same window, until the developer detaches.
+func (s *tuiSteer) Attach(ctx context.Context, id string) error {
+	_, err := s.run(func(d *core.Dispatcher) (store.Session, error) { return store.Session{}, d.Attach(ctx, id) })
+	return err
+}
+
 // Capture reads the last lines of a session's pane, for the peek panel.
 func (s *tuiSteer) Capture(target string, lines int) (string, error) {
 	s.mu.Lock()

@@ -44,5 +44,5 @@
 │                                                                                                                                                              │
 │                                                                                                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-H add hooks  Enter open  j down  k up  e edit config  D check again  / search  : command  q quit
+H add hooks  Enter open  b next blocked  j down  k up  e edit config  D check again  / search  : command  q quit
  NORMAL  Projects                                                                                                                Blocked 2 (1 failed) · Review 2

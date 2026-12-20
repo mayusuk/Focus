@@ -121,7 +121,7 @@ func (v *ProjectView) peekHints() []string {
 		return nil
 	}
 	out := []string{"peek"}
-	for _, name := range []string{"reply", "approve", "deny", "stop", "mark-done"} {
+	for _, name := range []string{"reply", "approve", "deny", "attach", "stop", "mark-done"} {
 		if refusal(name, r) == "" {
 			out = append(out, name)
 		}
@@ -197,6 +197,14 @@ func refusal(action string, r sessionRow) string {
 	case "mark-done":
 		if known && st.State == rules.Done {
 			return fmt.Sprintf("%s is already done", name)
+		}
+		return ""
+	case "attach":
+		switch {
+		case r.sd.session.TmuxTarget == "":
+			return fmt.Sprintf("%s has no tmux pane, so there is nothing to attach to", name)
+		case known && (st.State == rules.Stopped || st.State == rules.Done):
+			return fmt.Sprintf("%s is %s: its pane has closed, so there is nothing to attach to", name, state)
 		}
 		return ""
 	}

@@ -52,6 +52,9 @@ type ProjectOptions struct {
 	// Capture reads the last lines of a session's pane, from its tmux
 	// target, for the peek panel; nil when this Focus can't.
 	Capture func(target string, lines int) (string, error)
+	// Attach attaches the terminal to a session (core.Dispatcher's
+	// CheckAttach and Attach); nil when this Focus can't.
+	Attach Attacher
 	// PeekEvery overrides PeekEvery; zero takes the default.
 	PeekEvery time.Duration
 }
@@ -180,10 +183,12 @@ func (v *ProjectView) ShowProject(name string) {
 }
 
 // Actions are the view's own: dispatch a ticket, or a finished session's
-// ticket again; filter and refresh the backlog; and the peek panel's.
+// ticket again; filter and refresh the backlog; the peek panel's; attach;
+// and b, which jumps to the next blocked session from any view.
 func (v *ProjectView) Actions() []Action {
 	in := []ViewID{Project}
-	return append(v.peekActions(),
+	actions := append(v.peekActions(), v.attachActions()...)
+	return append(actions,
 		Action{Name: "dispatch", Views: in, Keys: []string{"d"}, Hint: "dispatch", Run: v.dispatch},
 		Action{Name: "dispatch-again", Views: in, Keys: []string{"ctrl+d"}, Hint: "dispatch again", Run: v.dispatchAgain},
 		Action{Name: "filter", Views: in, Keys: []string{"f"}, Hint: "filter backlog", Run: v.openFilter},
@@ -192,8 +197,9 @@ func (v *ProjectView) Actions() []Action {
 }
 
 // Hints puts the view's own actions first: on a session's row, the peek
-// panel's that apply to its state, dispatch once the session is Stopped
-// or Done, and diff; on a ticket, dispatch.
+// panel's and attach when they apply to its state, dispatch once the
+// session is Stopped or Done, and diff; on a ticket, dispatch. The jump to
+// the next blocked session follows.
 func (v *ProjectView) Hints() []string {
 	out := v.peekHints()
 	r, isSession := v.selectedSession()
@@ -203,7 +209,7 @@ func (v *ProjectView) Hints() []string {
 	if isSession {
 		out = append(out, "diff")
 	}
-	return append(out, "filter", "refresh", "down", "up", "search", "zoom", "back", "command-line")
+	return append(out, "jump-next-blocked", "filter", "refresh", "down", "up", "search", "zoom", "back", "command-line")
 }
 
 // Load reads the project's sessions, each with its ticket and pull
