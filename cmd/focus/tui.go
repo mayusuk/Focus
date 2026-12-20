@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/mayusuk/focus/internal/agent/claude"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/store"
@@ -55,8 +56,12 @@ func (a *app) openTUI() int {
 		return exitError
 	}
 	defer st.Close()
+	// The Projects view reads the config; a dispatch takes the one it last
+	// read.
+	cfgs := &lastConfig{}
 	projects := tui.NewProjectsView(tui.ProjectsOptions{
-		Dir: paths.Dir,
+		Dir:        paths.Dir,
+		LoadConfig: cfgs.load,
 		Doctor: func(ctx context.Context, cfg *config.Config, cfgErr error) ([]core.Check, error) {
 			return core.Doctor(ctx, a.doctorConfig(paths.Config(), cfg, cfgErr))
 		},
@@ -64,9 +69,16 @@ func (a *app) openTUI() int {
 		Getenv:     a.getenv,
 	})
 	// The poller runs while the TUI does, and the Project view's refresh
-	// asks it for the tickets now.
+	// asks it for the tickets now. The Project view dispatches through
+	// core.Dispatcher, to the agents the picker checks.
 	poll := a.newPoller(paths, st)
-	project := tui.NewProjectView(tui.ProjectOptions{Refresh: poll.Refresh})
+	bin, _ := a.focusBin()
+	drivers := core.Drivers{claude.Name: a.claudeDriver(bin, nil)}
+	project := tui.NewProjectView(tui.ProjectOptions{
+		Refresh:  poll.Refresh,
+		Drivers:  drivers,
+		Dispatch: a.tuiDispatch(paths, st, drivers, cfgs.get),
+	})
 	err = a.runTUI(ctx, tui.RunOptions{
 		Options:    tui.Options{Store: st, Views: tui.Views(projects, project)},
 		Background: poll,

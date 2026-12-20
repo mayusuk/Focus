@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
+│ Sessions                                                                                                             ││ Peek                                                                         │
+│   No sessions yet. Pick a ticket and press d to dispatch.                                                            ││ The selected session's latest output will show here.                         │
+│   Backlog (7)                                                                                                        ││                                                                              │
+│ › ○ #3 Show the board's order                                                             acme/api · feature · @dev1 ││                                                                              │
+│   ○ #12 Add the dispatch picker                            ╭────────────────────────────────────────────────────────────────────────────╮                                                            │
+│   ○ #1 Fix the login redirect                              │ Dispatch #3 Show the board's order                                         │                                                            │
+│   ○ #14 Rename the config key                              │                                                                            │                                                            │
+│   ○ #2 Handle a closed board                               │ › Agent  Claude Code  ✓ ready · 2.1.353                                    │                                                            │
+│   ○ #4 Dark mode for the settings page                     │   Model  ‹ opus ›                                                          │                                                            │
+│   ○ #21 Bump Go                                            │   Repo   ‹ acme/api ›                                                      │                                                            │
+│                                                            │   Note   none · i to type one                                              │                                                            │
+│                                                            │                                                                            │                                                            │
+│                                                            │ Starts in a new worktree from main, on branch pr-#3, with the ticket and   │                                                            │
+│                                                            │ its comments as the first prompt.                                          │                                                            │
+│                                                            ╰────────────────────────────────────────────────────────────────────────────╯                                                            │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
+Enter start  j/k field  h/l change  i type  Esc cancel
+ NORMAL  api                                                                                                                                                                        Blocked 0 · Review 0

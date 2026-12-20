@@ -390,6 +390,49 @@ func TestDispatchWithoutModelUsesTheAgentsDefault(t *testing.T) {
 	}
 }
 
+// TestDispatchKeepsTheProjectsModelForItsAgentOnly: the project's model is
+// its agent's, so another agent picked without a model starts on its own
+// default rather than on a model it may not have.
+func TestDispatchKeepsTheProjectsModelForItsAgentOnly(t *testing.T) {
+	f := newDispatchFixture(t)
+	f.project.Agent = "codex"
+	f.project.Model = "gpt-5"
+	req := f.request()
+	req.Agent = claude.Name
+	s := f.dispatch(req).Session
+	if s.Agent != claude.Name || s.Model != "" || slices.Contains(f.host.starts[0].argv, "--model") {
+		t.Errorf("agent %q model %q, argv %q; want claude on its own default", s.Agent, s.Model, f.host.starts[0].argv)
+	}
+}
+
+func TestUnavailable(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status agent.AgentStatus
+		want   bool
+	}{
+		"ready":                           {status: agent.AgentStatus{Installed: true, LoggedIn: true}},
+		"missing":                         {status: agent.AgentStatus{Problems: []agent.Problem{{Area: agent.AreaInstall, Message: "no claude"}}}, want: true},
+		"not installed, no problem named": {status: agent.AgentStatus{}, want: true},
+		"logged out": {status: agent.AgentStatus{Installed: true,
+			Problems: []agent.Problem{{Area: agent.AreaLogin, Message: "not logged in"}}}, want: true},
+		"couldn't tell": {status: agent.AgentStatus{Installed: true,
+			Problems: []agent.Problem{{Area: agent.AreaLogin, Message: "couldn't tell", Warning: true}}}},
+		"no hooks": {status: agent.AgentStatus{Installed: true, LoggedIn: true,
+			Problems: []agent.Problem{{Area: agent.AreaHooks, Message: "no hooks"}}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := Unavailable(claude.Name, tc.status)
+			var un *AgentUnavailableError
+			if got := errors.As(err, &un); got != tc.want {
+				t.Fatalf("Unavailable = %v, want refused %v", err, tc.want)
+			}
+			if tc.want && un.Agent != claude.Name {
+				t.Errorf("agent %q, want claude", un.Agent)
+			}
+		})
+	}
+}
+
 func TestDispatchRefusesAMissingOrLoggedOutAgent(t *testing.T) {
 	for name, status := range map[string]agent.AgentStatus{
 		"missing": {Problems: []agent.Problem{{Area: agent.AreaInstall,

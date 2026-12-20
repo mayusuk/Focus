@@ -318,7 +318,9 @@ func (d *doctor) scope(ctx context.Context, client *ghcli.Client, st AuthStatus,
 // agentLabels are the agents' names as the developer knows them.
 var agentLabels = map[string]string{"claude": "Claude Code", "codex": "Codex"}
 
-func agentLabel(name string) string {
+// AgentLabel is an agent's name as the developer knows it: "Claude Code"
+// for claude. An agent Focus doesn't know keeps its config name.
+func AgentLabel(name string) string {
 	if l, ok := agentLabels[name]; ok {
 		return l
 	}
@@ -333,7 +335,7 @@ func (d *doctor) agents(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		label := agentLabel(drv.Name())
+		label := AgentLabel(drv.Name())
 		byArea := map[agent.Area][]agent.Problem{}
 		for _, p := range st.Problems {
 			byArea[p.Area] = append(byArea[p.Area], p)
