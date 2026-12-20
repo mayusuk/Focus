@@ -140,7 +140,12 @@ func AgentEvent(session string, e agent.Event, at time.Time) store.Event {
 // ExitEvent is the events row for an exit tmux reported: crashed when the
 // status is not 0 or a signal ended the agent, with the pane's last output.
 func ExitEvent(session string, exit rules.Exit, status *int, signal, output string, at time.Time) store.Event {
-	d := Details{Hook: "pane-died", Exit: exitName(exit), Status: status, Signal: signal, Output: output}
+	return exitEvent(session, "pane-died", exit, status, signal, output, at)
+}
+
+// exitEvent is ExitEvent for an exit found by hook.
+func exitEvent(session, hook string, exit rules.Exit, status *int, signal, output string, at time.Time) store.Event {
+	d := Details{Hook: hook, Exit: exitName(exit), Status: status, Signal: signal, Output: output}
 	return store.Event{Session: session, Time: at, Source: store.SourceTmux, Kind: kindNames[rules.KindExit], Details: mustJSON(d)}
 }
 

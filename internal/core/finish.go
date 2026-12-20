@@ -63,7 +63,7 @@ func (p *PRSignal) Given(ctx context.Context, s store.Session) (bool, error) {
 	if pr == nil {
 		return false, nil
 	}
-	if err := p.save(ctx, s, pr); err != nil {
+	if err := savePR(ctx, p.Store, s.Repo, s.Branch, pr, pr.FetchedAt, s.ID); err != nil {
 		return false, err
 	}
 	if pr.State != codehost.Open {
@@ -79,25 +79,46 @@ func (p *PRSignal) now() time.Time {
 	return p.Now()
 }
 
-// save stores the pull request in the cache and its link on the session.
-func (p *PRSignal) save(ctx context.Context, s store.Session, pr *codehost.PullRequest) error {
+// cachedPR is the pull_requests row for branch's pull request pr, fetched
+// at at: an empty row (no number, no state) when the branch has none.
+func cachedPR(repo, branch string, pr *codehost.PullRequest, at time.Time) (store.PullRequest, error) {
+	row := store.PullRequest{Repo: repo, Branch: branch, FetchedAt: at}
+	if pr == nil {
+		return row, nil
+	}
 	checks, err := json.Marshal(pr.Checks)
 	if err != nil {
-		return err
+		return store.PullRequest{}, err
 	}
-	err = p.Store.UpsertPR(ctx, store.PullRequest{
-		Repo: s.Repo, Branch: s.Branch, Number: pr.Number, URL: pr.URL, State: string(pr.State),
-		HeadSHA: pr.HeadSHA, Merged: pr.State == codehost.Merged, Checks: checks,
-		ReviewState: string(pr.ReviewDecision), FetchedAt: pr.FetchedAt,
-	})
+	row.Number, row.URL, row.State, row.HeadSHA = pr.Number, pr.URL, string(pr.State), pr.HeadSHA
+	row.Merged, row.Checks, row.ReviewState = pr.State == codehost.Merged, checks, string(pr.ReviewDecision)
+	return row, nil
+}
+
+// savePR stores branch's pull request pr, fetched at at (now when zero), in
+// the cache, and its link on the sessions named. A nil pr stores the empty
+// row, which says the branch was read without error and has none.
+func savePR(ctx context.Context, st *store.Store, repo, branch string, pr *codehost.PullRequest, at time.Time, sessions ...string) error {
+	row, err := cachedPR(repo, branch, pr, at)
 	if err != nil {
 		return err
 	}
-	_, _, err = p.Store.UpdateSessionReading(ctx, s.ID, func(_ store.Reader, ss *store.Session) error {
-		ss.PRNumber, ss.PRURL = pr.Number, pr.URL
+	if err := st.UpsertPR(ctx, row); err != nil {
+		return err
+	}
+	if pr == nil {
 		return nil
-	})
-	return err
+	}
+	for _, id := range sessions {
+		_, _, err := st.UpdateSessionReading(ctx, id, func(_ store.Reader, ss *store.Session) error {
+			ss.PRNumber, ss.PRURL = pr.Number, pr.URL
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // githubRepo reads a session's "owner/name".
