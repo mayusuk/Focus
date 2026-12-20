@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -125,10 +123,11 @@ func newTmuxDispatch(t *testing.T, script string, wf *config.Workflow) *tmuxDisp
 	runGit(t, r.dev, "commit", "--quiet", "-m", "first")
 	runGit(t, r.dev, "push", "--quiet", "origin", "main")
 
-	var b [6]byte
-	_, _ = rand.Read(b[:])
-	srv, err := tmux.New("focus-it-"+hex.EncodeToString(b[:]), filepath.Join(root, "tmux.conf"),
-		tmux.Settings{Focus: focusBin, DetachWindowMS: 500, DetachKey: config.DefaultDetachKey})
+	// The data directory's own server, as the focus TUI run with this
+	// FOCUS_HOME reaches it; the temporary directory makes its socket the
+	// test's alone.
+	srv, err := tmux.ForDataDir(r.home,
+		tmux.Settings{Focus: focusBin, DetachWindowMS: config.DefaultDetachWindowMS, DetachKey: config.DefaultDetachKey})
 	if err != nil {
 		t.Fatal(err)
 	}
