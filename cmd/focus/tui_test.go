@@ -92,6 +92,9 @@ func TestTUIOpensOnProjects(t *testing.T) {
 	if len(views) != 3 || views[0].ID() != tui.Projects || views[1].ID() != tui.Project || views[2].ID() != tui.Diff {
 		t.Fatalf("the TUI got views %v, want Projects, Project and Diff", views)
 	}
+	if _, ok := views[2].(*tui.DiffView); !ok {
+		t.Errorf("the third view is %T, want the Diff view", views[2])
+	}
 	pv, ok := views[0].(*tui.ProjectsView)
 	if !ok {
 		t.Fatalf("the first view is %T, want the Projects view", views[0])

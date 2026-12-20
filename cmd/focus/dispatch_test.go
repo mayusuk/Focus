@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/mayusuk/focus/internal/agent/claude"
+	ghhost "github.com/mayusuk/focus/internal/codehost/github"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/host/tmux"
@@ -46,6 +47,10 @@ func TestDispatcherForTheTUI(t *testing.T) {
 			if d.Store != st || d.FocusBin != testFocusBin || d.Drivers[claude.Name] != drivers[claude.Name] || d.Tracker == nil {
 				t.Errorf("dispatcher %+v", d)
 			}
+			// SendFailedCheck, the Diff view's S, reads the PR through it.
+			if _, ok := d.CodeHost.(*ghhost.Host); !ok {
+				t.Errorf("code host %#v, want GitHub through gh", d.CodeHost)
+			}
 			if ws, ok := d.Workspaces.(*workspace.Git); !ok || ws.Root != paths.Worktrees() {
 				t.Errorf("workspaces %#v, want worktrees under %s", d.Workspaces, paths.Worktrees())
 			}
@@ -70,6 +75,23 @@ func TestDispatcherForTheTUI(t *testing.T) {
 			core.DispatchRequest{Project: config.Project{Name: "demo"}})
 		if err == nil || !strings.Contains(err.Error(), "Focus doesn't know its own path") {
 			t.Errorf("err = %v", err)
+		}
+		_, err = b.tuiSendFailedCheck(paths, st, drivers, func() *config.Config { return nil })(context.Background(), "s1", "test")
+		if err == nil || !strings.Contains(err.Error(), "Focus doesn't know its own path") {
+			t.Errorf("send check err = %v", err)
+		}
+	})
+
+	t.Run("test code host", func(t *testing.T) {
+		b, _, _ := testApp("")
+		b.focusBin = func() (string, error) { return testFocusBin, nil }
+		b.codeHost = fakeHost{}
+		d, err := b.dispatcher(paths, st, drivers, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := d.CodeHost.(fakeHost); !ok {
+			t.Errorf("code host %#v, want the test's", d.CodeHost)
 		}
 	})
 }

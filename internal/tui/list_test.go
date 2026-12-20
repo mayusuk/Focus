@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -125,5 +126,40 @@ func TestNoteRowWraps(t *testing.T) {
 		if ansi.StringWidth(line) > 30 {
 			t.Errorf("line %q is wider than 30", line)
 		}
+	}
+}
+
+// countingRow is a row that counts how often it is drawn.
+type countingRow struct {
+	TextRow
+	draws *int
+}
+
+func (r countingRow) Render(width int, selected bool) string {
+	*r.draws++
+	return r.TextRow.Render(width, selected)
+}
+
+// TestListJumpToEndDrawsWhatFits: G on a long list draws about a screen of
+// rows to scroll, not every row from the top, so a diff of thousands of
+// files stays fast.
+func TestListJumpToEndDrawsWhatFits(t *testing.T) {
+	draws := 0
+	rows := make([]Row, 5000)
+	for i := range rows {
+		rows[i] = countingRow{TextRow: TextRow{ID: fmt.Sprint(i), Label: fmt.Sprint("row ", i)}, draws: &draws}
+	}
+	l := &List{}
+	l.SetRows(rows)
+	l.Render(40, 10)
+	l.Select(l.Len() - 1)
+	draws = 0
+	out := ansi.Strip(l.Render(40, 10))
+	if draws > 40 {
+		t.Errorf("jumping to the end drew %d rows, want about a screen", draws)
+	}
+	lines := strings.Split(out, "\n")
+	if len(lines) != 10 || lines[0] != "  row 4990" || lines[9] != selectedMarker+"row 4999" {
+		t.Errorf("want rows 4990 to 4999, the last selected:\n%s", out)
 	}
 }

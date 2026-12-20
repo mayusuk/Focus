@@ -1,0 +1,30 @@
+╭───────────────────────────────────────────────────╮╭─────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Files  3 files · +6 −6                            ││ Hunks │ Checks  internal/store/store.go                                                                 │
+│ › M internal/store/store.go                 +3 −4 ││ Worktree · pr-#18                                                                                       │
+│   A internal/store/changes.go               +3 −0 ││                                                                                                         │
+│   D old.txt                                 +0 −2 ││   @@ -10,6 +10,7 @@ func Open(path string) (*Store, error) {                                            │
+│                                                   ││   10 10      db, err := sql.Open("sqlite", path)                                                        │
+│                                                   ││ › 11 11      if err != nil {                                                                            │
+│                                                   ││   12    -        return nil, err                                                                        │
+│                                                   ││      12 +        return nil, fmt.Errorf("store: open %s: %w", path, err)                                │
+│                                                   ││   13 13      }                                                                                          │
+│                                                   ││      14 +    db.SetMaxOpenConns(1)                                                                      │
+│                                                   ││   14 15      return &Store{db: db}, nil                                                                 │
+│                                                   ││   15 16  }                                                                                              │
+│                                                   ││   @@ -40,6 +41,4 @@ func (s *Store) Close() error {                                                     │
+│                                                   ││   40 41      return s.db.Close()                                                                        │
+│                                                   ││   41 42  }                                                                                              │
+│                                                   ││   42    -                                                                                               │
+│                                                   ││   43    -// unused is left over.                                                                        │
+│                                                   ││   44    -func unused() {}                                                                               │
+│                                                   ││      43 +// The end of the store.                                                                       │
+│                                                   ││   45 44  // EOF                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+╰───────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+Enter open file  j down  k up  ] next hunk  [ previous hunk  Tab files, hunks, checks  w PR or worktree  S send failed check  R reload  q back  z zoom  / search
+ NORMAL  api › Diff #18                                                                                                                     Blocked 0 · Review 1

@@ -13,6 +13,7 @@ import (
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/store"
 	"github.com/mayusuk/focus/internal/tui"
+	"github.com/mayusuk/focus/internal/workspace"
 )
 
 // openTUI is focus with no arguments: the TUI (plan.md, Commands). It refuses
@@ -79,8 +80,19 @@ func (a *app) openTUI() int {
 		Drivers:  drivers,
 		Dispatch: a.tuiDispatch(paths, st, drivers, cfgs.get),
 	})
+	// The Diff view reads worktrees with git and pull requests through the
+	// code host. Its fetch on open stores the pull request as a poll pass
+	// does, and S sends a failed check through core.Dispatcher.
+	codeHost := a.gitHubHost(a.ghClient())
+	prs := &core.Poller{Store: st, Drivers: drivers, Host: codeHost, Now: a.now}
+	diffView := tui.NewDiffView(tui.DiffOptions{
+		Workspaces:      workspace.New(paths.Worktrees()),
+		CodeHost:        codeHost,
+		RefreshPR:       prs.RefreshPR,
+		SendFailedCheck: a.tuiSendFailedCheck(paths, st, drivers, cfgs.get),
+	})
 	err = a.runTUI(ctx, tui.RunOptions{
-		Options:    tui.Options{Store: st, Views: tui.Views(projects, project)},
+		Options:    tui.Options{Store: st, Views: tui.Views(projects, project, diffView)},
 		Background: poll,
 		PID:        os.Getpid(),
 	})

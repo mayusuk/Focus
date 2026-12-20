@@ -1,0 +1,30 @@
+╭───────────────────────────────────────────────────╮╭─────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Files  3 files · +6 −6                            ││ Hunks │ Checks                                                                                          │
+│ › M internal/store/store.go                 +3 −4 ││ Worktree · pr-#18                                                                                       │
+│   A internal/store/changes.go               +3 −0 ││                                                                                                         │
+│   D old.txt                                 +0 −2 ││   Enter opens the selected file's changes.                                                              │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+│                                                   ││                                                                                                         │
+╰───────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+Enter open file  j down  k up  ] next hunk  [ previous hunk  Tab files, hunks, checks  w PR or worktree  S send failed check  R reload  q back  z zoom  / search
+ NORMAL  api › Diff #18                                                                                                                     Blocked 0 · Review 1

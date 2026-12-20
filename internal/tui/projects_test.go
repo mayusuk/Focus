@@ -133,7 +133,7 @@ func startProjects(t *testing.T, st *store.Store, opts ProjectsOptions, size ...
 	}
 	v := NewProjectsView(opts)
 	pv := NewProjectView(ProjectOptions{Now: func() time.Time { return tNow }})
-	p := start(t, Options{Store: st, Views: Views(v, pv)}, size...)
+	p := start(t, Options{Store: st, Views: Views(v, pv, nil)}, size...)
 	p.waitSettled(v)
 	return p, v
 }

@@ -229,7 +229,7 @@ func prompted(ctx context.Context, st *store.Store, drivers Drivers, heads Heads
 	}
 	var local, pushed string
 	if s.WorktreePath != "" {
-		local, pushed, err = heads.Heads(worktreeOf(s))
+		local, pushed, err = heads.Heads(WorktreeOf(s))
 		if err != nil && !errors.Is(err, workspace.ErrStale) {
 			return store.Session{}, fmt.Errorf("read the heads for the prompt mark: %w", err)
 		}
