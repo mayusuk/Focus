@@ -1,0 +1,18 @@
+{
+  "session_id": "8d1f2a6e-3c4b-4f0a-9a57-0c2f1e7b9d10",
+  "prompt_id": "550e8400-e29b-41d4-a716-446655440000",
+  "transcript_path": "/Users/dev/.claude/projects/-Users-dev-repo/8d1f2a6e-3c4b-4f0a-9a57-0c2f1e7b9d10.jsonl",
+  "cwd": "/Users/dev/repo",
+  "scratchpad_dir": "/tmp/claude-501/-Users-dev-repo/8d1f2a6e-3c4b-4f0a-9a57-0c2f1e7b9d10/scratchpad",
+  "permission_mode": "default",
+  "effort": "high",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "npm test",
+    "description": "Run test suite",
+    "timeout": 120000,
+    "run_in_background": false
+  },
+  "tool_use_id": "toolu_01ABC123"
+}

@@ -63,11 +63,21 @@ func (s *Store) AppendEvent(ctx context.Context, e Event) (int64, error) {
 // EventsSince returns a session's events at or after since, oldest first.
 // A zero since returns them all.
 func (s *Store) EventsSince(ctx context.Context, session string, since time.Time) ([]Event, error) {
+	return eventsSince(ctx, s.db, session, since)
+}
+
+// querier is what reads need: the database, or a transaction on it.
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func eventsSince(ctx context.Context, q querier, session string, since time.Time) ([]Event, error) {
 	from := int64(math.MinInt64)
 	if !since.IsZero() {
 		from = since.UnixNano()
 	}
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := q.QueryContext(ctx,
 		`SELECT id, session, time, source, kind, details FROM events
 		WHERE session = ? AND time >= ? ORDER BY time, id`, session, from)
 	if err != nil {

@@ -1,0 +1,1 @@
+{"session_id": "8d1f2a6e-3c4b-4f0a-9a57-0c2f1e7b9d10", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_use_id": "toolu_01GHI789"}

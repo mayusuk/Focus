@@ -1,0 +1,20 @@
+{
+  "session_id": "8d1f2a6e-3c4b-4f0a-9a57-0c2f1e7b9d10",
+  "transcript_path": "/Users/dev/.claude/projects/-Users-dev-repo/8d1f2a6e-3c4b-4f0a-9a57-0c2f1e7b9d10.jsonl",
+  "cwd": "/Users/dev/repo",
+  "permission_mode": "default",
+  "hook_event_name": "PermissionRequest",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "rm -rf node_modules",
+    "description": "Remove node_modules directory"
+  },
+  "permission_suggestions": [
+    {
+      "type": "addRules",
+      "rules": [{ "toolName": "Bash", "ruleContent": "rm -rf node_modules" }],
+      "behavior": "allow",
+      "destination": "localSettings"
+    }
+  ]
+}

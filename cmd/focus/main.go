@@ -1,26 +1,79 @@
-// Command focus is a stub of the Focus binary. It only reports its version;
-// Phase 1 replaces it with the TUI and its subcommands (plan.md, Source layout).
+// Command focus is the Focus binary. Phase 1 builds it up a command at a
+// time (plan.md, Source layout; Commands): so far it has --version, the
+// hooks that agents and tmux call (focus hook claude, focus hook tmux) and
+// focus done. The TUI and the other subcommands come with their tasks.
 package main
 
 import (
 	"fmt"
 	"io"
 	"os"
+	"time"
+
+	"github.com/mayusuk/focus/internal/agent/claude"
+	"github.com/mayusuk/focus/internal/codehost"
+	"github.com/mayusuk/focus/internal/core"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(newApp().run(os.Args[1:]))
 }
 
+// app is one run of focus: its streams, and what tests swap out. The data
+// directory comes from FOCUS_HOME (config.Dir), and the session from
+// FOCUS_SESSION, as in production.
+type app struct {
+	stdin          io.Reader
+	stdout, stderr io.Writer
+	// now is the clock.
+	now func() time.Time
+	// codeHost answers the pr finish signal; GitHub through gh when nil.
+	codeHost codehost.CodeHost
+	// capture returns the last lines of a tmux target's pane.
+	capture func(target string, lines int) (string, error)
+	// holdDeadline is how long focus hook holds a permission request before
+	// it releases it: HoldMargin before the hook's timeout.
+	holdDeadline time.Duration
+	// ppid is the parent process's ID, which a held hook watches to notice
+	// that the agent went away.
+	ppid func() int
+}
+
+func newApp() *app {
+	return &app{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, now: time.Now, capture: tmuxCapture,
+		holdDeadline: time.Duration(claude.PermissionTimeout)*time.Second - core.HoldMargin, ppid: os.Getppid}
+}
+
+// Exit codes. A hook never exits 2: Claude Code reads 2 from a hook as
+// "block" (deny the permission, stop the tool), and a Focus failure must
+// never decide for the developer.
+const (
+	exitOK    = 0
+	exitError = 1
+	exitUsage = 2
+)
+
 // run handles the command-line arguments and returns the exit code.
-func run(args []string, stdout, stderr io.Writer) int {
+func (a *app) run(args []string) int {
 	if len(args) == 1 && (args[0] == "--version" || args[0] == "version") {
-		fmt.Fprintf(stdout, "focus %s\n", version)
-		return 0
+		fmt.Fprintf(a.stdout, "focus %s\n", version)
+		return exitOK
 	}
-	fmt.Fprintln(stderr, "focus: not built yet; only --version is available")
-	return 2
+	if len(args) > 0 {
+		switch args[0] {
+		case "hook":
+			return a.hookCommand(args[1:])
+		case "done":
+			if len(args) == 1 {
+				return a.done()
+			}
+			fmt.Fprintln(a.stderr, "usage: focus done")
+			return exitUsage
+		}
+	}
+	fmt.Fprintln(a.stderr, "focus: not built yet; this build has only --version, hook and done")
+	return exitUsage
 }

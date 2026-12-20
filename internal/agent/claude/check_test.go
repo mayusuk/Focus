@@ -1,0 +1,201 @@
+package claude
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/mayusuk/focus/internal/agent"
+)
+
+// fakeRun answers each command line from a table; any other command fails
+// the test.
+type fakeResult struct {
+	out string
+	err error
+}
+
+func fakeRun(t *testing.T, results map[string]fakeResult) Runner {
+	return func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		line := strings.Join(append([]string{name}, args...), " ")
+		r, ok := results[line]
+		if !ok {
+			t.Errorf("unexpected command %q", line)
+			return nil, errors.New("unexpected command")
+		}
+		return []byte(r.out), r.err
+	}
+}
+
+// exitError is an *exec.ExitError with the given status, from a real
+// process, since its fields can't be set from outside os/exec.
+func exitError(t *testing.T, status int) error {
+	t.Helper()
+	err := exec.Command("sh", "-c", fmt.Sprintf("exit %d", status)).Run()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		t.Fatalf("sh exit %d gave %v", status, err)
+	}
+	return err
+}
+
+const (
+	loggedIn  = `{"loggedIn": true, "authMethod": "claude.ai", "apiProvider": "firstParty"}`
+	loggedOut = `{"loggedIn": false, "authMethod": "none", "apiProvider": "firstParty", "loginExpiresAt": null}`
+)
+
+// checkDriver is a driver with Focus's hooks installed or not.
+func checkDriver(t *testing.T, hooks bool, results map[string]fakeResult) *Driver {
+	t.Helper()
+	d := testDriver(t, nil)
+	if hooks {
+		apply(t, d.HookPatch(focusBin))
+	}
+	d.Models = []string{"claude-opus-5-5", "sonnet"}
+	d.Run = fakeRun(t, results)
+	return d
+}
+
+func messages(st []string) string { return strings.Join(st, " | ") }
+
+func TestCheckInstalledAndReady(t *testing.T) {
+	d := checkDriver(t, true, map[string]fakeResult{
+		"claude --version":          {out: "2.1.353 (Claude Code)\n"},
+		"claude auth status --json": {out: loggedIn},
+	})
+	st, err := d.Check(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Installed || st.Version != "2.1.353" || !st.LoggedIn || !st.HooksInstalled || len(st.Problems) != 0 {
+		t.Errorf("Check = %+v", st)
+	}
+	if want := []string{"opus", "sonnet", "haiku", "claude-opus-5-5"}; !slices.Equal(st.Models, want) {
+		t.Errorf("Models = %q, want %q", st.Models, want)
+	}
+}
+
+func TestCheckMissing(t *testing.T) {
+	d := checkDriver(t, false, map[string]fakeResult{
+		"claude --version": {err: &exec.Error{Name: "claude", Err: exec.ErrNotFound}},
+	})
+	st, err := d.Check(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Installed || st.LoggedIn || st.Version != "" || st.HooksInstalled {
+		t.Errorf("Check = %+v", st)
+	}
+	if len(st.Problems) != 2 {
+		t.Fatalf("problems: %+v, want not installed and no hooks", st.Problems)
+	}
+	if p := st.Problems[0]; !strings.Contains(p.Message, "not installed") || !strings.Contains(p.Fix, "install") {
+		t.Errorf("problem %+v", p)
+	}
+	if p := st.Problems[1]; !strings.Contains(p.Message, "hooks") || p.Fix != fixHooks {
+		t.Errorf("problem %+v", p)
+	}
+}
+
+func TestCheckLoggedOut(t *testing.T) {
+	// claude auth status exits 1 when logged out, with its JSON on stdout.
+	d := checkDriver(t, true, map[string]fakeResult{
+		"claude --version":          {out: "2.1.353 (Claude Code)\n"},
+		"claude auth status --json": {out: loggedOut, err: exitError(t, 1)},
+	})
+	st, err := d.Check(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Installed || st.LoggedIn || !st.HooksInstalled {
+		t.Errorf("Check = %+v", st)
+	}
+	if len(st.Problems) != 1 || st.Problems[0].Message != "Claude Code is not logged in" || st.Problems[0].Fix != "Run `claude` once and log in" {
+		t.Errorf("problems: %+v", st.Problems)
+	}
+}
+
+func TestCheckLoginUnknown(t *testing.T) {
+	// An older claude without `auth status`.
+	d := checkDriver(t, true, map[string]fakeResult{
+		"claude --version":          {out: "1.0.0 (Claude Code)\n"},
+		"claude auth status --json": {err: exitError(t, 1)},
+	})
+	st, _ := d.Check(context.Background())
+	if st.LoggedIn || len(st.Problems) != 1 || !strings.Contains(st.Problems[0].Message, "couldn't tell") ||
+		!strings.Contains(st.Problems[0].Fix, "claude update") {
+		t.Errorf("Check = %+v", st)
+	}
+}
+
+func TestCheckVersionFails(t *testing.T) {
+	d := checkDriver(t, true, map[string]fakeResult{
+		"claude --version":          {err: exitError(t, 3)},
+		"claude auth status --json": {out: loggedIn},
+	})
+	st, _ := d.Check(context.Background())
+	if !st.Installed || !st.LoggedIn || len(st.Problems) != 1 || !strings.Contains(st.Problems[0].Message, "exit status 3") {
+		t.Errorf("Check = %+v", st)
+	}
+}
+
+func TestCheckHooksProblems(t *testing.T) {
+	results := map[string]fakeResult{
+		"claude --version":          {out: "2.1.353 (Claude Code)\n"},
+		"claude auth status --json": {out: loggedIn},
+	}
+	// Hooks for another focus binary count as missing: they must point at
+	// this one.
+	d := checkDriver(t, true, results)
+	d.FocusBin = "/usr/local/bin/focus"
+	st, _ := d.Check(context.Background())
+	if st.HooksInstalled || messages(problemMessages(st.Problems)) != "Focus's hooks are not all in "+d.SettingsFile {
+		t.Errorf("Check = %+v", st)
+	}
+
+	// A settings file Focus can't read.
+	d = checkDriver(t, false, results)
+	if err := os.MkdirAll(filepath.Dir(d.SettingsFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(d.SettingsFile, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, _ = d.Check(context.Background())
+	if st.HooksInstalled || len(st.Problems) != 1 || !strings.Contains(st.Problems[0].Fix, "Fix the JSON") {
+		t.Errorf("Check = %+v", st)
+	}
+
+	// No focus path to look for.
+	d = checkDriver(t, true, results)
+	d.FocusBin = ""
+	st, _ = d.Check(context.Background())
+	if st.HooksInstalled || len(st.Problems) != 1 {
+		t.Errorf("Check = %+v", st)
+	}
+}
+
+func TestCheckCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	d := checkDriver(t, true, map[string]fakeResult{
+		"claude --version": {err: context.Canceled},
+	})
+	if _, err := d.Check(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("Check = %v, want context.Canceled", err)
+	}
+}
+
+func problemMessages(ps []agent.Problem) []string {
+	var ms []string
+	for _, p := range ps {
+		ms = append(ms, p.Message)
+	}
+	return ms
+}

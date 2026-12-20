@@ -464,6 +464,69 @@ func TestRequests(t *testing.T) {
 	}
 }
 
+func TestReleaseHeld(t *testing.T) {
+	s := newStore(t)
+	for _, id := range []string{"s", "other"} {
+		if _, err := s.InsertSession(ctx, Session{ID: id, Project: "p"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, r := range []Request{
+		{ID: "a", Session: "s"}, {ID: "b", Session: "s"}, {ID: "answered", Session: "s"}, {ID: "elsewhere", Session: "other"},
+		{ID: "open", Session: "s", Kind: "open"},
+	} {
+		r.HeldAt = t0.Add(time.Duration(i) * time.Second)
+		if _, err := s.InsertRequest(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ok, err := s.ClaimRequest(ctx, "answered", RequestAllowed, "", t0); err != nil || !ok {
+		t.Fatalf("ClaimRequest = %v, %v", ok, err)
+	}
+
+	// The Reader sees the same held requests, inside the transaction.
+	if _, _, err := s.UpdateSessionReading(ctx, "s", func(r Reader, _ *Session) error {
+		held, err := r.HeldRequests("s")
+		if err != nil {
+			return err
+		}
+		if len(held) != 3 || held[0].ID != "a" || held[1].ID != "b" || held[2].ID != "open" {
+			t.Errorf("Reader.HeldRequests = %+v, want a, b, open", held)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	at := t0.Add(time.Minute)
+	ids, err := s.ReleaseHeld(ctx, "s", RequestKindPermission, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(ids, []string{"a", "b"}) {
+		t.Errorf("ReleaseHeld = %v, want [a b]", ids)
+	}
+	for id, want := range map[string]string{"a": RequestReleased, "b": RequestReleased, "answered": RequestAllowed, "elsewhere": RequestHeld, "open": RequestHeld} {
+		got, err := s.GetRequest(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Status != want {
+			t.Errorf("request %s is %q, want %q", id, got.Status, want)
+		}
+		if want == RequestReleased && !got.AnsweredAt.Equal(at) {
+			t.Errorf("request %s released at %v, want %v", id, got.AnsweredAt, at)
+		}
+	}
+	// A released request refuses a late answer.
+	if ok, err := s.ClaimRequest(ctx, "a", RequestAllowed, "", at); err != nil || ok {
+		t.Errorf("claim after ReleaseHeld = %v, %v; want false", ok, err)
+	}
+	if ids, err := s.ReleaseHeld(ctx, "s", RequestKindPermission, at); err != nil || len(ids) != 0 {
+		t.Errorf("second ReleaseHeld = %v, %v; want none", ids, err)
+	}
+}
+
 func TestUI(t *testing.T) {
 	s := newStore(t)
 	if _, err := s.GetUI(ctx); !errors.Is(err, ErrNotFound) {

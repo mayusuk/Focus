@@ -1,0 +1,38 @@
+[
+  {
+    "headRefName": "pr-#42",
+    "headRefOid": "0000000000000000000000000000000000abc02c",
+    "isCrossRepository": false,
+    "isDraft": false,
+    "mergedAt": null,
+    "number": 44,
+    "reviewDecision": "",
+    "state": "CLOSED",
+    "statusCheckRollup": [],
+    "url": "https://github.com/acme/api/pull/44"
+  },
+  {
+    "headRefName": "pr-#42",
+    "headRefOid": "0000000000000000000000000000000000abc02b",
+    "isCrossRepository": false,
+    "isDraft": false,
+    "mergedAt": "2026-12-10T09:00:00Z",
+    "number": 43,
+    "reviewDecision": "",
+    "state": "MERGED",
+    "statusCheckRollup": [],
+    "url": "https://github.com/acme/api/pull/43"
+  },
+  {
+    "headRefName": "pr-#42",
+    "headRefOid": "0000000000000000000000000000000000abc029",
+    "isCrossRepository": false,
+    "isDraft": false,
+    "mergedAt": "2026-12-12T09:00:00Z",
+    "number": 41,
+    "reviewDecision": "",
+    "state": "MERGED",
+    "statusCheckRollup": [],
+    "url": "https://github.com/acme/api/pull/41"
+  }
+]

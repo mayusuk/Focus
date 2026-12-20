@@ -1,0 +1,342 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"os/signal"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/mayusuk/focus/internal/agent"
+	"github.com/mayusuk/focus/internal/agent/claude"
+	ghhost "github.com/mayusuk/focus/internal/codehost/github"
+	"github.com/mayusuk/focus/internal/config"
+	"github.com/mayusuk/focus/internal/core"
+	"github.com/mayusuk/focus/internal/ghcli"
+	"github.com/mayusuk/focus/internal/rules"
+	"github.com/mayusuk/focus/internal/store"
+	"github.com/mayusuk/focus/internal/workspace"
+)
+
+// SessionEnv names the variable that tells focus hook and focus done which
+// session they run for. Focus sets it on every session it starts.
+const SessionEnv = "FOCUS_SESSION"
+
+// maxPayload bounds a hook payload read from stdin.
+const maxPayload = 64 << 20
+
+const hookUsage = "usage: focus hook claude | focus hook tmux pane-died <session> <status> <signal>"
+
+// hookCommand is focus hook: it records what an agent's or tmux's hook
+// reports, checks the finish signal when the event calls for it, and
+// recomputes the session's state (plan.md, Commands).
+func (a *app) hookCommand(args []string) int {
+	switch {
+	case len(args) == 1 && args[0] == claude.Name:
+		return a.hookClaude()
+	case len(args) == 5 && args[0] == "tmux" && args[1] == "pane-died":
+		return a.hookPaneDied(args[2], args[3], args[4])
+	}
+	fmt.Fprintln(a.stderr, hookUsage)
+	return exitError
+}
+
+// run is one hook run, for its log line.
+type run struct {
+	a       *app
+	start   time.Time
+	command string
+	session string
+	event   string
+	logPath string
+	// request and outcome are a held permission request's ID, and what
+	// became of it: held, allow, deny, or released and why.
+	request string
+	outcome string
+}
+
+// session opens the store for the session id names, and reports false when
+// Focus has no such session: no id, no database, or no row. Then the hook
+// does nothing at all, as for an agent started outside Focus (plan
+// decision 8). Nothing is created: a missing database stays missing.
+func (a *app) session(id string) (*store.Store, config.Paths, store.Session, bool, error) {
+	if id == "" {
+		return nil, config.Paths{}, store.Session{}, false, nil
+	}
+	paths, err := config.DefaultPaths()
+	if err != nil {
+		return nil, paths, store.Session{}, false, err
+	}
+	if _, err := os.Stat(paths.DB()); errors.Is(err, fs.ErrNotExist) {
+		return nil, paths, store.Session{}, false, nil
+	}
+	st, err := store.Open(context.Background(), paths.DB())
+	if err != nil {
+		return nil, paths, store.Session{}, false, err
+	}
+	s, err := st.GetSession(context.Background(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		st.Close()
+		return nil, paths, store.Session{}, false, nil
+	}
+	if err != nil {
+		st.Close()
+		return nil, paths, store.Session{}, false, err
+	}
+	return st, paths, s, true, nil
+}
+
+// hookClaude is focus hook claude, which Claude Code runs for every hook
+// event Focus installs, with the event's JSON on stdin.
+func (a *app) hookClaude() int {
+	id := os.Getenv(SessionEnv)
+	if id == "" {
+		// Outside Focus: exit at once, reading nothing and writing nothing.
+		return exitOK
+	}
+	r := &run{a: a, start: a.now(), command: "hook claude", session: id}
+	st, paths, _, ok, err := a.session(id)
+	if err != nil {
+		return r.fail(paths, fmt.Errorf("open the store: %w", err))
+	}
+	if !ok {
+		return exitOK
+	}
+	defer st.Close()
+	r.logPath = paths.Log()
+
+	payload, err := io.ReadAll(io.LimitReader(a.stdin, maxPayload))
+	if err != nil {
+		return r.fail(paths, fmt.Errorf("read the payload: %w", err))
+	}
+	e, err := claude.ParseHook("", payload)
+	if err != nil {
+		return r.fail(paths, err)
+	}
+	e.SessionID = id
+	r.event = e.Hook
+	if e.Kind == rules.KindPermissionRequest {
+		return a.holdPermission(r, st, paths, id, e)
+	}
+	res, err := a.hook(st, paths).Agent(context.Background(), id, e)
+	if err != nil {
+		return r.fail(paths, err)
+	}
+	r.log(res, nil)
+	return exitOK
+}
+
+// holdPermission holds a PermissionRequest for the panel (plan.md K7): it
+// records the request as held, waits for the panel's answer and prints it
+// as the driver's PermissionAnswer, or releases it with no output, so the
+// agent shows its own dialog. Focus releases it before an attach; the hook
+// releases it itself at its deadline, on SIGINT, SIGTERM or SIGHUP, and
+// when the agent that ran it goes away. Every way out exits 0, apart from a
+// store failure, which exits 1 with no output: also the agent's own dialog,
+// never a deny. It logs a line when the request is held and one when it
+// ends.
+func (a *app) holdPermission(r *run, st *store.Store, paths config.Paths, id string, e agent.Event) int {
+	// From here on a signal is a release, never a request left held.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	ppid := a.ppid()
+	hk := a.hook(st, paths)
+	r.request = e.RequestID
+	res, err := hk.Permission(context.Background(), id, e)
+	if err != nil {
+		return r.fail(paths, err)
+	}
+	r.outcome = "held"
+	r.log(res, nil)
+
+	hold := &core.Hold{Store: st, Deadline: a.holdDeadline, Now: a.now,
+		ParentGone: func() bool { return a.ppid() != ppid }}
+	out, err := hold.Wait(ctx, e.RequestID)
+	end := &run{a: a, start: r.start, command: r.command, session: id, event: e.Hook, logPath: r.logPath, request: e.RequestID}
+	if err != nil {
+		return end.fail(paths, err)
+	}
+	var answer []byte
+	switch {
+	case out.Answered && out.Allow:
+		end.outcome = "allow"
+	case out.Answered:
+		end.outcome = "deny"
+	default:
+		end.outcome = "released:" + out.Released
+	}
+	if out.Answered {
+		answer = hk.Drivers[claude.Name].PermissionAnswer(out.Allow, out.Note)
+	}
+	// The panel's answer and Focus's release recomputed already; a release
+	// of the hook's own did not, and the session must stop offering the
+	// request to the panel. A recompute that changes nothing writes nothing.
+	s, rerr := core.Recompute(context.Background(), st, hk.Drivers, id, a.now())
+	done := core.Result{Session: s}
+	if rerr != nil {
+		done.Problems = append(done.Problems, rerr.Error())
+	}
+	if answer != nil {
+		if _, err := fmt.Fprintf(a.stdout, "%s\n", answer); err != nil {
+			return end.fail(paths, fmt.Errorf("print the answer: %w", err))
+		}
+	}
+	end.log(done, nil)
+	return exitOK
+}
+
+// hookPaneDied is focus hook tmux pane-died, which Focus's tmux server runs
+// when an agent's pane dies, with tmux's #{session_name},
+// #{pane_dead_status} and #{pane_dead_signal}.
+func (a *app) hookPaneDied(id, status, signal string) int {
+	r := &run{a: a, start: a.now(), command: "hook tmux", session: id, event: "pane-died"}
+	st, paths, _, ok, err := a.session(id)
+	if err != nil {
+		return r.fail(paths, fmt.Errorf("open the store: %w", err))
+	}
+	if !ok {
+		return exitOK
+	}
+	defer st.Close()
+	r.logPath = paths.Log()
+	res, err := a.hook(st, paths).PaneDied(context.Background(), id, status, signal)
+	if err != nil {
+		return r.fail(paths, err)
+	}
+	r.log(res, nil)
+	return exitOK
+}
+
+// done is focus done, which a workflow's prompt tells the agent to run as
+// its last step, for the done finish signal.
+func (a *app) done() int {
+	id := os.Getenv(SessionEnv)
+	if id == "" {
+		fmt.Fprintln(a.stdout, "focus done: this is not a session Focus started (FOCUS_SESSION is not set), so there is nothing to record")
+		return exitOK
+	}
+	r := &run{a: a, start: a.now(), command: "done", session: id, event: "focus done"}
+	st, paths, _, ok, err := a.session(id)
+	if err != nil {
+		return r.fail(paths, fmt.Errorf("open the store: %w", err))
+	}
+	if !ok {
+		fmt.Fprintf(a.stdout, "focus done: Focus has no session %s, so there is nothing to record\n", id)
+		return exitOK
+	}
+	defer st.Close()
+	r.logPath = paths.Log()
+	res, err := a.hook(st, paths).Done(context.Background(), id)
+	if err != nil {
+		return r.fail(paths, err)
+	}
+	r.log(res, nil)
+	fmt.Fprintln(a.stdout, "focus done: recorded; Focus counts it when this turn ends")
+	return exitOK
+}
+
+// hook is the pipeline on an open store, with the production signals.
+func (a *app) hook(st *store.Store, paths config.Paths) *core.Hook {
+	host := a.codeHost
+	if host == nil {
+		host = ghhost.New(ghcli.New())
+	}
+	return &core.Hook{
+		Store:   st,
+		Drivers: core.Drivers{claude.Name: &claude.Driver{}},
+		Signals: map[config.Finish]core.FinishSignal{
+			config.FinishPR:   &core.PRSignal{Host: host, Store: st, Now: a.now},
+			config.FinishPush: core.PushSignal{Heads: workspace.New(paths.Worktrees())},
+			config.FinishDone: core.DoneSignal{Store: st},
+		},
+		Capture: a.capture,
+		Now:     a.now,
+	}
+}
+
+// fail logs err, says it on stderr, and returns the error exit code.
+func (r *run) fail(paths config.Paths, err error) int {
+	if r.logPath == "" && paths.Dir != "" {
+		if _, serr := os.Stat(paths.Dir); serr == nil {
+			r.logPath = paths.Log()
+		}
+	}
+	r.log(core.Result{}, err)
+	fmt.Fprintf(r.a.stderr, "focus %s: %v\n", r.command, err)
+	return exitError
+}
+
+// log appends the run's line to the log file, so the developer can trace
+// how a session got its state: the time, the command, the session, the
+// event, the resulting state, how long the run took, and any problem.
+func (r *run) log(res core.Result, err error) {
+	if r.logPath == "" {
+		return
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s %s session=%s", r.start.UTC().Format(time.RFC3339Nano), r.command, quote(r.session))
+	if r.event != "" {
+		fmt.Fprintf(&b, " event=%s", quote(r.event))
+	}
+	if r.request != "" {
+		fmt.Fprintf(&b, " request=%s", quote(r.request))
+	}
+	if r.outcome != "" {
+		fmt.Fprintf(&b, " outcome=%s", quote(r.outcome))
+	}
+	if res.Session.ID != "" {
+		state := res.Session.State
+		if st, ok := core.ParseStatus(res.Session.State, res.Session.Reason); ok {
+			state = st.String()
+		}
+		fmt.Fprintf(&b, " state=%s", quote(state))
+	}
+	fmt.Fprintf(&b, " took=%s", r.a.now().Sub(r.start).Round(time.Microsecond))
+	for _, p := range res.Problems {
+		fmt.Fprintf(&b, " problem=%s", strconv.Quote(p))
+	}
+	if err != nil {
+		fmt.Fprintf(&b, " error=%s", strconv.Quote(err.Error()))
+	}
+	b.WriteByte('\n')
+	f, ferr := os.OpenFile(r.logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if ferr != nil {
+		fmt.Fprintf(r.a.stderr, "focus %s: write the log: %v\n", r.command, ferr)
+		return
+	}
+	defer f.Close()
+	// One write of one line: O_APPEND keeps concurrent hooks' lines whole.
+	_, _ = f.WriteString(b.String())
+}
+
+// quote leaves a plain word as it is and quotes anything else.
+func quote(s string) string {
+	if s != "" && !strings.ContainsAny(s, " \t\n\"=\\") {
+		return s
+	}
+	return strconv.Quote(s)
+}
+
+// tmuxCapture returns the last lines of a tmux target's pane, as text
+// without escape codes. Run from a hook of Focus's tmux server, tmux finds
+// that server through TMUX, which tmux sets for the commands its hooks run.
+// The tmux-host task's SessionHost.Capture can take its place.
+func tmuxCapture(target string, lines int) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "tmux", "capture-pane", "-p", "-J", "-t", target, "-S", "-"+strconv.Itoa(lines))
+	var errOut strings.Builder
+	cmd.Stderr = &errOut
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("tmux capture-pane: %w: %s", err, strings.TrimSpace(errOut.String()))
+	}
+	return string(out), nil
+}
