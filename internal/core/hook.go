@@ -212,6 +212,11 @@ type Heads interface {
 // reached gives the heads last fetched; any other failure to read them
 // records nothing.
 func Prompted(ctx context.Context, st *store.Store, drivers Drivers, heads Heads, id string, at time.Time) (store.Session, error) {
+	return prompted(ctx, st, drivers, heads, id, "", at)
+}
+
+// prompted is Prompted, with the prompt's text kept in its event.
+func prompted(ctx context.Context, st *store.Store, drivers Drivers, heads Heads, id, text string, at time.Time) (store.Session, error) {
 	s, err := st.GetSession(ctx, id)
 	if err != nil {
 		return store.Session{}, err
@@ -229,7 +234,7 @@ func Prompted(ctx context.Context, st *store.Store, drivers Drivers, heads Heads
 	}); err != nil {
 		return store.Session{}, err
 	}
-	if _, err := st.AppendEvent(ctx, FocusEvent(id, rules.KindPrompt, Details{}, at)); err != nil {
+	if _, err := st.AppendEvent(ctx, FocusEvent(id, rules.KindPrompt, Details{Message: text}, at)); err != nil {
 		return store.Session{}, err
 	}
 	return Recompute(ctx, st, drivers, id, at)

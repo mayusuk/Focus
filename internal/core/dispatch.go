@@ -1,0 +1,354 @@
+package core
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/mayusuk/focus/internal/agent"
+	"github.com/mayusuk/focus/internal/config"
+	"github.com/mayusuk/focus/internal/host"
+	"github.com/mayusuk/focus/internal/rules"
+	"github.com/mayusuk/focus/internal/store"
+	"github.com/mayusuk/focus/internal/tracker"
+	"github.com/mayusuk/focus/internal/workspace"
+)
+
+// SessionEnv names the variable that tells an agent's hooks, and its
+// `focus done`, which Focus session they belong to.
+const SessionEnv = "FOCUS_SESSION"
+
+// ErrHasSession refuses a dispatch for a ticket that already has a session
+// which is not archived, unless it is a dispatch again (FR-007, US1.5).
+var ErrHasSession = errors.New("this ticket already has a session")
+
+// AgentUnavailableError refuses a dispatch to an agent that is missing or
+// logged out, with what is wrong and the fix for each (FR-032).
+type AgentUnavailableError struct {
+	Agent    string
+	Problems []agent.Problem
+}
+
+func (e *AgentUnavailableError) Error() string {
+	parts := make([]string, 0, len(e.Problems))
+	for _, p := range e.Problems {
+		s := p.Message
+		if p.Fix != "" {
+			s += ". Fix: " + p.Fix
+		}
+		parts = append(parts, s)
+	}
+	if len(parts) == 0 {
+		parts = append(parts, agentLabel(e.Agent)+" can't run")
+	}
+	return "can't dispatch to " + agentLabel(e.Agent) + ": " + strings.Join(parts, "; ")
+}
+
+// Dispatcher starts sessions and records the prompts Focus sends them
+// (plan.md, Architecture, Core). Its fields are what it works through; tests
+// pass fakes for all but the store.
+type Dispatcher struct {
+	Store      *store.Store
+	Drivers    Drivers
+	Tracker    tracker.Tracker
+	Workspaces workspace.Workspaces
+	Host       host.SessionHost
+	// FocusBin is the focus binary's absolute path. Its folder goes first
+	// on the agent's PATH, so the agent's `focus done` runs this focus.
+	FocusBin string
+	// Now is the clock; time.Now when nil.
+	Now func() time.Time
+	// NewID makes Focus's ID for a new session, and NewAgentSessionID the
+	// agent's session ID (a UUID); random when nil.
+	NewID             func() string
+	NewAgentSessionID func() string
+}
+
+// DispatchRequest is one dispatch, as the dispatch picker gives it.
+type DispatchRequest struct {
+	Project config.Project
+	Ticket  tracker.TicketID
+	// Agent and Model are the picker's; empty takes the project's.
+	Agent string
+	Model string
+	// Repo is the repository the worktree is made in. A zero Repo takes
+	// the ticket's own, as the project's config names it.
+	Repo config.Repo
+	// Note is the developer's note, added to the first prompt.
+	Note string
+	// Again dispatches a ticket that already has a session, in a second
+	// session and worktree (US1.5). The TUI warns before it sets this.
+	Again bool
+}
+
+// Dispatched is what a dispatch made: the session as stored once the agent
+// started, and the problems it carried on past, such as a fetch that failed
+// so the worktree starts from what was last fetched.
+type Dispatched struct {
+	Session  store.Session
+	Warnings []string
+}
+
+func (d *Dispatcher) now() time.Time {
+	if d.Now == nil {
+		return time.Now()
+	}
+	return d.Now()
+}
+
+// Dispatch gives a ticket to an agent in a new worktree (J2, US1.1 to
+// US1.7, FR-007 to FR-010, FR-032). It checks the agent and refuses one
+// missing or logged out; refuses a ticket that already has a session unless
+// this dispatches again; fetches the ticket with its comments and renders
+// the project's workflow with it and the note; makes the worktree on a new
+// pr-#<n> branch from the repo's base; stores the session with its prompt
+// mark, so it counts as mid-turn at once; and starts the agent on the host
+// with FOCUS_SESSION set.
+//
+// A refusal or failure before the worktree exists leaves nothing behind.
+// After that, a failure keeps the worktree (work is never deleted) and,
+// once the session row exists, records the session as Failed with the error
+// as its last output.
+func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched, error) {
+	p := req.Project
+	agentName := req.Agent
+	if agentName == "" {
+		agentName = p.Agent
+	}
+	if agentName == "" {
+		agentName = config.DefaultAgent
+	}
+	model := req.Model
+	if model == "" {
+		model = p.Model
+	}
+	drv := d.Drivers[agentName]
+	if drv == nil {
+		return Dispatched{}, fmt.Errorf("can't dispatch to %s: this build of Focus can't start it", agentLabel(agentName))
+	}
+	if !filepath.IsAbs(d.FocusBin) {
+		return Dispatched{}, fmt.Errorf("can't dispatch: the focus binary's path %q is not absolute, so the agent couldn't run focus done", d.FocusBin)
+	}
+	repo, err := dispatchRepo(p, req)
+	if err != nil {
+		return Dispatched{}, err
+	}
+
+	// 1. The agent must be installed and logged in.
+	if err := checkAgent(ctx, drv); err != nil {
+		return Dispatched{}, err
+	}
+
+	// 2. One session per ticket, unless this dispatches again.
+	if !req.Again {
+		sessions, err := d.Store.ProjectSessions(ctx, p.Name)
+		if err != nil {
+			return Dispatched{}, err
+		}
+		for _, s := range sessions {
+			if s.TicketNumber == req.Ticket.Number && strings.EqualFold(s.Repo, req.Ticket.Repo) {
+				return Dispatched{}, fmt.Errorf("%w (%s)", ErrHasSession, s.ID)
+			}
+		}
+	}
+
+	// 3. The ticket with its comments, and the first prompt.
+	t, err := d.Tracker.Get(ctx, p, req.Ticket)
+	if err != nil {
+		return Dispatched{}, fmt.Errorf("read the ticket %s: %w", req.Ticket, err)
+	}
+	wf := p.Workflow
+	if wf == nil {
+		wf = config.DefaultWorkflow()
+	}
+	firstPrompt := wf.Render(workflowTicket(t), req.Note)
+
+	// 4. The worktree, on a branch no one has used.
+	var out Dispatched
+	wsRepo := workspace.RepoFrom(p, repo)
+	branch, err := d.Workspaces.BranchName(wsRepo, t.Number)
+	switch {
+	case errors.Is(err, workspace.ErrStale):
+		out.Warnings = append(out.Warnings, "chose the branch name without asking origin: "+err.Error())
+	case err != nil:
+		return Dispatched{}, fmt.Errorf("choose a branch name: %w", err)
+	}
+	wt, err := d.Workspaces.Create(wsRepo, branch)
+	if err != nil {
+		return Dispatched{}, fmt.Errorf("create the worktree: %w", err)
+	}
+	out.Warnings = append(out.Warnings, wt.Warnings...)
+
+	// 5. The session row, its prompt mark and the prompt event.
+	s := store.Session{
+		ID:             d.newID(),
+		Project:        p.Name,
+		RepoPath:       repo.Path,
+		Repo:           sessionRepo(repo, t),
+		TicketNumber:   t.Number,
+		TicketTitle:    t.Title,
+		Agent:          agentName,
+		Model:          model,
+		AgentSessionID: d.newAgentSessionID(),
+		Origin:         store.OriginFocus,
+		Host:           d.Host.Where(),
+		WorktreePath:   wt.Path,
+		Branch:         wt.Branch,
+		BaseBranch:     repo.Base,
+		Finish:         string(wf.Finish),
+	}
+	if _, err := d.Store.InsertSession(ctx, s); err != nil {
+		return out, fmt.Errorf("store the session (its worktree %s is kept): %w", wt.Path, err)
+	}
+	if _, err := prompted(ctx, d.Store, d.Drivers, d.Workspaces, s.ID, firstPrompt, d.now()); err != nil {
+		return d.failed(ctx, out, s.ID, err)
+	}
+
+	// 6. The agent, in the worktree.
+	argv := drv.LaunchCommand(agent.SessionSpec{ID: s.ID, AgentSessionID: s.AgentSessionID, Model: model}, firstPrompt)
+	target, err := d.Host.Start(s.ID, wt.Path, argv, d.agentEnv(s.ID))
+	if err != nil {
+		return d.failed(ctx, out, s.ID, fmt.Errorf("start %s: %w", agentLabel(agentName), err))
+	}
+	// The agent is running now, so a failure to store its target is no
+	// failed session: the hooks fall back to the session's ID, which is
+	// the target tmux gives it.
+	stored, err := d.Store.UpdateSession(ctx, s.ID, func(ss *store.Session) error {
+		ss.TmuxTarget = string(target)
+		return nil
+	})
+	if err != nil {
+		return out, err
+	}
+	out.Session = stored
+	return out, nil
+}
+
+// Prompt records that Focus sent session id the prompt text: a new prompt
+// mark from the branch's heads, and a prompt event, so the session shows
+// Working at once. Replies and follow-ups call it.
+func (d *Dispatcher) Prompt(ctx context.Context, id, text string) (store.Session, error) {
+	return prompted(ctx, d.Store, d.Drivers, d.Workspaces, id, text, d.now())
+}
+
+// failed records session id as Failed with cause as its last output, and
+// returns cause. Its worktree stays.
+func (d *Dispatcher) failed(ctx context.Context, out Dispatched, id string, cause error) (Dispatched, error) {
+	at := d.now()
+	e := store.Event{Session: id, Time: at, Source: store.SourceFocus, Kind: kindNames[rules.KindExit],
+		Details: mustJSON(Details{Hook: HookDispatch, Exit: exitCrashed, Error: cause.Error(), Output: cause.Error()})}
+	if _, err := d.Store.AppendEvent(ctx, e); err != nil {
+		return out, errors.Join(cause, fmt.Errorf("record the failed start: %w", err))
+	}
+	s, err := Recompute(ctx, d.Store, d.Drivers, id, at)
+	if err != nil {
+		return out, errors.Join(cause, err)
+	}
+	out.Session = s
+	return out, cause
+}
+
+// HookDispatch names the exit Focus records for an agent it could not
+// start; the Failed row says so.
+const HookDispatch = "dispatch"
+
+// agentEnv is what the agent's environment gains: FOCUS_SESSION, and the
+// focus binary's folder first on PATH, so `focus done` runs this focus.
+func (d *Dispatcher) agentEnv(id string) map[string]string {
+	path := filepath.Dir(d.FocusBin)
+	if p := os.Getenv("PATH"); p != "" {
+		path += string(os.PathListSeparator) + p
+	}
+	return map[string]string{SessionEnv: id, "PATH": path}
+}
+
+func (d *Dispatcher) newID() string {
+	if d.NewID != nil {
+		return d.NewID()
+	}
+	return NewSessionID()
+}
+
+func (d *Dispatcher) newAgentSessionID() string {
+	if d.NewAgentSessionID != nil {
+		return d.NewAgentSessionID()
+	}
+	return NewUUID()
+}
+
+// NewSessionID is a new random Focus session ID: "fs-" and 12 hex digits,
+// which tmux takes as a session name unchanged.
+func NewSessionID() string {
+	var b [6]byte
+	_, _ = rand.Read(b[:]) // crypto/rand.Read never fails
+	return "fs-" + hex.EncodeToString(b[:])
+}
+
+// NewUUID is a random (version 4) UUID, as Claude Code's --session-id needs.
+func NewUUID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:]) // crypto/rand.Read never fails
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	h := hex.EncodeToString(b[:])
+	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
+}
+
+// checkAgent refuses an agent that is missing or logged out. A problem
+// Focus couldn't be sure of, and missing hooks, don't stop a dispatch:
+// focus doctor reports them, and a session without hooks shows Blocked:
+// unclear with that hint.
+func checkAgent(ctx context.Context, drv agent.AgentDriver) error {
+	st, err := drv.Check(ctx)
+	if err != nil {
+		return fmt.Errorf("check %s: %w", agentLabel(drv.Name()), err)
+	}
+	var blocking []agent.Problem
+	for _, p := range st.Problems {
+		if !p.Warning && (p.Area == agent.AreaInstall || p.Area == agent.AreaLogin) {
+			blocking = append(blocking, p)
+		}
+	}
+	if len(blocking) > 0 || !st.Installed {
+		return &AgentUnavailableError{Agent: drv.Name(), Problems: blocking}
+	}
+	return nil
+}
+
+// dispatchRepo is the repo the worktree goes in: the request's, or the
+// project's repo the ticket is in.
+func dispatchRepo(p config.Project, req DispatchRequest) (config.Repo, error) {
+	if req.Repo.Path != "" {
+		return req.Repo, nil
+	}
+	for _, r := range p.Repos {
+		if strings.EqualFold(r.GitHub.String(), req.Ticket.Repo) {
+			return r, nil
+		}
+	}
+	return config.Repo{}, fmt.Errorf("project %q has no repo %s for the ticket %s", p.Name, req.Ticket.Repo, req.Ticket)
+}
+
+// sessionRepo is the owner/name a session stores: its repo's GitHub name,
+// where its PR is, or the ticket's when the repo has none.
+func sessionRepo(r config.Repo, t tracker.Ticket) string {
+	if r.GitHub.Owner != "" && r.GitHub.Name != "" {
+		return r.GitHub.String()
+	}
+	return t.Repo
+}
+
+// workflowTicket is the ticket as a workflow template names it.
+func workflowTicket(t tracker.Ticket) config.Ticket {
+	cs := make([]config.Comment, len(t.Comments))
+	for i, c := range t.Comments {
+		cs[i] = config.Comment{Author: c.Author, Body: c.Body}
+	}
+	return config.Ticket{Repo: t.Repo, Number: t.Number, Title: t.Title, Body: t.Body, Comments: cs}
+}
