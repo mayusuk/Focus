@@ -27,7 +27,7 @@ import (
 
 // SessionEnv names the variable that tells focus hook and focus done which
 // session they run for. Focus sets it on every session it starts.
-const SessionEnv = "FOCUS_SESSION"
+const SessionEnv = core.SessionEnv
 
 // maxPayload bounds a hook payload read from stdin.
 const maxPayload = 64 << 20
