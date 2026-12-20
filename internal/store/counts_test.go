@@ -1,9 +1,98 @@
 package store
 
 import (
+	"errors"
 	"reflect"
 	"testing"
+	"time"
 )
+
+func TestBacklog(t *testing.T) {
+	s := newStore(t)
+	for _, ss := range []Session{
+		{ID: "a", Project: "p", Repo: "mayusuk/focus", TicketNumber: 2},
+		{ID: "b", Project: "p", Repo: "mayusuk/focus", TicketNumber: 3, Archived: true},
+		// Its ticket left the tracker's list: kept off-list for its row.
+		{ID: "c", Project: "p", Repo: "mayusuk/focus", TicketNumber: 9},
+	} {
+		if _, err := s.InsertSession(ctx, ss); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set := tickets(4, 2, 3, 1)
+	closed := tickets(9)[0]
+	closed.State, closed.OffList = "CLOSED", true
+	if err := s.ReplaceTickets(ctx, "p", append(set, closed), t0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordTicketError(ctx, "p", "gh: HTTP 502", t0.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.Backlog(ctx, "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 2 is dispatched; 3's session is archived, so 3 is back; 9 is off-list.
+	if want := []int{4, 3, 1}; !reflect.DeepEqual(ticketNumbers(got), want) {
+		t.Errorf("Backlog = %v, want %v in board order", ticketNumbers(got), want)
+	}
+	if got.Error != "gh: HTTP 502" || !got.FetchedAt.Equal(t0) {
+		t.Errorf("Backlog freshness: error %q, fetched %v", got.Error, got.FetchedAt)
+	}
+	all, err := s.Tickets(ctx, "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []int{4, 2, 3, 1, 9}; !reflect.DeepEqual(ticketNumbers(all), want) {
+		t.Errorf("Tickets = %v, want every cached ticket %v", ticketNumbers(all), want)
+	}
+
+	// The count is the list's length.
+	tallies, err := s.Tallies(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tallies) != 1 || tallies[0].Backlog != len(got.Tickets) {
+		t.Errorf("Tallies = %+v, want a backlog of %d", tallies, len(got.Tickets))
+	}
+
+	// An off-list ticket stays out once its session is archived.
+	if _, err := s.UpdateSession(ctx, "c", func(ss *Session) error { ss.Archived = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Backlog(ctx, "p"); !reflect.DeepEqual(ticketNumbers(got), []int{4, 3, 1}) {
+		t.Errorf("Backlog after archiving c = %v, want [4 3 1]", ticketNumbers(got))
+	}
+
+	if got, err := s.Backlog(ctx, "none"); err != nil || len(got.Tickets) != 0 {
+		t.Errorf("Backlog of an unknown project = %+v, %v", got, err)
+	}
+}
+
+func TestTicket(t *testing.T) {
+	s := newStore(t)
+	closed := tickets(9)[0]
+	closed.State, closed.OffList = "CLOSED", true
+	if err := s.ReplaceTickets(ctx, "p", append(tickets(1), closed), t0); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Ticket(ctx, "p", "mayusuk/focus", 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := closed
+	want.Project, want.Position, want.FetchedAt, want.Assignees = "p", 1, t0, []string{}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Ticket =\n%+v\nwant\n%+v", got, want)
+	}
+	if _, err := s.Ticket(ctx, "p", "mayusuk/focus", 5); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Ticket of an uncached number: err = %v, want ErrNotFound", err)
+	}
+	if _, err := s.Ticket(ctx, "q", "mayusuk/focus", 1); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Ticket of another project: err = %v, want ErrNotFound", err)
+	}
+}
 
 func TestTallies(t *testing.T) {
 	s := newStore(t)

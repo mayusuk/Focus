@@ -15,7 +15,9 @@ type Tally struct {
 	States map[string]int
 	// Backlog counts the project's cached tickets that no unarchived session
 	// works on (FR-003): a dispatched ticket shows under its session instead,
-	// and returns to the backlog when that session is archived.
+	// and returns to the backlog when that session is archived. Tickets kept
+	// only for a session's row (OffList) never count. Store.Backlog lists
+	// the same tickets.
 	Backlog int
 }
 
@@ -28,9 +30,7 @@ func (s *Store) Tallies(ctx context.Context) ([]Tally, error) {
 		SELECT project, 0, state, COUNT(*) FROM sessions WHERE archived = 0 GROUP BY project, state
 		UNION ALL
 		SELECT t.project, 1, '', COUNT(*) FROM tickets t
-		WHERE NOT EXISTS (
-			SELECT 1 FROM sessions s
-			WHERE s.project = t.project AND s.archived = 0 AND s.repo = t.repo AND s.ticket_number = t.number)
+		WHERE `+inBacklog+`
 		GROUP BY t.project`)
 	if err != nil {
 		return nil, fmt.Errorf("store: counts: %w", err)
