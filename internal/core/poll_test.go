@@ -18,9 +18,9 @@ import (
 	"github.com/mayusuk/focus/internal/tracker"
 )
 
-// fakeTracker answers List from a per-project list or error, and Get from
+// pollTracker answers List from a per-project list or error, and Get from
 // a map, counting the calls.
-type fakeTracker struct {
+type pollTracker struct {
 	mu       sync.Mutex
 	lists    map[string][]tracker.Ticket
 	listErr  map[string]error
@@ -31,12 +31,12 @@ type fakeTracker struct {
 	blocking bool // List waits for its context to end
 }
 
-func newTracker() *fakeTracker {
-	return &fakeTracker{lists: map[string][]tracker.Ticket{}, listErr: map[string]error{},
+func newTracker() *pollTracker {
+	return &pollTracker{lists: map[string][]tracker.Ticket{}, listErr: map[string]error{},
 		tickets: map[tracker.TicketID]tracker.Ticket{}, listed: map[string]int{}}
 }
 
-func (f *fakeTracker) List(ctx context.Context, p config.Project) ([]tracker.Ticket, error) {
+func (f *pollTracker) List(ctx context.Context, p config.Project) ([]tracker.Ticket, error) {
 	f.mu.Lock()
 	f.listed[p.Name]++
 	blocking := f.blocking
@@ -49,7 +49,7 @@ func (f *fakeTracker) List(ctx context.Context, p config.Project) ([]tracker.Tic
 	return list, err
 }
 
-func (f *fakeTracker) Get(_ context.Context, _ config.Project, id tracker.TicketID) (tracker.Ticket, error) {
+func (f *pollTracker) Get(_ context.Context, _ config.Project, id tracker.TicketID) (tracker.Ticket, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.got = append(f.got, id)
@@ -63,19 +63,19 @@ func (f *fakeTracker) Get(_ context.Context, _ config.Project, id tracker.Ticket
 	return t, nil
 }
 
-func (f *fakeTracker) set(project string, list []tracker.Ticket, err error) {
+func (f *pollTracker) set(project string, list []tracker.Ticket, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.lists[project], f.listErr[project] = list, err
 }
 
-func (f *fakeTracker) Listed(project string) int {
+func (f *pollTracker) Listed(project string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.listed[project]
 }
 
-func (f *fakeTracker) Got() []tracker.TicketID {
+func (f *pollTracker) Got() []tracker.TicketID {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]tracker.TicketID(nil), f.got...)
