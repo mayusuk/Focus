@@ -52,10 +52,9 @@ type (
 		err      error
 	}
 	// jumpFound lists the Blocked and Failed sessions, longest waiting
-	// first, for b; after is the session b moves on from.
+	// first, for b.
 	jumpFound struct {
 		sessions []store.Session
-		after    string
 		err      error
 	}
 )
@@ -95,7 +94,7 @@ func (v *ProjectView) attach(m *Model) tea.Cmd {
 // output are not passed on.
 type attachExec struct{ run func() error }
 
-func (e attachExec) Run() error         { return e.run() }
+func (e attachExec) Run() error        { return e.run() }
 func (attachExec) SetStdin(io.Reader)  {}
 func (attachExec) SetStdout(io.Writer) {}
 func (attachExec) SetStderr(io.Writer) {}
@@ -125,29 +124,37 @@ func (v *ProjectView) receiveAttach(m *Model, msg tea.Msg) tea.Cmd {
 	return nil
 }
 
-// jump lists the Blocked and Failed sessions off the UI goroutine; b moves
-// on from the selected session when the Project view shows one of them.
+// jump lists the Blocked and Failed sessions off the UI goroutine, for
+// receiveJump.
 func (v *ProjectView) jump(m *Model) tea.Cmd {
 	st := m.Store()
 	if st == nil {
 		m.Inform(NothingBlockedText)
 		return nil
 	}
-	after := ""
-	if m.Current().ID() == Project {
-		if id, pending := strings.CutPrefix(v.selectKey, "session:"); pending && id != "" {
-			// A jump not yet shown: move on from it.
-			after = id
-		} else if r, ok := v.selectedSession(); ok {
-			after = r.sd.session.ID
-		}
-	}
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
 		defer cancel()
 		ss, err := blockedSessions(ctx, st)
-		return jumpFound{sessions: ss, after: after, err: err}
+		return jumpFound{sessions: ss, err: err}
 	}
+}
+
+// jumpedFrom is the session b moves on from: the one the Project view
+// shows selected, or is about to, as after a b whose view hasn't loaded
+// yet. It is empty in the other views, where b starts from the longest
+// waiting.
+func (v *ProjectView) jumpedFrom(m *Model) string {
+	if m.Current().ID() != Project {
+		return ""
+	}
+	if id, pending := strings.CutPrefix(v.selectKey, "session:"); pending && id != "" {
+		return id
+	}
+	if r, ok := v.selectedSession(); ok {
+		return r.sd.session.ID
+	}
+	return ""
 }
 
 // blockedSessions are the sessions that are Blocked or Failed, in every
@@ -184,9 +191,12 @@ func (v *ProjectView) receiveJump(m *Model, msg jumpFound) tea.Cmd {
 		m.Inform(NothingBlockedText)
 		return nil
 	}
+	// The session to move on from is read now, not when b was pressed, so
+	// a second b before the first one's list came moves on from the first.
+	after := v.jumpedFrom(m)
 	next := msg.sessions[0]
 	for i, s := range msg.sessions {
-		if s.ID == msg.after {
+		if s.ID == after {
 			next = msg.sessions[(i+1)%len(msg.sessions)]
 			break
 		}
