@@ -47,6 +47,55 @@ elif ! command -v tmux >/dev/null 2>&1; then
 	exit 1
 fi
 
+# annotate_failures turns a failed go test's output into GitHub Actions error
+# annotations, at most 10 of up to 40 lines each. Annotations can be read
+# through the API (gh api repos/<owner>/<repo>/check-runs/<job id>/annotations),
+# where a job's log may not be: a sandboxed agent-loop run can reach
+# api.github.com but not the hosts that store the logs.
+annotate_failures() {
+	local log="$1" chunk="" n=0 count=0 line
+	flush() {
+		[ -z "$chunk" ] && return 0
+		count=$((count + 1))
+		chunk="${chunk//'%'/%25}"
+		chunk="${chunk//$'\r'/%0D}"
+		chunk="${chunk//$'\n'/%0A}"
+		echo "::error title=go test failed (part $count)::$chunk"
+		chunk=""
+		n=0
+	}
+	# Passing packages and download notes say nothing about the failure.
+	while IFS= read -r line; do
+		chunk+="$line"$'\n'
+		n=$((n + 1))
+		if [ "$n" -ge 40 ]; then
+			flush
+			[ "$count" -ge 10 ] && return 0
+		fi
+	done < <(grep -Ev $'^(ok  \t|\\?   \t|go: downloading )' "$log" | cut -c1-500)
+	flush
+}
+
+# run_tests runs go test with the given arguments. In GitHub Actions it also
+# reports a failure as annotations (annotate_failures).
+run_tests() {
+	if [ "${GITHUB_ACTIONS:-}" != "true" ]; then
+		go test "$@"
+		return
+	fi
+	local log status
+	log="$(mktemp)"
+	set +e
+	go test "$@" 2>&1 | tee "$log"
+	status=${PIPESTATUS[0]}
+	set -e
+	if [ "$status" -ne 0 ]; then
+		annotate_failures "$log"
+	fi
+	rm -f "$log"
+	return "$status"
+}
+
 echo "== gofmt"
 unformatted="$(gofmt -l .)"
 if [ -n "$unformatted" ]; then
@@ -67,7 +116,7 @@ echo "== go build without cgo"
 CGO_ENABLED=0 go build ./...
 
 echo "== go test"
-go test ${tags[@]+"${tags[@]}"} -race -count=1 ./...
+run_tests ${tags[@]+"${tags[@]}"} -race -count=1 ./...
 
 if [ "$stress" -gt 0 ]; then
 	base="${CHECK_BASE:-origin/main}"
@@ -85,6 +134,6 @@ if [ "$stress" -gt 0 ]; then
 		echo "== stress: no Go package changed since $base"
 	else
 		echo "== stress: ${pkgs[*]}, $stress runs each"
-		go test ${tags[@]+"${tags[@]}"} -race -count="$stress" "${pkgs[@]}"
+		run_tests ${tags[@]+"${tags[@]}"} -race -count="$stress" "${pkgs[@]}"
 	fi
 fi

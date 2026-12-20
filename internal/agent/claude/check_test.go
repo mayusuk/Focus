@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -95,10 +96,10 @@ func TestCheckMissing(t *testing.T) {
 	if len(st.Problems) != 2 {
 		t.Fatalf("problems: %+v, want not installed and no hooks", st.Problems)
 	}
-	if p := st.Problems[0]; !strings.Contains(p.Message, "not installed") || !strings.Contains(p.Fix, "install") {
+	if p := st.Problems[0]; p.Area != agent.AreaInstall || !strings.Contains(p.Message, "not installed") || !strings.Contains(p.Fix, "install") {
 		t.Errorf("problem %+v", p)
 	}
-	if p := st.Problems[1]; !strings.Contains(p.Message, "hooks") || p.Fix != fixHooks {
+	if p := st.Problems[1]; p.Area != agent.AreaHooks || !strings.Contains(p.Message, "hooks") || p.Fix != fixHooks {
 		t.Errorf("problem %+v", p)
 	}
 }
@@ -116,7 +117,8 @@ func TestCheckLoggedOut(t *testing.T) {
 	if !st.Installed || st.LoggedIn || !st.HooksInstalled {
 		t.Errorf("Check = %+v", st)
 	}
-	if len(st.Problems) != 1 || st.Problems[0].Message != "Claude Code is not logged in" || st.Problems[0].Fix != "Run `claude` once and log in" {
+	if len(st.Problems) != 1 || st.Problems[0].Area != agent.AreaLogin || st.Problems[0].Warning ||
+		st.Problems[0].Message != "Claude Code is not logged in" || st.Problems[0].Fix != "Run `claude` once and log in" {
 		t.Errorf("problems: %+v", st.Problems)
 	}
 }
@@ -128,7 +130,8 @@ func TestCheckLoginUnknown(t *testing.T) {
 		"claude auth status --json": {err: exitError(t, 1)},
 	})
 	st, _ := d.Check(context.Background())
-	if st.LoggedIn || len(st.Problems) != 1 || !strings.Contains(st.Problems[0].Message, "couldn't tell") ||
+	if st.LoggedIn || len(st.Problems) != 1 || st.Problems[0].Area != agent.AreaLogin || !st.Problems[0].Warning ||
+		!strings.Contains(st.Problems[0].Message, "couldn't tell") ||
 		!strings.Contains(st.Problems[0].Fix, "claude update") {
 		t.Errorf("Check = %+v", st)
 	}
@@ -140,7 +143,8 @@ func TestCheckVersionFails(t *testing.T) {
 		"claude auth status --json": {out: loggedIn},
 	})
 	st, _ := d.Check(context.Background())
-	if !st.Installed || !st.LoggedIn || len(st.Problems) != 1 || !strings.Contains(st.Problems[0].Message, "exit status 3") {
+	if !st.Installed || !st.LoggedIn || len(st.Problems) != 1 || st.Problems[0].Area != agent.AreaInstall || !st.Problems[0].Warning ||
+		!strings.Contains(st.Problems[0].Message, "exit status 3") {
 		t.Errorf("Check = %+v", st)
 	}
 }
@@ -151,10 +155,27 @@ func TestCheckHooksProblems(t *testing.T) {
 		"claude auth status --json": {out: loggedIn},
 	}
 	// Hooks for another focus binary count as missing: they must point at
-	// this one.
+	// this one, and the problem names the one they run, so a focus that
+	// moved is caught.
 	d := checkDriver(t, true, results)
 	d.FocusBin = "/usr/local/bin/focus"
 	st, _ := d.Check(context.Background())
+	want := "Focus's hooks in " + d.SettingsFile + " run " + focusBin + ", not this focus (/usr/local/bin/focus)"
+	if st.HooksInstalled || messages(problemMessages(st.Problems)) != want ||
+		st.Problems[0].Area != agent.AreaHooks || !strings.Contains(st.Problems[0].Fix, "focus hooks install") {
+		t.Errorf("Check = %+v, want the problem %q", st, want)
+	}
+
+	// Only some of the hooks: one event's entry is gone.
+	d = checkDriver(t, true, results)
+	settings, err := os.ReadFile(d.SettingsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(d.SettingsFile, bytes.Replace(settings, []byte(`"Stop":`), []byte(`"Stopped":`), 1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, _ = d.Check(context.Background())
 	if st.HooksInstalled || messages(problemMessages(st.Problems)) != "Focus's hooks are not all in "+d.SettingsFile {
 		t.Errorf("Check = %+v", st)
 	}
@@ -176,7 +197,7 @@ func TestCheckHooksProblems(t *testing.T) {
 	d = checkDriver(t, true, results)
 	d.FocusBin = ""
 	st, _ = d.Check(context.Background())
-	if st.HooksInstalled || len(st.Problems) != 1 {
+	if st.HooksInstalled || len(st.Problems) != 1 || !st.Problems[0].Warning {
 		t.Errorf("Check = %+v", st)
 	}
 }

@@ -47,4 +47,6 @@ The integration tests drive real tmux on pseudo-terminals and are built only wit
 
 Use `--unit` in an agent-loop run. Its Claude Code sandbox denies pseudo-terminals and Unix sockets, so tmux can't run there even when it's installed. CI runs the integration tests on every pull request.
 
+When tests fail in CI, `scripts/check.sh` also reports their output as error annotations on the `test` job. The sandbox can't reach the hosts that store job logs, but it can read the annotations through the API: `gh api repos/mayusuk/Focus/check-runs/<job id>/annotations`, where `gh run view <run id> --json jobs` gives the job ID.
+
 The specs were exported from their working copies in Claude Docs on 2026-11-15.
