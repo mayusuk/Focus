@@ -1,11 +1,13 @@
 // Command focus is the Focus binary. Phase 1 builds it up a command at a
-// time (plan.md, Source layout; Commands): so far it has --version, the
-// hooks that agents and tmux call (focus hook claude, focus hook tmux),
-// focus done, focus status, focus doctor, and focus hooks install and remove.
-// The TUI and the other subcommands come with their tasks.
+// time (plan.md, Source layout; Commands): so far it has the TUI (focus
+// with no arguments), --version, the hooks that agents and tmux call (focus
+// hook claude, focus hook tmux), focus done, focus status, focus doctor,
+// and focus hooks install and remove. The other subcommands come with their
+// tasks.
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -15,6 +17,7 @@ import (
 	"github.com/mayusuk/focus/internal/codehost"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/ghcli"
+	"github.com/mayusuk/focus/internal/tui"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -53,12 +56,16 @@ type app struct {
 	// the real commands when nil.
 	runCmd core.CommandRunner
 	gh     ghcli.Runner
+	// getenv reads the environment, for the TUI's start-up check of $TMUX.
+	getenv func(string) string
+	// runTUI runs the TUI once its start-up checks pass; tui.Run when nil.
+	runTUI func(context.Context, tui.RunOptions) error
 }
 
 func newApp() *app {
 	return &app{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, now: time.Now, capture: tmuxCapture,
 		holdDeadline: time.Duration(claude.PermissionTimeout)*time.Second - core.HoldMargin, ppid: os.Getppid,
-		focusBin: executable}
+		focusBin: executable, getenv: os.Getenv}
 }
 
 // Exit codes. A hook never exits 2: Claude Code reads 2 from a hook as
@@ -76,32 +83,33 @@ func (a *app) run(args []string) int {
 		fmt.Fprintf(a.stdout, "focus %s\n", version)
 		return exitOK
 	}
-	if len(args) > 0 {
-		switch args[0] {
-		case "hook":
-			return a.hookCommand(args[1:])
-		case "done":
-			if len(args) == 1 {
-				return a.done()
-			}
-			fmt.Fprintln(a.stderr, "usage: focus done")
-			return exitUsage
-		case "doctor":
-			if len(args) == 1 {
-				return a.doctor()
-			}
-			fmt.Fprintln(a.stderr, "usage: focus doctor")
-			return exitUsage
-		case "hooks":
-			return a.hooksCommand(args[1:])
-		case "status":
-			if len(args) == 1 {
-				return a.status()
-			}
-			fmt.Fprintln(a.stderr, "usage: focus status")
-			return exitUsage
-		}
+	if len(args) == 0 {
+		return a.openTUI()
 	}
-	fmt.Fprintln(a.stderr, "focus: not built yet; this build has only --version, hook, done, status, doctor and hooks")
+	switch args[0] {
+	case "hook":
+		return a.hookCommand(args[1:])
+	case "done":
+		if len(args) == 1 {
+			return a.done()
+		}
+		fmt.Fprintln(a.stderr, "usage: focus done")
+		return exitUsage
+	case "doctor":
+		if len(args) == 1 {
+			return a.doctor()
+		}
+		fmt.Fprintln(a.stderr, "usage: focus doctor")
+		return exitUsage
+	case "hooks":
+		return a.hooksCommand(args[1:])
+	case "status":
+		if len(args) == 1 {
+			return a.status()
+		}
+		fmt.Fprintln(a.stderr, "usage: focus status")
+		return exitUsage
+	}
+	fmt.Fprintln(a.stderr, "focus: not built yet; this build has only the TUI (focus alone), --version, hook, done, status, doctor and hooks")
 	return exitUsage
 }
