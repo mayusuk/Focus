@@ -257,7 +257,7 @@ func settled(r store.Request) (Outcome, bool) {
 // returns.
 func Answer(ctx context.Context, st *store.Store, drivers Drivers, requestID string, allow bool, note string, at time.Time) (store.Session, error) {
 	r, err := st.GetRequest(ctx, requestID)
-	if errors.Is(err, store.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) || (err == nil && r.Kind != store.RequestKindPermission) {
 		return store.Session{}, ErrNotWaiting
 	}
 	if err != nil {

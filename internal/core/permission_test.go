@@ -173,6 +173,17 @@ func TestAnswerRefusesWhatIsNotWaiting(t *testing.T) {
 	if _, err := f.answer("never-held", true, ""); !errors.Is(err, ErrNotWaiting) {
 		t.Errorf("answer to an unknown request: %v, want ErrNotWaiting", err)
 	}
+	// A held request of another kind, such as a focus open request, is
+	// not a permission the panel can answer.
+	if _, err := f.st.InsertRequest(ctx, store.Request{ID: "open-1", Session: f.id, Kind: "open"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.answer("open-1", true, ""); !errors.Is(err, ErrNotWaiting) {
+		t.Errorf("answer to an open request: %v, want ErrNotWaiting", err)
+	}
+	if got := f.status("open-1"); got != store.RequestHeld {
+		t.Errorf("the open request is %q, want held still", got)
+	}
 
 	// Released before an attach, then answered late.
 	f.hold(permission("Bash", "req-1"))
