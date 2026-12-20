@@ -208,6 +208,23 @@ func (m *Model) Back() (tea.Cmd, bool) {
 	return m.reload(false), true
 }
 
+// GoTo shows view id: it goes back to it when it is in the router's
+// history, as from the Diff view to the Project view, and opens it on top
+// otherwise. Either way its data loads.
+func (m *Model) GoTo(id ViewID) tea.Cmd {
+	if _, ok := m.views[id]; !ok {
+		m.Fail(fmt.Sprintf("There is no %s view", id))
+		return nil
+	}
+	for i, v := range m.stack {
+		if v == id {
+			m.stack = m.stack[:i+1]
+			return m.reload(false)
+		}
+	}
+	return m.Open(id)
+}
+
 // FocusedPane returns the current view's focused pane.
 func (m *Model) FocusedPane() *Pane {
 	v := m.Current()

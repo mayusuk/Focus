@@ -26,5 +26,5 @@
 │   ○ #4 Dark mode for the settings page                      acme/web ││                                              │
 │                                                                      ││                                              │
 ╰──────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯
-Enter peek  s stop  m mark done  f filter backlog  R refresh backlog  j down  k up  / search  z zoom  Esc back
+Enter peek  s stop  m mark done  b next blocked  f filter backlog  R refresh backlog  j down  k up  / search  z zoom
  NORMAL  api                                                                             Blocked 5 (1 failed) · Review 1

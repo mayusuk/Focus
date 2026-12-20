@@ -26,5 +26,5 @@
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
-Enter peek  r reply  s stop  m mark done  f filter backlog  R refresh backlog  j down  k up  / search  z zoom  Esc back  : command
+Enter peek  r reply  s stop  m mark done  b next blocked  f filter backlog  R refresh backlog  j down  k up  / search  z zoom  Esc back  : command
  NORMAL  api                                                                                                                                                                        Blocked 0 · Review 1

@@ -573,12 +573,13 @@ func TestPeekHints(t *testing.T) {
 		row  string
 		want []string
 	}{
-		{"perm", []string{"peek", "approve", "deny", "stop", "mark-done", "diff", "filter"}},
-		{"ask", []string{"peek", "reply", "stop", "mark-done", "diff", "filter"}},
-		{"review", []string{"peek", "reply", "stop", "mark-done", "diff", "filter"}},
-		{"working", []string{"peek", "stop", "mark-done", "diff", "filter"}},
-		{"stopped", []string{"peek", "mark-done", "dispatch", "diff", "filter"}},
-		{"done", []string{"peek", "dispatch", "diff", "filter"}},
+		// perm and ask have no tmux target in these tests, so no attach.
+		{"perm", []string{"peek", "approve", "deny", "stop", "mark-done", "diff", "jump-next-blocked", "filter"}},
+		{"ask", []string{"peek", "reply", "stop", "mark-done", "diff", "jump-next-blocked", "filter"}},
+		{"review", []string{"peek", "reply", "attach", "stop", "mark-done", "diff", "jump-next-blocked", "filter"}},
+		{"working", []string{"peek", "attach", "stop", "mark-done", "diff", "jump-next-blocked", "filter"}},
+		{"stopped", []string{"peek", "mark-done", "dispatch", "diff", "jump-next-blocked", "filter"}},
+		{"done", []string{"peek", "dispatch", "diff", "jump-next-blocked", "filter"}},
 	} {
 		selectRow(p, v, "session:"+tc.row)
 		p.look(func(m *Model) {

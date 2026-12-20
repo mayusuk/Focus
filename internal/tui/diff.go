@@ -218,7 +218,7 @@ func (v *DiffView) Actions() []Action {
 
 // Hints put the view's own actions first.
 func (v *DiffView) Hints() []string {
-	return []string{"open-file", "down", "up", "next-hunk", "prev-hunk", "diff-next-page", "switch-diff", "send-check", "refresh-diff", "close-diff", "zoom", "search"}
+	return []string{"open-file", "down", "up", "next-hunk", "prev-hunk", "diff-next-page", "switch-diff", "send-check", "refresh-diff", "close-diff", "jump-next-blocked", "zoom", "search"}
 }
 
 // diffData is what Load reads: the session and its branch's cached pull

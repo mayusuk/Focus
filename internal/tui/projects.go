@@ -135,7 +135,7 @@ func (v *ProjectsView) Hints() []string {
 	if v.cfgErr != nil || (v.cfgRead && len(v.projects()) == 0) {
 		return append(hints, "edit-config", "doctor", "command-line", "quit")
 	}
-	return append(hints, "open-project", "down", "up", "edit-config", "doctor", "search", "command-line", "quit")
+	return append(hints, "open-project", "jump-next-blocked", "down", "up", "edit-config", "doctor", "search", "command-line", "quit")
 }
 
 // Load reads the counts and every project's backlog freshness.

@@ -80,6 +80,10 @@ func (v *ProjectView) Receive(m *Model, msg tea.Msg) tea.Cmd {
 		}
 	case dispatchDone:
 		return v.dispatched(m, msg)
+	case attachChecked, attachDone:
+		return v.receiveAttach(m, msg)
+	case jumpFound:
+		return v.receiveJump(m, msg)
 	}
 	return nil
 }
