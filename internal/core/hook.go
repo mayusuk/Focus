@@ -49,8 +49,8 @@ func (h *Hook) now() time.Time {
 
 // Agent records a hook call from the agent of session id, as its driver
 // parsed it. A turn that ended, or an agent that exited cleanly, gets its
-// finish signal checked before the recompute. A PermissionRequest is only
-// recorded here; holding it for the panel is the permission-hold task's.
+// finish signal checked before the recompute. A PermissionRequest to be held
+// for the panel goes through Permission, which calls Agent.
 func (h *Hook) Agent(ctx context.Context, id string, e agent.Event) (Result, error) {
 	if _, err := h.Store.AppendEvent(ctx, AgentEvent(id, e, h.now())); err != nil {
 		return Result{}, err

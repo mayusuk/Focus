@@ -70,6 +70,19 @@ func recompute(r store.Reader, drivers Drivers, ss *store.Session, now time.Time
 	}
 	f.PRMerged = pr != nil && (pr.Merged || pr.State == string(codehost.Merged))
 
+	// The rules keep one pending permission, which any answer, release or
+	// tool event clears. A session can hold several at once, so one still
+	// held keeps it Blocked: permission after another is answered.
+	held, err := r.HeldRequests(ss.ID)
+	if err != nil {
+		return err
+	}
+	pending := stillHeld(evs, held)
+	if f.Permission == nil && len(pending) > 0 {
+		f.Permission = &rules.PendingPermission{Tool: heldFrom(pending[0]).Tool}
+		f.MidTurn, f.TurnEnded = true, false
+	}
+
 	// A finish check that could not tell keeps the session Blocked: unclear
 	// until something settles it: a later check, or for pr, the TUI's poll
 	// storing the pull request after the failure (plan.md, Finish signals).
@@ -92,7 +105,7 @@ func recompute(r store.Reader, drivers Drivers, ss *store.Session, now time.Time
 	ss.State, ss.Reason = StateName(status.State), ReasonName(status.Reason)
 	ss.Waiting = nil
 	ss.LastOutput = ""
-	if w, ok := waitingFor(status, f, evs, hint); ok {
+	if w, ok := waitingFor(status, f, evs, pending, hint); ok {
 		ss.Waiting = mustJSON(w)
 	}
 	if status.State == rules.Failed {
@@ -186,7 +199,9 @@ func checkHint(d Details) string {
 
 // waitingFor is what a Blocked or Failed session waits on; false for any
 // other state.
-func waitingFor(status rules.Status, f rules.Facts, evs []decoded, hint string) (Waiting, bool) {
+// A permission names the oldest request still held, or else the latest
+// asked.
+func waitingFor(status rules.Status, f rules.Facts, evs []decoded, held []store.Request, hint string) (Waiting, bool) {
 	var w Waiting
 	switch status.State {
 	case rules.Failed:
@@ -204,8 +219,11 @@ func waitingFor(status rules.Status, f rules.Facts, evs []decoded, hint string) 
 			w.Question = e.Details.Message
 		}
 	case rules.Permission:
-		if e := last(evs, rules.KindPermissionRequest); e != nil {
-			w.RequestID, w.Tool, w.ToolInput = e.Details.RequestID, e.Details.Tool, e.Details.ToolInput
+		if len(held) > 0 {
+			p := heldFrom(held[0])
+			w.RequestID, w.Tool, w.ToolInput, w.OtherChoices, w.Held = p.RequestID, p.Tool, p.ToolInput, p.OtherChoices, true
+		} else if e := last(evs, rules.KindPermissionRequest); e != nil {
+			w.RequestID, w.Tool, w.ToolInput, w.OtherChoices = e.Details.RequestID, e.Details.Tool, e.Details.ToolInput, e.Details.OtherChoices
 		}
 	case rules.LimitOrLogin:
 		if f.LimitOrLogin != nil {

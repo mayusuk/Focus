@@ -108,6 +108,10 @@ type Event struct {
 	// and its input as the agent sent it.
 	Tool      string
 	ToolInput json.RawMessage
+	// OtherChoices says a permission request's own dialog offers more than
+	// approve and deny, such as "always allow". The panel still approves or
+	// denies it; the other choices need the agent's own dialog (US3.3).
+	OtherChoices bool
 	// Message is the event's text, if it has one: the prompt, a
 	// notification's message, or the agent's last message.
 	Message        string

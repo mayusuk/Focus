@@ -35,6 +35,10 @@ type payload struct {
 	Error string `json:"error"`
 	// Reason is SessionEnd's reason.
 	Reason string `json:"reason"`
+	// PermissionSuggestions are the choices a PermissionRequest's dialog
+	// offers beyond allow and deny, such as an "always allow" rule. It is
+	// kept raw, so a shape Focus doesn't expect never fails the payload.
+	PermissionSuggestions json.RawMessage `json:"permission_suggestions"`
 }
 
 // toolEvents need a tool_name.
@@ -56,7 +60,8 @@ var limits = map[string]rules.LimitKind{
 // The events map onto the facts table (plan.md, Session state engine):
 // UserPromptSubmit starts a turn; PreToolUse and PostToolUse are tool
 // events, so mid-turn; Stop ends the turn, as does an idle_prompt
-// Notification; PermissionRequest is a pending permission; StopFailure is a
+// Notification; PermissionRequest is a pending permission, with
+// OtherChoices when it has permission_suggestions; StopFailure is a
 // limit or login for rate_limit, authentication_failed and billing_error;
 // SessionEnd is a clean exit. A StopFailure with any other error type (a
 // server error, say) still ends the turn, so the session shows Blocked
@@ -161,12 +166,25 @@ func ParseHook(event string, raw []byte) (agent.Event, error) {
 		if e.RequestID == "" {
 			e.RequestID = newRequestID()
 		}
+		// Claude Code offers its suggestions, such as "always allow", in its
+		// own dialog; only allow and deny can come back from the hook.
+		e.OtherChoices = offersChoices(p.PermissionSuggestions)
 	case "SessionEnd":
 		if p.Reason != "clear" && p.Reason != "resume" {
 			e.Kind, e.Exit = rules.KindExit, rules.Exit{Kind: rules.ExitedClean}
 		}
 	}
 	return e, nil
+}
+
+// offersChoices reports whether permission_suggestions offers anything:
+// it is there, and is not null or empty.
+func offersChoices(raw json.RawMessage) bool {
+	switch string(bytes.Join(bytes.Fields(raw), nil)) {
+	case "", "null", "[]", "{}", `""`, "false":
+		return false
+	}
+	return true
 }
 
 // known reports whether ParseHook maps the event, which is every event

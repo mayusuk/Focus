@@ -41,6 +41,21 @@ func TestEveryWriteBumpsTheCounterOnce(t *testing.T) {
 		{"InsertRequest 2", 1, func() error { _, err := s.InsertRequest(ctx, Request{ID: "r2", Session: "s"}); return err }},
 		{"ClaimRequest", 1, func() error { return wantOK(s.ClaimRequest(ctx, "r1", RequestAllowed, "", t0)) }},
 		{"WithdrawRequest", 1, func() error { return wantOK(s.WithdrawRequest(ctx, "r2", t0)) }},
+		{"InsertRequest 3 and 4", 2, func() error {
+			for _, id := range []string{"r3", "r4"} {
+				if _, err := s.InsertRequest(ctx, Request{ID: id, Session: "s"}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}},
+		{"ReleaseHeld, two held", 1, func() error {
+			ids, err := s.ReleaseHeld(ctx, "s", RequestKindPermission, t0)
+			if err == nil && len(ids) != 2 {
+				err = fmt.Errorf("released %v, want r3 and r4", ids)
+			}
+			return err
+		}},
 		{"PutUI", 1, func() error { return s.PutUI(ctx, UI{PID: 1}) }},
 		{"ClearUI", 1, func() error { return wantOK(s.ClearUI(ctx, 1)) }},
 
@@ -58,6 +73,13 @@ func TestEveryWriteBumpsTheCounterOnce(t *testing.T) {
 		// Writes that change nothing.
 		{"ClaimRequest, already answered", 0, func() error { return wantNotOK(s.ClaimRequest(ctx, "r1", RequestDenied, "", t0)) }},
 		{"WithdrawRequest, already answered", 0, func() error { return wantNotOK(s.WithdrawRequest(ctx, "r1", t0)) }},
+		{"ReleaseHeld, nothing held", 0, func() error {
+			ids, err := s.ReleaseHeld(ctx, "s", RequestKindPermission, t0)
+			if err == nil && len(ids) != 0 {
+				err = fmt.Errorf("released %v, want none", ids)
+			}
+			return err
+		}},
 		{"ClearUI, no record", 0, func() error { return wantNotOK(s.ClearUI(ctx, 1)) }},
 		{"UpdateSessionReading, same state", 0, func() error {
 			_, changed, err := s.UpdateSessionReading(ctx, "s", func(_ Reader, ss *Session) error { ss.State = "blocked"; return nil })

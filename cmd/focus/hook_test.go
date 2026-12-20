@@ -189,22 +189,6 @@ func TestHookClaudeRecordsAndRecomputes(t *testing.T) {
 	}
 }
 
-func TestHookPermissionRequestOnlyRecords(t *testing.T) {
-	h := newHome(t, focusSession("fs-1", config.FinishPR))
-	t.Setenv(SessionEnv, "fs-1")
-	a, stdout, _ := testApp(payload(t, "permission-request-bash.json"))
-	if code := a.run([]string{"hook", "claude"}); code != 0 {
-		t.Fatalf("exit %d", code)
-	}
-	if stdout.Len() != 0 {
-		t.Errorf("stdout %q: with no output the agent shows its own dialog; holding is permission-hold's", stdout)
-	}
-	w := wantStatus(t, h.session("fs-1"), rules.Status{State: rules.Blocked, Reason: rules.Permission})
-	if w.Tool != "Bash" || !strings.HasPrefix(w.RequestID, "focus-") || len(w.ToolInput) == 0 {
-		t.Errorf("waiting %+v, want the tool, its input and a request ID", w)
-	}
-}
-
 // fakeHost answers the pr signal from a function.
 type fakeHost struct {
 	codehost.CodeHost

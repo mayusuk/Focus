@@ -448,9 +448,9 @@ exit
 	r.expect(itWorking, nil)
 
 	r.typeLine("continue")
-	r.expect(itPerm, func(_ store.Session, w core.Waiting, _ []store.Event) bool { return w.Tool == "Bash" })
+	w := r.expectHeld("Bash")
 
-	r.typeLine("y") // the fake agent's own dialog, since focus hook holds nothing yet
+	r.answer(w.RequestID, true, "")
 	r.expect(itLimit, func(_ store.Session, w core.Waiting, _ []store.Event) bool { return w.Limit == "usage limit" })
 
 	r.typeLine("try again")
@@ -474,6 +474,131 @@ exit
 	r.expect(itStopped, func(s store.Session, _ core.Waiting, evs []store.Event) bool {
 		return hasEvent(s, evs, store.SourceAgent, "exit") && hasEvent(s, evs, store.SourceTmux, "exit")
 	})
+}
+
+// TestHookPermissionHold: focus hook holds the fake agent's permission
+// requests for the panel. An approve and a deny through core.Answer reach the
+// agent, which goes back to Working; a release before an attach brings up
+// the agent's own dialog, answered in the pane (US3.2, US3.3, FR-017).
+func TestHookPermissionHold(t *testing.T) {
+	bothWays(t, testPermissionHold)
+}
+
+func testPermissionHold(t *testing.T, viaTmux bool) {
+	r := startAgent(t, viaTmux, "fs-perm", config.FinishDone, `
+prompt
+wait
+permission Bash
+wait
+permission Write
+wait
+permission Bash
+ask All done?
+wait
+`)
+	r.expect(itWorking, turnStarted)
+
+	// Approve from the panel.
+	r.typeLine("go")
+	w := r.expectHeld("Bash")
+	if !w.OtherChoices {
+		t.Error("the Bash request offers \"always allow\", but the panel isn't told")
+	}
+	r.answer(w.RequestID, true, "")
+	r.waitOutput("approved", 1)
+	r.expect(itWorking, answered(w.RequestID))
+
+	// Deny from the panel, with a note.
+	r.typeLine("next")
+	w = r.expectHeld("Write")
+	r.answer(w.RequestID, false, "use notes.md")
+	r.waitOutput("denied (use notes.md)", 1)
+	r.expect(itWorking, answered(w.RequestID))
+
+	// Released before an attach: the agent's own dialog appears.
+	r.typeLine("again")
+	w = r.expectHeld("Bash")
+	r.begin("release for an attach")
+	ids, err := core.Release(context.Background(), r.st, core.Drivers{claude.Name: &claude.Driver{}}, r.id, time.Now())
+	if err != nil || len(ids) != 1 || ids[0] != w.RequestID {
+		t.Fatalf("Release = %v, %v; want %s", ids, err, w.RequestID)
+	}
+	r.waitOutput("Allow Bash? (y/n)", 1)
+	r.expect(itWorking, nil)
+	if _, err := core.Answer(context.Background(), r.st, nil, w.RequestID, true, "", time.Now()); err == nil {
+		t.Error("an answer after the release succeeded")
+	}
+	r.typeLine("y")
+	r.waitOutput("approved", 2)
+	r.expect(itQuestion, asked("All done?"))
+}
+
+// expectHeld waits for Blocked: permission on a request for tool that the
+// panel can answer.
+func (r *agentRun) expectHeld(tool string) core.Waiting {
+	r.t.Helper()
+	s := r.expect(itPerm, func(_ store.Session, w core.Waiting, _ []store.Event) bool { return w.Tool == tool && w.Held })
+	w, err := core.ReadWaiting(s.Waiting)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return w
+}
+
+// answer approves or denies a held request from the panel.
+func (r *agentRun) answer(requestID string, allow bool, note string) {
+	r.t.Helper()
+	r.begin(fmt.Sprintf("answer allow=%v", allow))
+	if _, err := core.Answer(context.Background(), r.st, core.Drivers{claude.Name: &claude.Driver{}}, requestID, allow, note, time.Now()); err != nil {
+		r.t.Fatalf("Answer(%s): %v", requestID, err)
+	}
+}
+
+// answered accepts a session whose request id was answered from the panel.
+func answered(id string) func(store.Session, core.Waiting, []store.Event) bool {
+	return func(s store.Session, _ core.Waiting, evs []store.Event) bool {
+		for _, e := range evs {
+			if e.Kind == "permission-answered" && strings.Contains(string(e.Details), `"request_id":"`+id+`"`) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// output is what the agent has printed: its pane, or its piped output.
+func (r *agentRun) output() string {
+	if !r.viaTmux {
+		return r.out.String()
+	}
+	out, err := r.tmuxOut("capture-pane", "-p", "-t", r.id, "-S", "-200")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return out
+}
+
+// waitOutput waits until a line of the agent's output is text, n times,
+// within stateDeadline of the step.
+func (r *agentRun) waitOutput(text string, n int) {
+	r.t.Helper()
+	deadline := r.stepAt.Add(stateDeadline)
+	for {
+		count := 0
+		for _, l := range strings.Split(r.output(), "\n") {
+			if strings.TrimSpace(l) == text {
+				count++
+			}
+		}
+		if count >= n {
+			r.t.Logf("%-24s -> %-22q shown after %v", r.step, text, time.Since(r.stepAt).Round(time.Millisecond))
+			return
+		}
+		if time.Now().After(deadline) {
+			r.t.Fatalf("%s: want %q shown %d times within %v, saw it %d times", r.step, text, n, stateDeadline, count)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 // TestHookStatesWithDoneFinish: the agent runs focus done, then ends its
