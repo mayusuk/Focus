@@ -449,7 +449,7 @@ func (v *ProjectsView) askHooks(m *Model, p agent.SettingsPatch) tea.Cmd {
 // above draws what sits over the projects: the change waiting for an
 // answer, the checks' problems, and the config's state when it has no
 // projects to show.
-func (v *ProjectsView) above(width int) string {
+func (v *ProjectsView) above(width, _ int) string {
 	var blocks [][]string
 	if v.hooks != nil {
 		blocks = append(blocks, strings.Split(v.hooks.Summary, "\n"))

@@ -1,9 +1,9 @@
 ╭──────────────────────────────────────────────╮╭──────────────────────────────╮
 │ Sessions                                     ││ Peek                         │
-│   Needs you (3)                              ││ The selected session's       │
-│ › ◆ Blocked: permission 3h   #32 Waits thre… ││ latest output will show      │
-│     Wants to use Bash: rm -rf build          ││ here.                        │
-│   ◆ Blocked: permission 25m  #33 Waits 25 m… ││                              │
+│   Needs you (3)                              ││ Enter peeks at the selected  │
+│ › ◆ Blocked: permission 3h   #32 Waits thre… ││ session: its latest output,  │
+│     Wants to use Bash: rm -rf build          ││ or the question or           │
+│   ◆ Blocked: permission 25m  #33 Waits 25 m… ││ permission it waits on.      │
 │     Wants to use Bash: git push              ││                              │
 │   ◆ Blocked: permission 1m   #31 Waits a mi… ││                              │
 │     Wants to use Bash: go test ./...         ││                              │
@@ -26,5 +26,5 @@
 │                                              ││                              │
 │                                              ││                              │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────╯
-d dispatch  f filter backlog  R refresh backlog  j down  k up  / search  z zoom
+Enter peek  s stop  m mark done  f filter backlog  R refresh backlog  j down
  NORMAL  api                                                Blocked 3 · Review 0

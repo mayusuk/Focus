@@ -1,7 +1,7 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
 │ Sessions                                                                                                             ││ Peek                                                                         │
-│   Needs you (3)                                                                                                      ││ The selected session's latest output will show here.                         │
-│ › ◆ Blocked: permission 3h   #32 Waits three hours  acme/api  pr-#32  claude  opus  focus                            ││                                                                              │
+│   Needs you (3)                                                                                                      ││ Enter peeks at the selected session: its latest output, or the question or   │
+│ › ◆ Blocked: permission 3h   #32 Waits three hours  acme/api  pr-#32  claude  opus  focus                            ││ permission it waits on.                                                      │
 │     Wants to use Bash: rm -rf build                                                                                  ││                                                                              │
 │   ◆ Blocked: permission 25m  #33 Waits 25 minutes   acme/api  pr-#33  claude  opus  focus                            ││                                                                              │
 │     Wants to use Bash: git push                                                                                      ││                                                                              │
@@ -26,5 +26,5 @@
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
-d dispatch  f filter backlog  R refresh backlog  j down  k up  / search  z zoom  Esc back  : command
+Enter peek  s stop  m mark done  f filter backlog  R refresh backlog  j down  k up  / search  z zoom  Esc back  : command
  NORMAL  api                                                                                                                                                                        Blocked 3 · Review 0

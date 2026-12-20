@@ -1,0 +1,636 @@
+package tui
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/exp/golden"
+
+	"github.com/mayusuk/focus/internal/core"
+	"github.com/mayusuk/focus/internal/store"
+)
+
+// steerCall is one call of a steering command.
+type steerCall struct {
+	method, id, text string
+}
+
+// fakeSteer stands in for core.Dispatcher's steering commands. It records
+// each call; Approve and Deny settle the request in the store, as Answer
+// does, so the panel lists the requests still held. err, when set, is what
+// every command returns instead.
+type fakeSteer struct {
+	st *store.Store
+
+	mu    sync.Mutex
+	calls []steerCall
+	err   error
+}
+
+func (f *fakeSteer) record(method, id, text string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, steerCall{method, id, text})
+	return f.err
+}
+
+func (f *fakeSteer) Reply(ctx context.Context, id, text string) (store.Session, error) {
+	return store.Session{}, f.record("Reply", id, text)
+}
+
+func (f *fakeSteer) FollowUp(ctx context.Context, id, text string) (store.Session, error) {
+	return store.Session{}, f.record("FollowUp", id, text)
+}
+
+func (f *fakeSteer) Approve(ctx context.Context, requestID string) (store.Session, error) {
+	if err := f.record("Approve", requestID, ""); err != nil {
+		return store.Session{}, err
+	}
+	_, err := f.st.ClaimRequest(ctx, requestID, store.RequestAllowed, "", tNow)
+	return store.Session{}, err
+}
+
+func (f *fakeSteer) Deny(ctx context.Context, requestID, note string) (store.Session, error) {
+	if err := f.record("Deny", requestID, note); err != nil {
+		return store.Session{}, err
+	}
+	_, err := f.st.ClaimRequest(ctx, requestID, store.RequestDenied, note, tNow)
+	return store.Session{}, err
+}
+
+func (f *fakeSteer) Stop(ctx context.Context, id string) (store.Session, error) {
+	return store.Session{}, f.record("Stop", id, "")
+}
+
+func (f *fakeSteer) MarkDone(ctx context.Context, id string) (store.Session, error) {
+	return store.Session{}, f.record("MarkDone", id, "")
+}
+
+func (f *fakeSteer) setErr(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.err = err
+}
+
+func (f *fakeSteer) recorded() []steerCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]steerCall(nil), f.calls...)
+}
+
+// fakeCapture is a pane reader whose output says which target it read,
+// and how many times.
+type fakeCapture struct {
+	mu    sync.Mutex
+	reads map[string]int
+	lines []int
+}
+
+func (c *fakeCapture) capture(target string, lines int) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.reads == nil {
+		c.reads = map[string]int{}
+	}
+	c.reads[target]++
+	c.lines = append(c.lines, lines)
+	if target == "gone" {
+		return "", errors.New("can't find session: gone")
+	}
+	return fmt.Sprintf("$ go test ./...\nok  internal/store\nread %d of %s\n\n", c.reads[target], target), nil
+}
+
+func (c *fakeCapture) count(target string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.reads[target]
+}
+
+// peekStates are everyState with panes for the sessions whose output the
+// panel reads.
+func peekStates() []seeded {
+	out := append([]seeded(nil), everyState...)
+	for i := range out {
+		switch out[i].id {
+		case "working", "review", "stopped", "done":
+			out[i].target = "focus-" + out[i].id
+		case "perm":
+			w := *out[i].waiting
+			w.OtherChoices = true
+			out[i].waiting = &w
+		}
+	}
+	return out
+}
+
+// holdRequests stores held permission requests for session perm: r1, Bash
+// with more choices in its dialog, then r2, an Edit.
+func holdRequests(t *testing.T, st *store.Store) {
+	t.Helper()
+	for i, r := range []struct {
+		id      string
+		payload string
+	}{
+		{"r1", `{"tool":"Bash","tool_input":{"command":"npm test -- --watch=false"},"other_choices":true}`},
+		{"r2", `{"tool":"Edit","tool_input":{"file_path":"internal/tui/peek.go","old_string":"a","new_string":"b"}}`},
+	} {
+		if _, err := st.InsertRequest(ctx, store.Request{ID: r.id, Session: "perm", Kind: store.RequestKindPermission,
+			Payload: r.payload, HeldAt: tNow.Add(time.Duration(i-5) * time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// peekSetup is what a peek test starts with.
+type peekSetup struct {
+	sessions []seeded
+	every    time.Duration
+	size     []int
+}
+
+// startPeek runs the Project view on api with peekStates (or the setup's
+// sessions), perm's two held requests, a fake steer and a fake pane
+// reader.
+func startPeek(t *testing.T, s peekSetup) (*program, *ProjectView, *fakeSteer, *fakeCapture) {
+	t.Helper()
+	st := newStore(t)
+	if s.sessions == nil {
+		s.sessions = peekStates()
+	}
+	seedSessions(t, st, s.sessions...)
+	seedBacklog(t, st, tNow.Add(-time.Minute), s.sessions...)
+	holdRequests(t, st)
+	f, c := &fakeSteer{st: st}, &fakeCapture{}
+	if s.every == 0 {
+		s.every = time.Hour
+	}
+	size := s.size
+	if size == nil {
+		size = []int{120, 30}
+	}
+	p, v := startProject(t, st, ProjectOptions{Steer: f, Capture: c.capture, PeekEvery: s.every}, size...)
+	return p, v, f, c
+}
+
+// waitCalls waits for n steering calls, and returns them.
+func waitCalls(p *program, f *fakeSteer, n int) []steerCall {
+	p.t.Helper()
+	p.waitFor(5*time.Second, fmt.Sprintf("%d steering calls", n), func(m *Model) bool { return len(f.recorded()) >= n })
+	return f.recorded()
+}
+
+// waitScreen waits for the screen to hold text.
+func waitScreen(p *program, text string) string {
+	p.t.Helper()
+	var screen string
+	p.waitFor(5*time.Second, "the screen to show "+text, func(m *Model) bool {
+		screen = stripped(m)
+		return strings.Contains(screen, text)
+	})
+	return screen
+}
+
+// peekText is the peek pane's text, as plain lines without the borders
+// and the list beside it.
+func peekText(p *program) string {
+	p.t.Helper()
+	return peekOf(p.screen())
+}
+
+// peekOf is the peek pane's text on screen.
+func peekOf(screen string) string {
+	var out []string
+	for _, l := range strings.Split(screen, "\n") {
+		parts := strings.Split(l, "││")
+		if len(parts) == 2 {
+			out = append(out, strings.TrimSpace(strings.TrimSuffix(parts[1], "│")))
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// TestPeekGolden snapshots the open panel for each Blocked reason, Failed,
+// Working and Ready for review, at 120 columns, and the closed panel. Run
+// with -update to rewrite the snapshots.
+func TestPeekGolden(t *testing.T) {
+	for _, id := range []string{"closed", "perm", "ask", "limit", "unclear", "failed", "working", "review"} {
+		t.Run(id, func(t *testing.T) {
+			p, v, _, c := startPeek(t, peekSetup{})
+			if id != "closed" {
+				selectRow(p, v, "session:"+id)
+				p.keys("enter")
+			}
+			if id == "working" || id == "review" {
+				p.waitFor(5*time.Second, "the pane's first read", func(m *Model) bool {
+					_, ok := v.peek.output[id]
+					return ok
+				})
+				if c.count("focus-"+id) == 0 {
+					t.Errorf("the pane of %s wasn't read", id)
+				}
+			}
+			out := p.screen()
+			checkSize(t, out, 120, 30)
+			golden.RequireEqual(t, out)
+		})
+	}
+}
+
+// TestPeekShows: what the open panel says for each state, in full: the
+// question, each held request with its keys and the attach hint for more
+// choices (US3.3), the limit and its fix, the unclear hint with focus
+// doctor, a failure's last output, and the latest output of the others.
+func TestPeekShows(t *testing.T) {
+	for _, tc := range []struct {
+		id   string
+		want []string
+	}{
+		{"perm", []string{"Wants to use Bash", "npm test -- --watch=false", MoreChoicesText, "Wants to use Edit",
+			`"file_path": "internal/tui/peek.go"`, "y approve · n deny", "2 permission requests wait"}},
+		{"ask", []string{"Asks:", "Should I keep the old key as an alias?", "r replies"}},
+		{"limit", []string{"Stopped by a usage limit.", "Limit resets at 3pm", "Wait for the limit to reset"}},
+		{"unclear", []string{UnclearText, "No hook call from the agent since the prompt; run focus doctor to check its"}},
+		{"failed", []string{"Exited (exit status 3)", "running tests", "panic: nil map"}},
+		{"working", []string{"$ go test ./...", "read 1 of focus-working"}},
+		{"review", []string{"read 1 of focus-review"}},
+		{"stopped", []string{"read 1 of focus-stopped"}},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			p, v, _, _ := startPeek(t, peekSetup{size: []int{200, 40}})
+			selectRow(p, v, "session:"+tc.id)
+			p.keys("enter")
+			waitScreen(p, tc.want[0])
+			text := peekText(p)
+			for _, w := range tc.want {
+				if !strings.Contains(text, w) {
+					t.Errorf("the panel doesn't say %q:\n%s", w, text)
+				}
+			}
+			if tc.id == "perm" && strings.Count(text, MoreChoicesText) != 1 {
+				t.Errorf("want the attach hint under Bash alone:\n%s", text)
+			}
+		})
+	}
+}
+
+// TestPeekUnclearWithoutDoctorHint: a hint that doesn't name focus doctor
+// still gets the hint to run it (plan.md, rule 11).
+func TestPeekUnclearWithoutDoctorHint(t *testing.T) {
+	s := peekStates()
+	for i := range s {
+		if s[i].id == "unclear" {
+			s[i].waiting = &core.Waiting{Hint: core.HintUnknown}
+		}
+	}
+	p, v, _, _ := startPeek(t, peekSetup{sessions: s, size: []int{200, 40}})
+	selectRow(p, v, "session:unclear")
+	p.keys("enter")
+	waitScreen(p, UnclearText)
+	if text := peekText(p); !strings.Contains(text, DoctorText) {
+		t.Errorf("no focus doctor hint:\n%s", text)
+	}
+}
+
+// TestPeekFollowsTheCursor: Enter opens the panel on the selected session,
+// it follows j and k while open, reads the shown pane again every tick,
+// and Enter or Esc closes it; Esc then goes back as before.
+func TestPeekFollowsTheCursor(t *testing.T) {
+	p, v, _, c := startPeek(t, peekSetup{every: 20 * time.Millisecond, size: []int{200, 40}})
+	selectRow(p, v, "session:review")
+	if strings.Contains(peekText(p), "read ") {
+		t.Fatal("the closed panel read the pane")
+	}
+	if !strings.Contains(peekText(p), "Enter peeks") {
+		t.Errorf("the closed panel doesn't say how to open it:\n%s", peekText(p))
+	}
+	p.keys("enter")
+	waitScreen(p, "of focus-review")
+	p.waitFor(5*time.Second, "the pane to be read again", func(m *Model) bool { return c.count("focus-review") >= 3 })
+	p.keys("j") // Working
+	waitScreen(p, "of focus-working")
+	if text := peekText(p); strings.Contains(text, "focus-review") {
+		t.Errorf("the panel still shows review:\n%s", text)
+	}
+	p.keys("k", "k") // Blocked: permission, the last of Needs you
+	waitScreen(p, "Wants to use Bash")
+
+	c.mu.Lock()
+	for _, n := range c.lines {
+		if n != PeekLines {
+			t.Errorf("read %d lines, want %d", n, PeekLines)
+		}
+	}
+	c.mu.Unlock()
+
+	p.keys("esc")
+	waitScreen(p, "Enter peeks")
+	p.look(func(m *Model) {
+		if v.PeekOpen() || m.Current().ID() != Project {
+			t.Errorf("Esc: open %v, view %s; want the panel closed and the Project view", v.PeekOpen(), m.Current().ID())
+		}
+	})
+	reads := c.count("focus-working")
+	p.keys("enter", "enter")
+	p.look(func(m *Model) {
+		if v.PeekOpen() {
+			t.Error("Enter on the open panel didn't close it")
+		}
+	})
+	time.Sleep(100 * time.Millisecond)
+	if n := c.count("focus-working"); n > reads+1 {
+		t.Errorf("the closed panel kept reading: %d reads after %d", n, reads)
+	}
+}
+
+// TestPeekPaneGone: a pane that can't be read says why, with the last
+// output Focus kept; a session with no pane says it has none.
+func TestPeekPaneGone(t *testing.T) {
+	s := peekStates()
+	for i := range s {
+		switch s[i].id {
+		case "stopped":
+			s[i].target, s[i].output = "gone", "bye\n"
+		case "done":
+			s[i].target = ""
+		}
+	}
+	p, v, _, _ := startPeek(t, peekSetup{sessions: s, size: []int{200, 40}})
+	selectRow(p, v, "session:stopped")
+	p.keys("enter")
+	waitScreen(p, "Couldn't read its output: can't find session: gone")
+	if text := peekText(p); !strings.Contains(text, "bye") {
+		t.Errorf("no last output:\n%s", text)
+	}
+	p.keys("j")
+	waitScreen(p, "Focus has no pane for this session")
+}
+
+// TestPeekReply: r types a reply to a Blocked session, which Enter sends
+// to Reply (US3.1); on a Ready for review session it is a follow-up, sent
+// to FollowUp (US4.6). Esc sends nothing, and neither does empty text.
+func TestPeekReply(t *testing.T) {
+	p, v, f, _ := startPeek(t, peekSetup{})
+	selectRow(p, v, "session:ask")
+	p.keys("r")
+	waitScreen(p, "reply to #14:")
+	p.keys("esc")
+	waitMessage(p, "Nothing sent")
+	p.keys("r", "enter")
+	waitMessage(p, "Nothing sent: the text is empty")
+
+	p.keys("r")
+	p.typeText("Yes, keep it for a release")
+	p.keys("enter")
+	calls := waitCalls(p, f, 1)
+	if want := (steerCall{"Reply", "ask", "Yes, keep it for a release"}); calls[0] != want {
+		t.Errorf("call %+v, want %+v", calls[0], want)
+	}
+	waitMessage(p, "Sent the reply to #14")
+
+	selectRow(p, v, "session:review")
+	p.keys("r")
+	waitScreen(p, "follow up on #18:")
+	p.typeText("Add a test for the empty list")
+	p.keys("enter")
+	calls = waitCalls(p, f, 2)
+	if want := (steerCall{"FollowUp", "review", "Add a test for the empty list"}); calls[1] != want {
+		t.Errorf("call %+v, want %+v", calls[1], want)
+	}
+	waitMessage(p, "Sent the follow-up to #18")
+	if len(f.recorded()) != 2 {
+		t.Errorf("calls %+v", f.recorded())
+	}
+}
+
+// TestPeekAnswersOneAtATime: two held requests are listed; y approves the
+// oldest, which then leaves the panel, and n with a note denies the next
+// (US3.1, FR-017).
+func TestPeekAnswersOneAtATime(t *testing.T) {
+	p, v, f, _ := startPeek(t, peekSetup{size: []int{200, 40}})
+	selectRow(p, v, "session:perm")
+	p.keys("enter")
+	waitScreen(p, "Wants to use Edit")
+	p.keys("y")
+	calls := waitCalls(p, f, 1)
+	if want := (steerCall{"Approve", "r1", ""}); calls[0] != want {
+		t.Errorf("call %+v, want %+v", calls[0], want)
+	}
+	waitMessage(p, "Approved Bash for #12")
+	p.waitFor(5*time.Second, "r1 to leave the panel", func(m *Model) bool {
+		return !strings.Contains(peekOf(stripped(m)), "Wants to use Bash")
+	})
+	if text := peekText(p); !strings.Contains(text, "A permission request waits") || !strings.Contains(text, "Wants to use Edit") {
+		t.Errorf("want r2 alone:\n%s", text)
+	}
+
+	p.keys("n")
+	waitScreen(p, "Deny Edit for #12. Note (optional):")
+	p.typeText("Edit the test instead")
+	p.keys("enter")
+	calls = waitCalls(p, f, 2)
+	if want := (steerCall{"Deny", "r2", "Edit the test instead"}); calls[1] != want {
+		t.Errorf("call %+v, want %+v", calls[1], want)
+	}
+	waitMessage(p, "Denied Edit for #12")
+}
+
+// TestPeekChoosesARequest: in the panel's pane, j selects the second
+// request, which y then approves; n with no note denies with none, and Esc
+// on the note denies nothing.
+func TestPeekChoosesARequest(t *testing.T) {
+	p, v, f, _ := startPeek(t, peekSetup{size: []int{200, 40}})
+	selectRow(p, v, "session:perm")
+	p.keys("enter")
+	waitScreen(p, "Wants to use Edit")
+	p.keys("ctrl+w", "j")
+	p.keys("n", "esc")
+	waitMessage(p, "Nothing denied")
+	p.keys("y")
+	calls := waitCalls(p, f, 1)
+	if want := (steerCall{"Approve", "r2", ""}); calls[0] != want {
+		t.Errorf("call %+v, want %+v", calls[0], want)
+	}
+	p.waitFor(5*time.Second, "r2 to leave the panel", func(m *Model) bool {
+		return !strings.Contains(peekOf(stripped(m)), "Wants to use Edit")
+	})
+	p.keys("n", "enter")
+	calls = waitCalls(p, f, 2)
+	if want := (steerCall{"Deny", "r1", ""}); calls[1] != want {
+		t.Errorf("call %+v, want %+v", calls[1], want)
+	}
+}
+
+// TestPeekKeysFromARow: with the panel closed, the keys work on the
+// selected row (FR-038): y approves the oldest request, and m marks the
+// session done.
+func TestPeekKeysFromARow(t *testing.T) {
+	p, v, f, _ := startPeek(t, peekSetup{})
+	selectRow(p, v, "session:perm")
+	p.keys("y")
+	waitCalls(p, f, 1)
+	selectRow(p, v, "session:working")
+	p.keys("m")
+	calls := waitCalls(p, f, 2)
+	want := []steerCall{{"Approve", "r1", ""}, {"MarkDone", "working", ""}}
+	if !slices.Equal(calls, want) {
+		t.Errorf("calls %+v, want %+v", calls, want)
+	}
+	waitMessage(p, "Marked #19 done")
+	p.look(func(m *Model) {
+		if v.PeekOpen() {
+			t.Error("a key from the row opened the panel")
+		}
+	})
+}
+
+// TestPeekStopAsksFirst: s asks before it stops (US3.6); only y or yes
+// stops.
+func TestPeekStopAsksFirst(t *testing.T) {
+	p, v, f, _ := startPeek(t, peekSetup{})
+	selectRow(p, v, "session:working")
+	for _, answer := range []string{"", "n", "maybe"} {
+		p.keys("s")
+		waitScreen(p, fmt.Sprintf(StopQuestion, "#19"))
+		p.typeText(answer)
+		p.keys("enter")
+		waitMessage(p, "Nothing stopped")
+	}
+	p.keys("s", "esc")
+	waitMessage(p, "Nothing stopped")
+	if calls := f.recorded(); len(calls) != 0 {
+		t.Fatalf("stopped without a yes: %+v", calls)
+	}
+	p.keys("s")
+	p.typeText("yes")
+	p.keys("enter")
+	calls := waitCalls(p, f, 1)
+	if want := (steerCall{"Stop", "working", ""}); calls[0] != want {
+		t.Errorf("call %+v, want %+v", calls[0], want)
+	}
+	waitMessage(p, "Stopped #19; its worktree and branch stay")
+}
+
+// TestPeekRefusesWhatDoesntApply: an action that doesn't apply to the
+// session's state says why and calls nothing, and its hint doesn't show.
+func TestPeekRefusesWhatDoesntApply(t *testing.T) {
+	for _, tc := range []struct {
+		row, key, action, want string
+	}{
+		{"working", "r", "reply", "Reply works on a Blocked or Ready for review session; #19 is Working"},
+		{"failed", "r", "reply", "Reply works on a Blocked or Ready for review session; #17 is Failed"},
+		{"perm", "r", "reply", "#12 waits on a permission prompt: y approves it, n denies it, or attach with a to answer it"},
+		{"ask", "y", "approve", "#14 has no permission prompt to approve; it is Blocked: question"},
+		{"review", "n", "deny", "#18 has no permission prompt to deny; it is Ready for review"},
+		{"stopped", "s", "stop", "#20 is already stopped"},
+		{"done", "s", "stop", "#21 is done; there is nothing to stop"},
+		{"done", "m", "mark-done", "#21 is already done"},
+		{"ticket", "r", "reply", "Select a session to reply to it"},
+	} {
+		t.Run(tc.row+"-"+tc.action, func(t *testing.T) {
+			p, v, f, _ := startPeek(t, peekSetup{size: []int{300, 30}})
+			key := "session:" + tc.row
+			if tc.row == "ticket" {
+				key = "ticket:acme/api#3"
+			}
+			selectRow(p, v, key)
+			p.look(func(m *Model) {
+				if slices.Contains(v.Hints(), tc.action) {
+					t.Errorf("hints %v show %s", v.Hints(), tc.action)
+				}
+			})
+			p.keys(tc.key)
+			waitMessage(p, tc.want)
+			p.look(func(m *Model) {
+				if m.Mode() != Normal {
+					t.Error("a refused action opened a line to type in")
+				}
+			})
+			if calls := f.recorded(); len(calls) != 0 {
+				t.Errorf("calls %+v", calls)
+			}
+		})
+	}
+}
+
+// TestPeekHints: the hints show what applies to the selected session.
+func TestPeekHints(t *testing.T) {
+	p, v, _, _ := startPeek(t, peekSetup{})
+	for _, tc := range []struct {
+		row  string
+		want []string
+	}{
+		{"perm", []string{"peek", "approve", "deny", "stop", "mark-done", "filter"}},
+		{"ask", []string{"peek", "reply", "stop", "mark-done", "filter"}},
+		{"review", []string{"peek", "reply", "stop", "mark-done", "filter"}},
+		{"working", []string{"peek", "stop", "mark-done", "filter"}},
+		{"stopped", []string{"peek", "mark-done", "dispatch", "filter"}},
+		{"done", []string{"peek", "dispatch", "filter"}},
+	} {
+		selectRow(p, v, "session:"+tc.row)
+		p.look(func(m *Model) {
+			got := v.Hints()
+			if !slices.Equal(got[:len(tc.want)], tc.want) {
+				t.Errorf("%s: hints %v, want them to start %v", tc.row, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestPeekRefusedAnswer: an answer core refuses shows its message, as a
+// failure: the request is no longer waiting, so attach.
+func TestPeekRefusedAnswer(t *testing.T) {
+	p, v, f, _ := startPeek(t, peekSetup{size: []int{200, 30}})
+	f.setErr(core.ErrNotWaiting)
+	selectRow(p, v, "session:perm")
+	p.keys("y")
+	if !waitMessage(p, "Couldn't approve Bash for #12: this request is no longer waiting; attach to answer it") {
+		t.Error("the refusal isn't shown as a failure")
+	}
+	f.setErr(fmt.Errorf("can't send to session ask: %w", core.ErrResumeLater))
+	selectRow(p, v, "session:ask")
+	p.keys("r")
+	p.typeText("go on")
+	p.keys("enter")
+	waitMessage(p, "Couldn't send the reply to #14: can't send to session ask: its agent is not running")
+}
+
+// TestPeekWithoutSteer: a Focus that can't steer says so.
+func TestPeekWithoutSteer(t *testing.T) {
+	st := newStore(t)
+	seedSessions(t, st, peekStates()...)
+	p, v := startProject(t, st, ProjectOptions{}, 120, 30)
+	selectRow(p, v, "session:working")
+	p.keys("m")
+	if !waitMessage(p, "This Focus can't steer sessions") {
+		t.Error("not a failure")
+	}
+	p.keys("enter")
+	waitScreen(p, "This Focus can't read a session's output.")
+}
+
+// TestInputLines: a command shows as typed; other input as indented JSON.
+func TestInputLines(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want []string
+	}{
+		{`{"command":"go test ./...\ngo vet ./..."}`, []string{"go test ./...", "go vet ./..."}},
+		{`{"file_path":"a.go"}`, []string{"{", `  "file_path": "a.go"`, "}"}},
+		{``, nil},
+	} {
+		if got := inputLines(json.RawMessage(tc.in)); !slices.Equal(got, tc.want) {
+			t.Errorf("inputLines(%s) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+// stripped is the screen as plain text, on the UI goroutine.
+func stripped(m *Model) string { return ansi.Strip(m.Render()) }

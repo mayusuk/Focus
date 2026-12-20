@@ -31,6 +31,8 @@ type seeded struct {
 	pr      *store.PullRequest
 	// closed stores the ticket as the tracker closed it.
 	closed bool
+	// target is the session's tmux target, whose pane the peek panel reads.
+	target string
 }
 
 // seedSessions stores sessions of project api, in repo acme/api, each
@@ -43,7 +45,7 @@ func seedSessions(t *testing.T, st *store.Store, sessions ...seeded) {
 			Agent: "claude", Model: "opus", Branch: fmt.Sprintf("pr-#%d", s.ticket), Origin: store.OriginFocus,
 			State: core.StateName(s.status.State), Reason: core.ReasonName(s.status.Reason),
 			StateSince: tNow.Add(-s.since), Created: tNow.Add(-s.since - time.Hour),
-			LastOutput: s.output, Summary: s.summary,
+			LastOutput: s.output, Summary: s.summary, TmuxTarget: s.target,
 		}
 		if s.waiting != nil {
 			b, err := json.Marshal(s.waiting)

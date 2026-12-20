@@ -1,9 +1,9 @@
 ╭──────────────────────────────────────────────╮╭──────────────────────────────╮
 │ Sessions  Backlog stale 1h: gh: HTTP 502 Ba… ││ Peek                         │
-│   Ready for review (1)                       ││ The selected session's       │
-│ › ● Ready for review  #18 Show the PR's che… ││ latest output will show      │
-│   Backlog (7)                                ││ here.                        │
-│   This list is from 1h ago; the last refresh ││                              │
+│   Ready for review (1)                       ││ Enter peeks at the selected  │
+│ › ● Ready for review  #18 Show the PR's che… ││ session: its latest output,  │
+│   Backlog (7)                                ││ or the question or           │
+│   This list is from 1h ago; the last refresh ││ permission it waits on.      │
 │   failed: gh: HTTP 502 Bad Gateway. R tries  ││                              │
 │   again.                                     ││                              │
 │   ○ #3 Show the board's order       acme/api ││                              │
@@ -26,5 +26,5 @@
 │                                              ││                              │
 │                                              ││                              │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────╯
-d dispatch  f filter backlog  R refresh backlog  j down  k up  / search  z zoom
+Enter peek  r reply  s stop  m mark done  f filter backlog  R refresh backlog
  NORMAL  api                                                Blocked 0 · Review 1
