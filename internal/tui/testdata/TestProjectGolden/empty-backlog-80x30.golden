@@ -1,9 +1,9 @@
 ╭──────────────────────────────────────────────╮╭──────────────────────────────╮
 │ Sessions                                     ││ Peek                         │
-│   Ready for review (1)                       ││ The selected session's       │
-│ › ● Ready for review  #18 Show the PR's che… ││ latest output will show      │
-│   Backlog (0)                                ││ here.                        │
-│   The backlog is empty                       ││                              │
+│   Ready for review (1)                       ││ Enter peeks at the selected  │
+│ › ● Ready for review  #18 Show the PR's che… ││ session: its latest output,  │
+│   Backlog (0)                                ││ or the question or           │
+│   The backlog is empty                       ││ permission it waits on.      │
 │                                              ││                              │
 │                                              ││                              │
 │                                              ││                              │
@@ -26,5 +26,5 @@
 │                                              ││                              │
 │                                              ││                              │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────╯
-d dispatch  f filter backlog  R refresh backlog  j down  k up  / search  z zoom
+Enter peek  r reply  s stop  m mark done  f filter backlog  R refresh backlog
  NORMAL  api                                                Blocked 0 · Review 1

@@ -106,9 +106,9 @@ type Page struct {
 	// List is the page's list, which the motions and search act on.
 	List *List
 	// Above draws what sits above the list, such as a panel of problems, in
-	// width columns; empty when there is nothing. The list takes the lines
-	// left.
-	Above func(width int) string
+	// width columns and at most height lines; empty when there is nothing.
+	// The list takes the lines left.
+	Above func(width, height int) string
 	// Content draws the page when it has no list.
 	Content func(width, height int) string
 	// Status is what the pane's header shows after the page titles while
@@ -122,7 +122,7 @@ func (pg *Page) above(width, height int) []string {
 	if pg.List == nil || pg.Above == nil {
 		return nil
 	}
-	s := pg.Above(width)
+	s := pg.Above(width, height)
 	if s == "" {
 		return nil
 	}

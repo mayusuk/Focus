@@ -1,7 +1,7 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
 │ Sessions                                                                                                             ││ Peek                                                                         │
-│   Needs you (5)                                                                                                      ││ The selected session's latest output will show here.                         │
-│ › ✗ Failed 2h                    #17 Parse the new hook payload                        acme/api                      ││                                                                              │
+│   Needs you (5)                                                                                                      ││ Enter peeks at the selected session: its latest output, or the question or   │
+│ › ✗ Failed 2h                    #17 Parse the new hook payload                        acme/api                      ││ permission it waits on.                                                      │
 │     Exited (exit status 3): panic: nil map                                                                           ││                                                                              │
 │   ◆ Blocked: unclear 30m         #16 Retry gh on a 502                                 acme/api                      ││                                                                              │
 │     no hook call from the agent since the prompt; run focus doctor to check its hooks                                ││                                                                              │
@@ -26,5 +26,5 @@
 │   ○ #4 Dark mode for the settings page                                                                      acme/web ││                                                                              │
 │                                                                                                                      ││                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
-d dispatch  f filter backlog  R refresh backlog  j down  k up  / search  z zoom  Esc back  : command
+Enter peek  s stop  m mark done  f filter backlog  R refresh backlog  j down  k up  / search  z zoom  Esc back  : command
  NORMAL  api                                                                                                                                                             Blocked 5 (1 failed) · Review 1

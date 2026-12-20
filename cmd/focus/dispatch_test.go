@@ -123,3 +123,48 @@ func TestLastConfig(t *testing.T) {
 		t.Errorf("get = %+v, want the last config that loaded", got)
 	}
 }
+
+// TestSteerForTheTUI: the peek panel's commands run on the TUI's
+// dispatcher, and its pane reads go to Focus's tmux server; without the
+// focus binary's path, both fail and say why.
+func TestSteerForTheTUI(t *testing.T) {
+	paths := config.Paths{Dir: t.TempDir()}
+	st, err := store.Open(context.Background(), paths.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	ctx := context.Background()
+	if _, err := st.InsertSession(ctx, store.Session{ID: "s1", Project: "demo", Repo: "acme/demo", Host: config.Host,
+		Origin: store.OriginFocus, TmuxTarget: "focus-s1", State: "working"}); err != nil {
+		t.Fatal(err)
+	}
+	a, _, _ := testApp("")
+	a.focusBin = func() (string, error) { return testFocusBin, nil }
+	s := a.newTUISteer(paths, st, core.Drivers{claude.Name: &claude.Driver{}}, func() *config.Config { return nil })
+
+	out, err := s.MarkDone(ctx, "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Done || out.State != "done" {
+		t.Errorf("MarkDone gave %+v, want the session done", out)
+	}
+	srv, ok := s.host.(*tmux.Server)
+	if !ok || srv.Socket() != tmux.SocketName(paths.Dir) {
+		t.Errorf("pane reads go to %#v, want Focus's tmux server for %s", s.host, paths.Dir)
+	}
+	if _, err := s.Approve(ctx, "no-such-request"); !errors.Is(err, core.ErrNotWaiting) {
+		t.Errorf("Approve of a request never held: %v, want ErrNotWaiting", err)
+	}
+
+	b, _, _ := testApp("")
+	b.focusBin = func() (string, error) { return "", errors.New("no executable") }
+	none := b.newTUISteer(paths, st, nil, func() *config.Config { return nil })
+	if _, err := none.Capture("focus-s1", 40); err == nil || !strings.Contains(err.Error(), "Focus doesn't know its own path") {
+		t.Errorf("Capture: %v", err)
+	}
+	if _, err := none.Stop(ctx, "s1"); err == nil || !strings.Contains(err.Error(), "Focus doesn't know its own path") {
+		t.Errorf("Stop: %v", err)
+	}
+}

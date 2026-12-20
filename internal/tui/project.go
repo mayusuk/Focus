@@ -46,12 +46,20 @@ type ProjectOptions struct {
 	// Drivers are the agents Focus can start, which the dispatch picker
 	// offers and checks when it opens.
 	Drivers core.Drivers
+	// Steer steers sessions from the peek panel (core.Dispatcher's
+	// commands); nil when this Focus can't.
+	Steer Steer
+	// Capture reads the last lines of a session's pane, from its tmux
+	// target, for the peek panel; nil when this Focus can't.
+	Capture func(target string, lines int) (string, error)
+	// PeekEvery overrides PeekEvery; zero takes the default.
+	PeekEvery time.Duration
 }
 
 // ProjectView is the Project view (spec.md, Views): one project's sessions
 // in state order (FR-014), each with its row (FR-011), then its backlog
 // (FR-003), which a filter narrows (FR-004). The peek panel's pane sits
-// beside the list; the tui-peek task fills it.
+// beside the list.
 type ProjectView struct {
 	opts  ProjectOptions
 	list  *List
@@ -82,6 +90,9 @@ type ProjectView struct {
 	// session a dispatch made.
 	starting  map[string]bool
 	selectKey string
+
+	// peek is the peek panel's state.
+	peek peekState
 }
 
 // projectData is what Load reads from the store for one project.
@@ -98,6 +109,9 @@ type sessionData struct {
 	ticket  *store.Ticket
 	pr      *store.PullRequest
 	waiting core.Waiting
+	// held are the permission requests a Blocked: permission session
+	// holds for the panel, oldest first.
+	held []core.HeldPermission
 }
 
 // NewProjectView returns the Project view, showing no project until the
@@ -107,11 +121,13 @@ func NewProjectView(opts ProjectOptions) *ProjectView {
 		opts.Now = time.Now
 	}
 	v := &ProjectView{opts: opts, list: &List{Empty: "Loading…"}}
+	v.peek.requests = &List{}
 	page := &Page{Title: "Sessions", List: v.list, Above: v.above, Status: v.status}
 	v.panes = []*Pane{
 		{Weight: 3, Pages: []*Page{page}},
-		// The peek panel's place (tui-peek).
-		{Weight: 2, Pages: []*Page{textPage("Peek", "The selected session's latest output will show here.")}},
+		// The peek panel: what the selected session shows, above the
+		// permission requests it holds.
+		{Weight: 2, Pages: []*Page{{Title: "Peek", List: v.peek.requests, Above: v.peekAbove}}},
 	}
 	return v
 }
@@ -158,25 +174,36 @@ func (v *ProjectView) ShowProject(name string) {
 		return
 	}
 	v.data, v.loaded, v.filter, v.choosing = projectData{}, false, backlogFilter{}, false
+	v.closePeek()
 	v.list.SetRows(nil)
 	v.list.Select(0)
 }
 
 // Actions are the view's own: dispatch a ticket, or a finished session's
-// ticket again, and filter and refresh the backlog.
+// ticket again; filter and refresh the backlog; and the peek panel's.
 func (v *ProjectView) Actions() []Action {
 	in := []ViewID{Project}
-	return []Action{
-		{Name: "dispatch", Views: in, Keys: []string{"d"}, Hint: "dispatch", Run: v.dispatch},
-		{Name: "dispatch-again", Views: in, Keys: []string{"ctrl+d"}, Hint: "dispatch again", Run: v.dispatchAgain},
-		{Name: "filter", Views: in, Keys: []string{"f"}, Hint: "filter backlog", Run: v.openFilter},
-		{Name: "refresh", Views: in, Keys: []string{"R"}, Hint: "refresh backlog", Run: v.refresh},
-	}
+	return append(v.peekActions(),
+		Action{Name: "dispatch", Views: in, Keys: []string{"d"}, Hint: "dispatch", Run: v.dispatch},
+		Action{Name: "dispatch-again", Views: in, Keys: []string{"ctrl+d"}, Hint: "dispatch again", Run: v.dispatchAgain},
+		Action{Name: "filter", Views: in, Keys: []string{"f"}, Hint: "filter backlog", Run: v.openFilter},
+		Action{Name: "refresh", Views: in, Keys: []string{"R"}, Hint: "refresh backlog", Run: v.refresh},
+	)
 }
 
-// Hints puts the view's own actions first.
+// Hints puts the view's own actions first: on a session's row, the peek
+// panel's that apply to its state, dispatch once the session is Stopped
+// or Done, and diff; on a ticket, dispatch.
 func (v *ProjectView) Hints() []string {
-	return []string{"dispatch", "diff", "filter", "refresh", "down", "up", "search", "zoom", "back", "command-line"}
+	out := v.peekHints()
+	r, isSession := v.selectedSession()
+	if !isSession || refusal("stop", r) != "" {
+		out = append(out, "dispatch")
+	}
+	if isSession {
+		out = append(out, "diff")
+	}
+	return append(out, "filter", "refresh", "down", "up", "search", "zoom", "back", "command-line")
 }
 
 // Load reads the project's sessions, each with its ticket and pull
@@ -214,6 +241,11 @@ func (v *ProjectView) Load(ctx context.Context, st *store.Store) (any, error) {
 		// A Waiting that doesn't read leaves the second line empty rather
 		// than failing the whole view.
 		sd.waiting, _ = core.ReadWaiting(s.Waiting)
+		if status, ok := core.ParseStatus(s.State, s.Reason); ok && status.State == rules.Blocked && status.Reason == rules.Permission {
+			if sd.held, err = core.HeldPermissions(ctx, st, s.ID); err != nil {
+				return nil, err
+			}
+		}
 		d.sessions = append(d.sessions, sd)
 	}
 	if d.backlog, err = st.Backlog(ctx, name); err != nil {
@@ -232,8 +264,13 @@ func (v *ProjectView) Show(data any) {
 	v.setRows()
 }
 
-// Clear clears an active filter, so Esc clears it before it goes back.
+// Clear closes the peek panel, or else clears an active filter, so Esc
+// does that before it goes back.
 func (v *ProjectView) Clear(m *Model) bool {
+	if v.peek.open {
+		v.closePeek()
+		return true
+	}
 	if v.filter.empty() {
 		return false
 	}
@@ -371,7 +408,7 @@ func (v *ProjectView) seen() (labels, assignees []string) {
 }
 
 // above lists what the filter can name while it is being typed.
-func (v *ProjectView) above(width int) string {
+func (v *ProjectView) above(width, _ int) string {
 	if !v.choosing {
 		return ""
 	}

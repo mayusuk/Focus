@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────╮
+│ Sessions                                                             ││ Peek                                         │
+│   Needs you (5)                                                      ││ ✗ Failed 2h                                  │
+│ › ✗ Failed 2h                    #17 Parse the new hook payload      ││ #17 Parse the new hook payload               │
+│     Exited (exit status 3): panic: nil map                           ││                                              │
+│   ◆ Blocked: unclear 30m         #16 Retry gh on a 502               ││ Exited (exit status 3)                       │
+│     no hook call from the agent since the prompt; run focus doctor … ││ Its last output:                             │
+│   ◆ Blocked: question 12m        #14 Rename the config key           ││ running tests                                │
+│     Asks: Should I keep the old key as an alias?                     ││ panic: nil map                               │
+│   ◆ Blocked: permission 4m       #12 Add the dispatch picker         ││                                              │
+│     Wants to use Bash: npm test -- --watch=false                     ││                                              │
+│   ◆ Blocked: limit or login 1m   #15 Cache the board query           ││                                              │
+│     usage limit: Limit resets at 3pm                                 ││                                              │
+│   Ready for review (1)                                               ││                                              │
+│   ● Ready for review             #18 Show the PR's checks            ││                                              │
+│   Working (1)                                                        ││                                              │
+│   ◐ Working                      #19 closed · Drop the old migration ││                                              │
+│   Stopped (1)                                                        ││                                              │
+│   ■ Stopped                      #20 Try the other parser            ││                                              │
+│   Done (1)                                                           ││                                              │
+│   ✓ Done                         #21 Bump Go                         ││                                              │
+│   Backlog (4)                                                        ││                                              │
+│   ○ #3 Show the board's order             acme/api · feature · @dev1 ││                                              │
+│   ○ #1 Fix the login redirect                 acme/web · bug · @dev2 ││                                              │
+│   ○ #2 Handle a closed board        acme/api · bug, good first issue ││                                              │
+│   ○ #4 Dark mode for the settings page                      acme/web ││                                              │
+│                                                                      ││                                              │
+╰──────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯
+Enter peek  s stop  m mark done  f filter backlog  R refresh backlog  j down  k up  / search  z zoom  Esc back
+ NORMAL  api                                                                             Blocked 5 (1 failed) · Review 1

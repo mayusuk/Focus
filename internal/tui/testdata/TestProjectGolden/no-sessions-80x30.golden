@@ -1,9 +1,9 @@
 ╭──────────────────────────────────────────────╮╭──────────────────────────────╮
 │ Sessions                                     ││ Peek                         │
-│   No sessions yet. Pick a ticket and press d ││ The selected session's       │
-│   to dispatch.                               ││ latest output will show      │
-│   Backlog (7)                                ││ here.                        │
-│ › ○ #3 Show the board's order       acme/api ││                              │
+│   No sessions yet. Pick a ticket and press d ││ Enter peeks at the selected  │
+│   to dispatch.                               ││ session: its latest output,  │
+│   Backlog (7)                                ││ or the question or           │
+│ › ○ #3 Show the board's order       acme/api ││ permission it waits on.      │
 │   ○ #12 Add the dispatch picker     acme/api ││                              │
 │   ○ #1 Fix the login redirect       acme/web ││                              │
 │   ○ #14 Rename the config key       acme/api ││                              │

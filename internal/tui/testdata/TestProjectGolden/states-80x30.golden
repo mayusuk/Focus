@@ -1,9 +1,9 @@
 ╭──────────────────────────────────────────────╮╭──────────────────────────────╮
 │ Sessions                                     ││ Peek                         │
-│   Needs you (5)                              ││ The selected session's       │
-│ › ✗ Failed 2h                    #17 Parse … ││ latest output will show      │
-│     Exited (exit status 3): panic: nil map   ││ here.                        │
-│   ◆ Blocked: unclear 30m         #16 Retry … ││                              │
+│   Needs you (5)                              ││ Enter peeks at the selected  │
+│ › ✗ Failed 2h                    #17 Parse … ││ session: its latest output,  │
+│     Exited (exit status 3): panic: nil map   ││ or the question or           │
+│   ◆ Blocked: unclear 30m         #16 Retry … ││ permission it waits on.      │
 │     no hook call from the agent since the p… ││                              │
 │   ◆ Blocked: question 12m        #14 Rename… ││                              │
 │     Asks: Should I keep the old key as an a… ││                              │
@@ -26,5 +26,5 @@
 │   ○ #4 Dark mode for the settings…  acme/web ││                              │
 │                                              ││                              │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────╯
-d dispatch  f filter backlog  R refresh backlog  j down  k up  / search  z zoom
+Enter peek  s stop  m mark done  f filter backlog  R refresh backlog  j down
  NORMAL  api                                     Blocked 5 (1 failed) · Review 1

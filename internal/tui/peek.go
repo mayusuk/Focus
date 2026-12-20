@@ -1,0 +1,704 @@
+package tui
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/mayusuk/focus/internal/core"
+	"github.com/mayusuk/focus/internal/rules"
+	"github.com/mayusuk/focus/internal/store"
+)
+
+// The peek panel (spec.md, Views; J3.2 to J3.4, US3.1 to US3.3, US3.6,
+// US4.5, US4.6, FR-017, FR-020, FR-041, FR-050): beside the Project view's
+// list, it shows the selected session's latest output, or the question or
+// permission it waits on. Enter opens it, and it follows the cursor while
+// it is open. Its keys (r, y, n, s and m) steer the selected session with
+// the panel open or closed, so each is one key from a row (FR-038).
+
+// Timings and sizes of the peek panel.
+const (
+	// PeekEvery is how often the open panel reads the selected session's
+	// output again.
+	PeekEvery = time.Second
+	// PeekLines is how many of a pane's last lines the panel reads.
+	PeekLines = 40
+	// SteerTimeout bounds one steering command: a reply, an answer, a stop
+	// or marking a session done.
+	SteerTimeout = 30 * time.Second
+)
+
+// The panel's fixed texts.
+const (
+	// PeekClosedText is what the panel's pane says while it is closed.
+	PeekClosedText = "Enter peeks at the selected session: its latest output, or the question or permission it waits on."
+	// UnclearText heads a Blocked: unclear session's panel (plan.md, rule 11).
+	UnclearText = "Focus can't tell what the agent is doing."
+	// DoctorText is the hint under it.
+	DoctorText = "If this keeps happening, run focus doctor to check the agent's hooks."
+	// MoreChoicesText is under a permission request whose dialog offers
+	// more than approve and deny (US3.3).
+	MoreChoicesText = "More choices: attach with a"
+)
+
+// Steer is what the peek panel steers sessions with: core.Dispatcher's
+// commands (core-steer). Each returns the session as stored after it.
+type Steer interface {
+	Reply(ctx context.Context, id, text string) (store.Session, error)
+	FollowUp(ctx context.Context, id, text string) (store.Session, error)
+	Approve(ctx context.Context, requestID string) (store.Session, error)
+	Deny(ctx context.Context, requestID, note string) (store.Session, error)
+	Stop(ctx context.Context, id string) (store.Session, error)
+	MarkDone(ctx context.Context, id string) (store.Session, error)
+}
+
+// peekState is the panel's: whether it is open, the output it read of
+// each session, and the held requests of the session it shows.
+type peekState struct {
+	open bool
+	// gen counts the times the panel opened, so the reads of an earlier
+	// opening stop once it closed.
+	gen int
+	// output is each session's pane, as last read.
+	output map[string]peekOutput
+	// requests lists the shown session's held permission requests, which
+	// y and n answer; reqFor is that session.
+	requests *List
+	reqFor   string
+}
+
+// peekOutput is one read of a session's pane.
+type peekOutput struct {
+	text string
+	err  error
+}
+
+// The panel's messages.
+type (
+	// peekTick asks for the next read of the shown session's pane.
+	peekTick struct{ gen int }
+	// peekRead is what a read of a session's pane found.
+	peekRead struct {
+		gen  int
+		id   string
+		text string
+		err  error
+	}
+	// steerDone is what a steering command did.
+	steerDone struct {
+		done, failed string
+		err          error
+	}
+)
+
+// peekActions are the panel's actions, which work on the selected row
+// with the panel open or closed.
+func (v *ProjectView) peekActions() []Action {
+	in := []ViewID{Project}
+	return []Action{
+		{Name: "peek", Views: in, Keys: []string{"enter"}, Hint: "peek", Run: v.togglePeek},
+		{Name: "reply", Views: in, Keys: []string{"r"}, Hint: "reply", Run: v.reply},
+		{Name: "approve", Views: in, Keys: []string{"y"}, Hint: "approve", Run: v.approve},
+		{Name: "deny", Views: in, Keys: []string{"n"}, Hint: "deny", Run: v.deny},
+		{Name: "stop", Views: in, Keys: []string{"s"}, Hint: "stop", Run: v.stop},
+		{Name: "mark-done", Views: in, Keys: []string{"m"}, Hint: "mark done", Run: v.markDone},
+	}
+}
+
+// peekHints are the panel's actions that apply to the selected row, so an
+// action that would be refused never shows in the hints.
+func (v *ProjectView) peekHints() []string {
+	r, ok := v.selectedSession()
+	if !ok {
+		return nil
+	}
+	out := []string{"peek"}
+	for _, name := range []string{"reply", "approve", "deny", "stop", "mark-done"} {
+		if refusal(name, r) == "" {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// selectedSession is the selected row when it is a session.
+func (v *ProjectView) selectedSession() (sessionRow, bool) {
+	r, ok := v.list.Selected()
+	if !ok {
+		return sessionRow{}, false
+	}
+	s, ok := r.(sessionRow)
+	return s, ok
+}
+
+// target is the selected session for one of the panel's actions; when the
+// row is not a session, it says so.
+func (v *ProjectView) target(m *Model, verb string) (sessionRow, bool) {
+	r, ok := v.selectedSession()
+	if !ok {
+		m.Inform("Select a session to " + verb + " it")
+	}
+	return r, ok
+}
+
+// label names a session in messages: its ticket, or its ID without one.
+func label(s store.Session) string {
+	if s.TicketNumber != 0 {
+		return fmt.Sprintf("#%d", s.TicketNumber)
+	}
+	return "session " + s.ID
+}
+
+// refusal says why action doesn't apply to session r in its state, and is
+// empty when it does. The hints leave out what is refused.
+func refusal(action string, r sessionRow) string {
+	name := label(r.sd.session)
+	st, known := r.status()
+	state := "Starting"
+	if known {
+		state = st.String()
+	}
+	permission := known && st.State == rules.Blocked && st.Reason == rules.Permission
+	switch action {
+	case "reply":
+		switch {
+		case !known:
+			return fmt.Sprintf("%s is still starting; reply once it shows a state", name)
+		case permission:
+			return fmt.Sprintf("%s waits on a permission prompt: y approves it, n denies it, or attach with a to answer it", name)
+		case st.State == rules.Blocked || st.State == rules.ReadyForReview:
+			return ""
+		}
+		return fmt.Sprintf("Reply works on a Blocked or Ready for review session; %s is %s", name, state)
+	case "approve", "deny":
+		switch {
+		case !permission:
+			return fmt.Sprintf("%s has no permission prompt to %s; it is %s", name, action, state)
+		case len(r.sd.held) == 0:
+			return fmt.Sprintf("Focus isn't holding %s's permission request, so it can't %s it here: attach with a to answer it", name, action)
+		}
+		return ""
+	case "stop":
+		switch {
+		case known && st.State == rules.Stopped:
+			return fmt.Sprintf("%s is already stopped", name)
+		case known && st.State == rules.Done:
+			return fmt.Sprintf("%s is done; there is nothing to stop", name)
+		}
+		return ""
+	case "mark-done":
+		if known && st.State == rules.Done {
+			return fmt.Sprintf("%s is already done", name)
+		}
+		return ""
+	}
+	return ""
+}
+
+// refuse tells the developer why action doesn't apply to the selected
+// session, and reports whether it refused.
+func refuse(m *Model, action string, r sessionRow) bool {
+	if why := refusal(action, r); why != "" {
+		m.Inform(why)
+		return true
+	}
+	return false
+}
+
+// togglePeek opens the panel, or closes it when it is open.
+func (v *ProjectView) togglePeek(m *Model) tea.Cmd {
+	if v.peek.open {
+		v.closePeek()
+		return nil
+	}
+	v.peek.open = true
+	v.peek.gen++
+	return v.readPane(v.peek.gen)
+}
+
+// closePeek closes the panel; its reads stop with it, and what they read
+// is dropped, so the panel never opens on old output.
+func (v *ProjectView) closePeek() {
+	v.peek.open = false
+	v.peek.output = nil
+	v.peek.reqFor = ""
+	v.peek.requests.SetRows(nil)
+}
+
+// PeekOpen reports whether the panel is open.
+func (v *ProjectView) PeekOpen() bool { return v.peek.open }
+
+func (v *ProjectView) peekEvery() time.Duration {
+	if v.opts.PeekEvery > 0 {
+		return v.opts.PeekEvery
+	}
+	return PeekEvery
+}
+
+// readPane reads the shown session's pane off the UI goroutine, when the
+// panel shows its output, and then asks for the next read. A session the
+// panel shows something else for waits for the next tick.
+func (v *ProjectView) readPane(gen int) tea.Cmd {
+	next := tea.Tick(v.peekEvery(), func(time.Time) tea.Msg { return peekTick{gen: gen} })
+	r, ok := v.selectedSession()
+	capture := v.opts.Capture
+	if !ok || !showsOutput(r) || capture == nil || r.sd.session.TmuxTarget == "" {
+		return next
+	}
+	id, target := r.sd.session.ID, r.sd.session.TmuxTarget
+	return func() tea.Msg {
+		text, err := capture(target, PeekLines)
+		return peekRead{gen: gen, id: id, text: text, err: err}
+	}
+}
+
+// receivePeek takes the panel's own messages.
+func (v *ProjectView) receivePeek(m *Model, msg tea.Msg) tea.Cmd {
+	switch msg := msg.(type) {
+	case peekTick:
+		if v.peek.open && msg.gen == v.peek.gen {
+			return v.readPane(msg.gen)
+		}
+	case peekRead:
+		if !v.peek.open || msg.gen != v.peek.gen {
+			return nil
+		}
+		if v.peek.output == nil {
+			v.peek.output = map[string]peekOutput{}
+		}
+		v.peek.output[msg.id] = peekOutput{text: msg.text, err: msg.err}
+		return tea.Tick(v.peekEvery(), func(time.Time) tea.Msg { return peekTick{gen: msg.gen} })
+	case steerDone:
+		if msg.err != nil {
+			m.Fail(msg.failed + ": " + msg.err.Error())
+		} else {
+			m.Inform(msg.done)
+		}
+		return m.Reload()
+	}
+	return nil
+}
+
+// showsOutput reports whether the panel shows session r's latest output:
+// every state but Blocked and Failed, which show what they wait on.
+func showsOutput(r sessionRow) bool {
+	st, ok := r.status()
+	return !ok || (st.State != rules.Blocked && st.State != rules.Failed)
+}
+
+// steer runs a steering command off the UI goroutine; its result shows in
+// the message area, done or failed, and the view reloads so the row shows
+// the session's new state at once.
+func (v *ProjectView) steer(done, failed string, run func(ctx context.Context, s Steer) (store.Session, error)) tea.Cmd {
+	s := v.opts.Steer
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), SteerTimeout)
+		defer cancel()
+		_, err := run(ctx, s)
+		return steerDone{done: done, failed: failed, err: err}
+	}
+}
+
+// canSteer refuses when this Focus has nothing to steer with.
+func (v *ProjectView) canSteer(m *Model) bool {
+	if v.opts.Steer == nil {
+		m.Fail("This Focus can't steer sessions")
+		return false
+	}
+	return true
+}
+
+// reply types a reply to the selected session in Insert mode: Reply for a
+// Blocked session (US3.1) and FollowUp for one Ready for review (US4.6).
+// Enter sends it and Esc cancels.
+func (v *ProjectView) reply(m *Model) tea.Cmd {
+	r, ok := v.target(m, "reply to")
+	if !ok || refuse(m, "reply", r) || !v.canSteer(m) {
+		return nil
+	}
+	s := r.sd.session
+	id, name := s.ID, label(s)
+	st, _ := r.status()
+	follow := st.State == rules.ReadyForReview
+	prompt, done, failed := "reply to "+name+": ", "Sent the reply to "+name, "Couldn't send the reply to "+name
+	if follow {
+		prompt, done, failed = "follow up on "+name+": ", "Sent the follow-up to "+name, "Couldn't send the follow-up to "+name
+	}
+	return m.StartInput(Prompt{
+		Label: prompt,
+		OnSubmit: func(m *Model, text string) tea.Cmd {
+			if strings.TrimSpace(text) == "" {
+				m.Inform("Nothing sent: the text is empty")
+				return nil
+			}
+			return v.steer(done, failed, func(ctx context.Context, sv Steer) (store.Session, error) {
+				if follow {
+					return sv.FollowUp(ctx, id, text)
+				}
+				return sv.Reply(ctx, id, text)
+			})
+		},
+		OnCancel: func(m *Model) { m.Inform("Nothing sent") },
+	})
+}
+
+// request is the held request y and n answer for session r: the one
+// selected in the open panel, or else the oldest.
+func (v *ProjectView) request(r sessionRow) core.HeldPermission {
+	v.syncRequests()
+	if v.peek.open && v.peek.reqFor == r.sd.session.ID {
+		if row, ok := v.peek.requests.Selected(); ok {
+			return row.(requestRow).h
+		}
+	}
+	return r.sd.held[0]
+}
+
+// approve approves the selected permission request (US3.1, FR-017).
+func (v *ProjectView) approve(m *Model) tea.Cmd {
+	r, ok := v.target(m, "approve a request of")
+	if !ok || refuse(m, "approve", r) || !v.canSteer(m) {
+		return nil
+	}
+	h := v.request(r)
+	what := fmt.Sprintf("%s for %s", orDefault(h.Tool, "the request"), label(r.sd.session))
+	return v.steer("Approved "+what, "Couldn't approve "+what, func(ctx context.Context, s Steer) (store.Session, error) {
+		return s.Approve(ctx, h.RequestID)
+	})
+}
+
+// deny denies the selected permission request, with a note typed first,
+// which may be empty; Esc denies nothing.
+func (v *ProjectView) deny(m *Model) tea.Cmd {
+	r, ok := v.target(m, "deny a request of")
+	if !ok || refuse(m, "deny", r) || !v.canSteer(m) {
+		return nil
+	}
+	h := v.request(r)
+	what := fmt.Sprintf("%s for %s", orDefault(h.Tool, "the request"), label(r.sd.session))
+	return m.StartInput(Prompt{
+		Label: "Deny " + what + ". Note (optional): ",
+		OnSubmit: func(m *Model, note string) tea.Cmd {
+			return v.steer("Denied "+what, "Couldn't deny "+what, func(ctx context.Context, s Steer) (store.Session, error) {
+				return s.Deny(ctx, h.RequestID, strings.TrimSpace(note))
+			})
+		},
+		OnCancel: func(m *Model) { m.Inform("Nothing denied") },
+	})
+}
+
+// StopQuestion is what stopping a session asks first; %s is the session.
+const StopQuestion = "Stop %s? Its worktree and branch stay. [y/N] "
+
+// stop stops the selected session after the question (US3.6, FR-020).
+// Only y or yes is a yes.
+func (v *ProjectView) stop(m *Model) tea.Cmd {
+	r, ok := v.target(m, "stop")
+	if !ok || refuse(m, "stop", r) || !v.canSteer(m) {
+		return nil
+	}
+	id, name := r.sd.session.ID, label(r.sd.session)
+	return m.StartInput(Prompt{
+		Label: fmt.Sprintf(StopQuestion, name),
+		OnSubmit: func(m *Model, text string) tea.Cmd {
+			switch strings.ToLower(strings.TrimSpace(text)) {
+			case "y", "yes":
+				return v.steer("Stopped "+name+"; its worktree and branch stay", "Couldn't stop "+name,
+					func(ctx context.Context, s Steer) (store.Session, error) { return s.Stop(ctx, id) })
+			}
+			m.Inform("Nothing stopped")
+			return nil
+		},
+		OnCancel: func(m *Model) { m.Inform("Nothing stopped") },
+	})
+}
+
+// markDone marks the selected session done (FR-050).
+func (v *ProjectView) markDone(m *Model) tea.Cmd {
+	r, ok := v.target(m, "mark")
+	if !ok || refuse(m, "mark-done", r) || !v.canSteer(m) {
+		return nil
+	}
+	id, name := r.sd.session.ID, label(r.sd.session)
+	return v.steer("Marked "+name+" done", "Couldn't mark "+name+" done",
+		func(ctx context.Context, s Steer) (store.Session, error) { return s.MarkDone(ctx, id) })
+}
+
+// syncRequests lists the shown session's held requests while the panel is
+// open and the session waits on a permission. The selection stays on its
+// request while the list changes, and starts on the oldest for another
+// session.
+func (v *ProjectView) syncRequests() {
+	var rows []Row
+	id := ""
+	if r, ok := v.selectedSession(); ok && v.peek.open {
+		id = r.sd.session.ID
+		if st, ok := r.status(); ok && st.State == rules.Blocked && st.Reason == rules.Permission {
+			for _, h := range r.sd.held {
+				rows = append(rows, requestRow{h: h})
+			}
+		}
+	}
+	if id != v.peek.reqFor {
+		v.peek.requests.SetRows(nil)
+		v.peek.requests.Select(0)
+		v.peek.reqFor = id
+	}
+	v.peek.requests.SetRows(rows)
+}
+
+// peekAbove draws the panel above its list of held requests: the closed
+// pane's hint; or the session's state and ticket, then what it waits on or
+// its latest output, the end of the output when it doesn't all fit.
+func (v *ProjectView) peekAbove(width, height int) string {
+	v.syncRequests()
+	if width <= 0 || height <= 0 {
+		return ""
+	}
+	if !v.peek.open {
+		return strings.Join(wrapItem("", styles.muted.Render(PeekClosedText), width), "\n")
+	}
+	r, ok := v.selectedSession()
+	if !ok {
+		text := "Select a session to peek at it."
+		if t, isTicket := v.list.Selected(); isTicket {
+			if t, isTicket := t.(ticketRow); isTicket {
+				text = fmt.Sprintf("#%d is in the backlog, with no session yet: d dispatches it.", t.t.Number)
+			}
+		}
+		return strings.Join(wrapItem("", styles.muted.Render(text), width), "\n")
+	}
+	head := peekHeader(r, width)
+	body, tail := v.peekBody(r, width)
+	room := max(height-len(head), 0)
+	if len(body) > room {
+		if tail {
+			body = body[len(body)-room:]
+		} else {
+			body = body[:room]
+		}
+	}
+	return strings.Join(append(head, body...), "\n")
+}
+
+// peekHeader is the panel's first lines: the session's state with its
+// wait, its ticket, and a blank line.
+func peekHeader(r sessionRow, width int) []string {
+	glyph, style := "◐", styles.working
+	if st, ok := r.status(); ok {
+		glyph, style = stateGlyph(st.State)
+	}
+	lines := []string{ansi.Truncate(style.Render(glyph+" "+r.stateText()), width, "…")}
+	if t := r.ticketText(); t != "" {
+		lines = append(lines, ansi.Truncate(t, width, "…"))
+	}
+	return append(lines, "")
+}
+
+// peekBody is what the panel shows of session r under its header, and
+// whether it is output, whose end shows when it doesn't fit.
+func (v *ProjectView) peekBody(r sessionRow, width int) (lines []string, tail bool) {
+	s, w := r.sd.session, r.sd.waiting
+	st, known := r.status()
+	text := func(t string) { lines = append(lines, wrapText(t, width)...) }
+	muted := func(t string) {
+		for _, l := range wrapText(t, width) {
+			lines = append(lines, styles.muted.Render(l))
+		}
+	}
+	switch {
+	case known && st.State == rules.Blocked && st.Reason == rules.Question:
+		muted("Asks:")
+		text(orDefault(strings.TrimSpace(w.Question), strings.TrimSpace(s.Summary)))
+		lines = append(lines, "")
+		muted("r replies; attach with a to answer in its own screen.")
+		return lines, false
+	case known && st.State == rules.Blocked && st.Reason == rules.Permission:
+		if n := len(r.sd.held); n > 0 {
+			if n == 1 {
+				muted("A permission request waits: y approves it, n denies it.")
+			} else {
+				muted(fmt.Sprintf("%d permission requests wait: y approves the selected one, n denies it. Ctrl-W, then j and k, choose another.", n))
+			}
+			return lines, false
+		}
+		// The hook gave the request back to the agent: only its own
+		// dialog can answer it now.
+		text("Wants to use " + orDefault(w.Tool, "a tool"))
+		for _, l := range inputLines(w.ToolInput) {
+			text("  " + l)
+		}
+		lines = append(lines, "")
+		muted("Focus isn't holding this request, so the panel can't answer it: attach with a to answer it in the agent's own dialog.")
+		return lines, false
+	case known && st.State == rules.Blocked && st.Reason == rules.LimitOrLogin:
+		text(limitTitle(w.Limit))
+		if w.Message != "" {
+			text(strings.TrimSpace(w.Message))
+		}
+		lines = append(lines, "")
+		muted(limitFix(w.Limit))
+		return lines, false
+	case known && st.State == rules.Blocked:
+		text(UnclearText)
+		if w.Hint != "" && w.Hint != UnclearText {
+			text(strings.ToUpper(w.Hint[:1]) + w.Hint[1:] + ".")
+		}
+		lines = append(lines, "")
+		if !strings.Contains(w.Hint, "focus doctor") {
+			muted(DoctorText)
+		}
+		muted("r replies; attach with a to see its screen.")
+		return lines, false
+	case known && st.State == rules.Failed:
+		exit := "Exited"
+		if w.Exit != "" {
+			exit += " (" + w.Exit + ")"
+		}
+		text(exit)
+		out := strings.TrimRight(ansi.Strip(s.LastOutput), "\n ")
+		if out == "" {
+			muted("Focus has no output from it.")
+			return lines, false
+		}
+		muted("Its last output:")
+		for _, l := range strings.Split(out, "\n") {
+			text(l)
+		}
+		return lines, true
+	}
+	return v.outputLines(s, width), true
+}
+
+// outputLines are session s's latest output, as the pane was last read.
+func (v *ProjectView) outputLines(s store.Session, width int) []string {
+	var lines []string
+	text := func(t string) {
+		for _, l := range strings.Split(t, "\n") {
+			lines = append(lines, wrapText(l, width)...)
+		}
+	}
+	muted := func(t string) {
+		for _, l := range wrapText(t, width) {
+			lines = append(lines, styles.muted.Render(l))
+		}
+	}
+	last := strings.TrimRight(ansi.Strip(s.LastOutput), "\n ")
+	fallback := func(why string) []string {
+		muted(why)
+		if last != "" {
+			muted("Its last output:")
+			text(last)
+		}
+		return lines
+	}
+	switch {
+	case v.opts.Capture == nil:
+		return fallback("This Focus can't read a session's output.")
+	case s.TmuxTarget == "":
+		return fallback("Focus has no pane for this session, so it can't show its output.")
+	}
+	out, ok := v.peek.output[s.ID]
+	switch {
+	case !ok:
+		muted("Reading its output…")
+		return lines
+	case out.err != nil:
+		return fallback("Couldn't read its output: " + out.err.Error())
+	}
+	shown := strings.TrimRight(ansi.Strip(out.text), "\n ")
+	if shown == "" {
+		muted("No output yet.")
+		return lines
+	}
+	text(shown)
+	return lines
+}
+
+// limitTitle names what stopped the agent.
+func limitTitle(kind string) string {
+	switch kind {
+	case rules.UsageLimit.String():
+		return "Stopped by a usage limit."
+	case rules.LoginExpired.String():
+		return "Its login expired."
+	case rules.Billing.String():
+		return "Stopped by a billing problem."
+	case "":
+		return "Stopped by a limit or a login."
+	}
+	return "Stopped: " + kind + "."
+}
+
+// limitFix says what to do about it.
+func limitFix(kind string) string {
+	switch kind {
+	case rules.UsageLimit.String():
+		return "Wait for the limit to reset, then press r to tell the agent to carry on."
+	case rules.LoginExpired.String():
+		return "Log in again: attach with a and run /login, then press r to tell the agent to carry on."
+	case rules.Billing.String():
+		return "Check the account's billing, then press r to tell the agent to carry on."
+	}
+	return "Attach with a to see what the agent needs, then press r to tell it to carry on."
+}
+
+// wrapText wraps each line of text to width columns.
+func wrapText(text string, width int) []string {
+	if width <= 0 {
+		return nil
+	}
+	return strings.Split(lipgloss.Wrap(text, width, " "), "\n")
+}
+
+// inputLines is a permission's tool input in full: its command when it has
+// one, and its JSON, indented, otherwise.
+func inputLines(raw json.RawMessage) []string {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil
+	}
+	var fields map[string]any
+	if json.Unmarshal(raw, &fields) == nil {
+		if c, ok := fields["command"].(string); ok && c != "" {
+			return strings.Split(strings.TrimRight(c, "\n"), "\n")
+		}
+	}
+	var b bytes.Buffer
+	if json.Indent(&b, raw, "", "  ") == nil {
+		return strings.Split(b.String(), "\n")
+	}
+	return []string{oneLine(string(raw))}
+}
+
+// requestRow is one held permission request in the panel: the tool, its
+// input in full, the attach hint when its dialog offers more choices
+// (US3.3), and the keys that answer it.
+type requestRow struct{ h core.HeldPermission }
+
+func (r requestRow) Key() string { return "request:" + r.h.RequestID }
+
+func (r requestRow) Text() string {
+	return orDefault(r.h.Tool, "a tool") + " " + strings.Join(inputLines(r.h.ToolInput), " ")
+}
+
+func (r requestRow) Render(width int, selected bool) string {
+	if width <= 0 {
+		return ""
+	}
+	lines := wrapText("Wants to use "+orDefault(r.h.Tool, "a tool"), width)
+	for _, l := range inputLines(r.h.ToolInput) {
+		lines = append(lines, wrapItem("  ", l, width)...)
+	}
+	if r.h.OtherChoices {
+		lines = append(lines, styles.blocked.Render(MoreChoicesText))
+	}
+	return strings.Join(append(lines, styles.muted.Render("y approve · n deny")), "\n")
+}

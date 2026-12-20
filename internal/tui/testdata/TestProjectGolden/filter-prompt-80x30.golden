@@ -1,9 +1,9 @@
 ╭──────────────────────────────────────────────╮╭──────────────────────────────╮
 │ Sessions                                     ││ Peek                         │
-│ Labels: bug, feature, good first issue       ││ The selected session's       │
-│ Assignees: @dev1, @dev2, no:assignee         ││ latest output will show      │
-│ Separate them with commas; Tab completes.    ││ here.                        │
-│                                              ││                              │
+│ Labels: bug, feature, good first issue       ││ Enter peeks at the selected  │
+│ Assignees: @dev1, @dev2, no:assignee         ││ session: its latest output,  │
+│ Separate them with commas; Tab completes.    ││ or the question or           │
+│                                              ││ permission it waits on.      │
 │   Ready for review (1)                       ││                              │
 │ › ● Ready for review  #18 Show the PR's che… ││                              │
 │   Backlog (7)                                ││                              │

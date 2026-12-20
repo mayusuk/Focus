@@ -1,9 +1,9 @@
 ╭──────────────────────────────────────────────╮╭──────────────────────────────╮
 │ Sessions                                     ││ Peek                         │
-│   No sessions yet. Pick a ticket and press d ││ The selected session's       │
-│   to dispatch.                               ││ latest output will show      │
-│   Backlog                                    ││ here.                        │
-│   Loading the backlog…                       ││                              │
+│   No sessions yet. Pick a ticket and press d ││ Enter peeks at the selected  │
+│   to dispatch.                               ││ session: its latest output,  │
+│   Backlog                                    ││ or the question or           │
+│   Loading the backlog…                       ││ permission it waits on.      │
 │                                              ││                              │
 │                                              ││                              │
 │                                              ││                              │

@@ -871,7 +871,7 @@ func (v *DiffView) Ahead() bool { return v.ahead && v.showing() == prMode }
 
 // header is what sits above the hunks: which diff this is, the ahead flag,
 // and why the diff is stale or isn't the PR's.
-func (v *DiffView) header(width int) string {
+func (v *DiffView) header(width, _ int) string {
 	mode := v.showing()
 	label := styles.pageOn.Render(v.SourceLabel())
 	n := v.prNumber()
@@ -907,8 +907,8 @@ func (v *DiffView) header(width int) string {
 }
 
 // checksHeader is the header, and what S does.
-func (v *DiffView) checksHeader(width int) string {
-	h := v.header(width)
+func (v *DiffView) checksHeader(width, height int) string {
+	h := v.header(width, height)
 	if v.showing() != prMode {
 		return h
 	}

@@ -66,9 +66,12 @@ func (v *ProjectView) SetConfig(cfg *config.Config, err error) {
 }
 
 // Receive takes the config as the Projects view reads it, the picker's
-// agent checks and what a dispatch did.
+// agent checks, what a dispatch did, and the peek panel's reads and
+// commands.
 func (v *ProjectView) Receive(m *Model, msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
+	case peekTick, peekRead, steerDone:
+		return v.receivePeek(m, msg)
 	case configRead:
 		v.SetConfig(msg.cfg, msg.err)
 	case agentChecked:

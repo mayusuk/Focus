@@ -10,6 +10,7 @@ import (
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/ghcli"
+	"github.com/mayusuk/focus/internal/host"
 	"github.com/mayusuk/focus/internal/host/tmux"
 	"github.com/mayusuk/focus/internal/store"
 	trackergh "github.com/mayusuk/focus/internal/tracker/github"
@@ -83,6 +84,85 @@ func (a *app) dispatcher(paths config.Paths, st *store.Store, drivers core.Drive
 		FocusBin:   bin,
 		Now:        a.now,
 	}, nil
+}
+
+// tuiSteer is the peek panel's Steer and pane reader. Each command runs on
+// a core.Dispatcher made as a dispatch's is, from the config as last read;
+// the panel reads panes through the tmux server the first one reached.
+type tuiSteer struct {
+	dispatcher func() (*core.Dispatcher, error)
+
+	mu   sync.Mutex
+	host host.SessionHost
+}
+
+// newTUISteer is the panel's steering for the data directory.
+func (a *app) newTUISteer(paths config.Paths, st *store.Store, drivers core.Drivers, cfg func() *config.Config) *tuiSteer {
+	return &tuiSteer{dispatcher: func() (*core.Dispatcher, error) {
+		return a.dispatcher(paths, st, drivers, cfg())
+	}}
+}
+
+// make makes a Dispatcher, and keeps its host for reading panes.
+func (s *tuiSteer) make() (*core.Dispatcher, error) {
+	d, err := s.dispatcher()
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	if s.host == nil {
+		s.host = d.Host
+	}
+	s.mu.Unlock()
+	return d, nil
+}
+
+// run makes a Dispatcher and runs one command on it.
+func (s *tuiSteer) run(cmd func(d *core.Dispatcher) (store.Session, error)) (store.Session, error) {
+	d, err := s.make()
+	if err != nil {
+		return store.Session{}, err
+	}
+	return cmd(d)
+}
+
+func (s *tuiSteer) Reply(ctx context.Context, id, text string) (store.Session, error) {
+	return s.run(func(d *core.Dispatcher) (store.Session, error) { return d.Reply(ctx, id, text) })
+}
+
+func (s *tuiSteer) FollowUp(ctx context.Context, id, text string) (store.Session, error) {
+	return s.run(func(d *core.Dispatcher) (store.Session, error) { return d.FollowUp(ctx, id, text) })
+}
+
+func (s *tuiSteer) Approve(ctx context.Context, requestID string) (store.Session, error) {
+	return s.run(func(d *core.Dispatcher) (store.Session, error) { return d.Approve(ctx, requestID) })
+}
+
+func (s *tuiSteer) Deny(ctx context.Context, requestID, note string) (store.Session, error) {
+	return s.run(func(d *core.Dispatcher) (store.Session, error) { return d.Deny(ctx, requestID, note) })
+}
+
+func (s *tuiSteer) Stop(ctx context.Context, id string) (store.Session, error) {
+	return s.run(func(d *core.Dispatcher) (store.Session, error) { return d.Stop(ctx, id) })
+}
+
+func (s *tuiSteer) MarkDone(ctx context.Context, id string) (store.Session, error) {
+	return s.run(func(d *core.Dispatcher) (store.Session, error) { return d.MarkDone(ctx, id) })
+}
+
+// Capture reads the last lines of a session's pane, for the peek panel.
+func (s *tuiSteer) Capture(target string, lines int) (string, error) {
+	s.mu.Lock()
+	h := s.host
+	s.mu.Unlock()
+	if h == nil {
+		d, err := s.make()
+		if err != nil {
+			return "", err
+		}
+		h = d.Host
+	}
+	return h.Capture(host.Target(target), lines)
 }
 
 // tuiSendFailedCheck is the Diff view's SendFailedCheck: a core.Dispatcher

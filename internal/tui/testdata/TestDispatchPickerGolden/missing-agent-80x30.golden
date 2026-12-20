@@ -1,7 +1,7 @@
 ╭──────────────────────────────────────────────╮╭──────────────────────────────╮
 │ Sessions                                     ││ Peek                         │
-│   No sessions yet. Pick a ticket and press d ││ The selected session's       │
-│   to dispatch.                               ││ latest output will show      │
+│   No sessions yet. Pick a ticket and press d ││ Enter peeks at the selected  │
+│   to dispatch.                               ││ session: its latest output,  │
 │ ╭──────────────────────────────────────────────────────────────────────────╮ │
 │ │ Dispatch #3 Show the board's order                                       │ │
 │ │                                                                          │ │
