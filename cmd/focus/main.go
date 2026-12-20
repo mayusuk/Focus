@@ -1,7 +1,8 @@
 // Command focus is the Focus binary. Phase 1 builds it up a command at a
 // time (plan.md, Source layout; Commands): so far it has --version, the
-// hooks that agents and tmux call (focus hook claude, focus hook tmux) and
-// focus done. The TUI and the other subcommands come with their tasks.
+// hooks that agents and tmux call (focus hook claude, focus hook tmux),
+// focus done and focus status. The TUI and the other subcommands come with
+// their tasks.
 package main
 
 import (
@@ -72,8 +73,14 @@ func (a *app) run(args []string) int {
 			}
 			fmt.Fprintln(a.stderr, "usage: focus done")
 			return exitUsage
+		case "status":
+			if len(args) == 1 {
+				return a.status()
+			}
+			fmt.Fprintln(a.stderr, "usage: focus status")
+			return exitUsage
 		}
 	}
-	fmt.Fprintln(a.stderr, "focus: not built yet; this build has only --version, hook and done")
+	fmt.Fprintln(a.stderr, "focus: not built yet; this build has only --version, hook, done and status")
 	return exitUsage
 }

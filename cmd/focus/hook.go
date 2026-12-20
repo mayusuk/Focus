@@ -281,7 +281,10 @@ func (r *run) log(res core.Result, err error) {
 		return
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s session=%s", r.start.UTC().Format(time.RFC3339Nano), r.command, quote(r.session))
+	fmt.Fprintf(&b, "%s %s", r.start.UTC().Format(time.RFC3339Nano), r.command)
+	if r.session != "" {
+		fmt.Fprintf(&b, " session=%s", quote(r.session))
+	}
 	if r.event != "" {
 		fmt.Fprintf(&b, " event=%s", quote(r.event))
 	}
