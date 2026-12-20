@@ -45,7 +45,7 @@ const (
 
 // Release reasons, as a held hook logs them.
 const (
-	ReleasedByFocus  = "released"    // Focus released it, as before an attach
+	ReleasedByFocus  = "by-focus"    // Focus released it, as before an attach
 	ReleasedDeadline = "deadline"    // the hold deadline passed
 	ReleasedSignal   = "signal"      // the hook was interrupted or terminated
 	ReleasedParent   = "parent-gone" // the agent that ran the hook went away

@@ -10,7 +10,9 @@ import (
 	"os"
 	"time"
 
+	"github.com/mayusuk/focus/internal/agent/claude"
 	"github.com/mayusuk/focus/internal/codehost"
+	"github.com/mayusuk/focus/internal/core"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -32,10 +34,17 @@ type app struct {
 	codeHost codehost.CodeHost
 	// capture returns the last lines of a tmux target's pane.
 	capture func(target string, lines int) (string, error)
+	// holdDeadline is how long focus hook holds a permission request before
+	// it releases it: HoldMargin before the hook's timeout.
+	holdDeadline time.Duration
+	// ppid is the parent process's ID, which a held hook watches to notice
+	// that the agent went away.
+	ppid func() int
 }
 
 func newApp() *app {
-	return &app{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, now: time.Now, capture: tmuxCapture}
+	return &app{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, now: time.Now, capture: tmuxCapture,
+		holdDeadline: time.Duration(claude.PermissionTimeout)*time.Second - core.HoldMargin, ppid: os.Getppid}
 }
 
 // Exit codes. A hook never exits 2: Claude Code reads 2 from a hook as

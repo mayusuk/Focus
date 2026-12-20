@@ -8,15 +8,19 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/mayusuk/focus/internal/agent"
 	"github.com/mayusuk/focus/internal/agent/claude"
 	ghhost "github.com/mayusuk/focus/internal/codehost/github"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/ghcli"
+	"github.com/mayusuk/focus/internal/rules"
 	"github.com/mayusuk/focus/internal/store"
 	"github.com/mayusuk/focus/internal/workspace"
 )
@@ -52,6 +56,10 @@ type run struct {
 	session string
 	event   string
 	logPath string
+	// request and outcome are a held permission request's ID, and what
+	// became of it: held, allow, deny, or released and why.
+	request string
+	outcome string
 }
 
 // session opens the store for the session id names, and reports false when
@@ -114,11 +122,73 @@ func (a *app) hookClaude() int {
 	}
 	e.SessionID = id
 	r.event = e.Hook
+	if e.Kind == rules.KindPermissionRequest {
+		return a.holdPermission(r, st, paths, id, e)
+	}
 	res, err := a.hook(st, paths).Agent(context.Background(), id, e)
 	if err != nil {
 		return r.fail(paths, err)
 	}
 	r.log(res, nil)
+	return exitOK
+}
+
+// holdPermission holds a PermissionRequest for the panel (plan.md K7): it
+// records the request as held, waits for the panel's answer and prints it
+// as the driver's PermissionAnswer, or releases it with no output, so the
+// agent shows its own dialog. Focus releases it before an attach; the hook
+// releases it itself at its deadline, on SIGINT, SIGTERM or SIGHUP, and
+// when the agent that ran it goes away. Every way out exits 0, apart from a
+// store failure, which exits 1 with no output: also the agent's own dialog,
+// never a deny. It logs a line when the request is held and one when it
+// ends.
+func (a *app) holdPermission(r *run, st *store.Store, paths config.Paths, id string, e agent.Event) int {
+	// From here on a signal is a release, never a request left held.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	ppid := a.ppid()
+	hk := a.hook(st, paths)
+	r.request = e.RequestID
+	res, err := hk.Permission(context.Background(), id, e)
+	if err != nil {
+		return r.fail(paths, err)
+	}
+	r.outcome = "held"
+	r.log(res, nil)
+
+	hold := &core.Hold{Store: st, Deadline: a.holdDeadline, Now: a.now,
+		ParentGone: func() bool { return a.ppid() != ppid }}
+	out, err := hold.Wait(ctx, e.RequestID)
+	end := &run{a: a, start: r.start, command: r.command, session: id, event: e.Hook, logPath: r.logPath, request: e.RequestID}
+	if err != nil {
+		return end.fail(paths, err)
+	}
+	var answer []byte
+	switch {
+	case out.Answered && out.Allow:
+		end.outcome = "allow"
+	case out.Answered:
+		end.outcome = "deny"
+	default:
+		end.outcome = "released:" + out.Released
+	}
+	if out.Answered {
+		answer = hk.Drivers[claude.Name].PermissionAnswer(out.Allow, out.Note)
+	}
+	// The panel's answer and Focus's release recomputed already; a release
+	// of the hook's own did not, and the session must stop offering the
+	// request to the panel. A recompute that changes nothing writes nothing.
+	s, rerr := core.Recompute(context.Background(), st, hk.Drivers, id, a.now())
+	done := core.Result{Session: s}
+	if rerr != nil {
+		done.Problems = append(done.Problems, rerr.Error())
+	}
+	if answer != nil {
+		if _, err := fmt.Fprintf(a.stdout, "%s\n", answer); err != nil {
+			return end.fail(paths, fmt.Errorf("print the answer: %w", err))
+		}
+	}
+	end.log(done, nil)
 	return exitOK
 }
 
@@ -214,6 +284,12 @@ func (r *run) log(res core.Result, err error) {
 	fmt.Fprintf(&b, "%s %s session=%s", r.start.UTC().Format(time.RFC3339Nano), r.command, quote(r.session))
 	if r.event != "" {
 		fmt.Fprintf(&b, " event=%s", quote(r.event))
+	}
+	if r.request != "" {
+		fmt.Fprintf(&b, " request=%s", quote(r.request))
+	}
+	if r.outcome != "" {
+		fmt.Fprintf(&b, " outcome=%s", quote(r.outcome))
 	}
 	if res.Session.ID != "" {
 		state := res.Session.State
