@@ -167,6 +167,55 @@ func TestSettingsPatchErr(t *testing.T) {
 	}
 }
 
+func TestSettingsPatchBackup(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "settings.json")
+	writeFile(t, file, []byte(`{"a":1}`), 0o600)
+	writeFile(t, file+BackupSuffix, []byte(`{"older":true}`), 0o600)
+
+	p := SettingsPatch{File: file, Before: []byte(`{"a":1}`), After: []byte(`{"a":1,"b":2}`)}
+	got, err := p.Backup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != file+".focus-backup" || p.BackupFile() != got {
+		t.Errorf("Backup = %q, want %q", got, file+".focus-backup")
+	}
+	if b, _ := os.ReadFile(got); string(b) != `{"a":1}` {
+		t.Errorf("backup = %s, want the file as read", b)
+	}
+	if info, err := os.Stat(got); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("backup mode = %v, %v; want the file's own 0600", info.Mode().Perm(), err)
+	}
+	// The settings file itself is untouched, and no temporary file is left.
+	if b, _ := os.ReadFile(file); string(b) != `{"a":1}` {
+		t.Errorf("file = %s", b)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 2 {
+		t.Errorf("directory holds %d entries, want 2", len(entries))
+	}
+}
+
+func TestSettingsPatchBackupNothingToSave(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "settings.json")
+	for name, p := range map[string]SettingsPatch{
+		"new file":  {File: file, After: []byte(`{}`)},
+		"no change": {File: file, Before: []byte(`{}`), After: []byte(`{}`)},
+	} {
+		if got, err := p.Backup(); got != "" || err != nil {
+			t.Errorf("%s: Backup = %q, %v; want nothing", name, got, err)
+		}
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("Backup wrote %d files", len(entries))
+	}
+	bad := errors.New("not valid JSON")
+	if _, err := (SettingsPatch{File: file, Before: []byte("{"), Err: bad}).Backup(); !errors.Is(err, bad) {
+		t.Errorf("Backup = %v, want the patch's error", err)
+	}
+}
+
 func TestEventRules(t *testing.T) {
 	at := time.Unix(1_800_000_000, 0)
 	e := Event{Kind: rules.KindPermissionRequest, Tool: "Bash", Raw: []byte(`{}`)}
