@@ -464,6 +464,37 @@ func (p *Poller) pollPR(ctx context.Context, k branchKey, cached store.PullReque
 	return errors.Join(errs...)
 }
 
+// RefreshPR reads one branch's pull request now, as the Diff view does when
+// it opens (US4.2): a change is stored and the branch's unarchived sessions
+// recomputed, as a poll pass does, and a failure is recorded against the
+// branch, keeping what was cached, and returned. It needs only the Store,
+// the Host and the Drivers, so it works whether or not the poller runs.
+func (p *Poller) RefreshPR(ctx context.Context, repo, branch string) error {
+	if p.Host == nil {
+		return errors.New("core: no code host to read the pull request from")
+	}
+	if repo == "" || branch == "" {
+		return errors.New("core: a pull request needs a repo and a branch")
+	}
+	sessions, err := p.Store.ActiveSessions(ctx)
+	if err != nil {
+		return err
+	}
+	k := branchKey{repo, branch}
+	var ids []string
+	for _, s := range sessions {
+		if s.Repo == repo && s.Branch == branch {
+			ids = append(ids, s.ID)
+		}
+	}
+	cached, err := p.Store.GetPR(ctx, repo, branch)
+	found := err == nil
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	return p.pollPR(ctx, k, cached, found, ids)
+}
+
 // prChanged reports whether row, as just fetched, says something the
 // cached row doesn't: a new PR, a merge, a draft made ready, a new head, new
 // checks or review.
