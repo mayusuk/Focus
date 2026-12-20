@@ -1,8 +1,8 @@
 // Command focus is the Focus binary. Phase 1 builds it up a command at a
 // time (plan.md, Source layout; Commands): so far it has --version, the
 // hooks that agents and tmux call (focus hook claude, focus hook tmux),
-// focus done and focus status. The TUI and the other subcommands come with
-// their tasks.
+// focus done, focus status, focus doctor, and focus hooks install and remove.
+// The TUI and the other subcommands come with their tasks.
 package main
 
 import (
@@ -14,6 +14,7 @@ import (
 	"github.com/mayusuk/focus/internal/agent/claude"
 	"github.com/mayusuk/focus/internal/codehost"
 	"github.com/mayusuk/focus/internal/core"
+	"github.com/mayusuk/focus/internal/ghcli"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -41,11 +42,23 @@ type app struct {
 	// ppid is the parent process's ID, which a held hook watches to notice
 	// that the agent went away.
 	ppid func() int
+	// focusBin is this focus binary's absolute path, which Focus's hooks
+	// run.
+	focusBin func() (string, error)
+	// claudeSettings is Claude Code's user settings file, where focus hooks
+	// writes and focus doctor looks; empty means claude.SettingsFile(), from
+	// HOME or CLAUDE_CONFIG_DIR.
+	claudeSettings string
+	// runCmd runs git, tmux and claude for focus doctor, and gh runs gh;
+	// the real commands when nil.
+	runCmd core.CommandRunner
+	gh     ghcli.Runner
 }
 
 func newApp() *app {
 	return &app{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, now: time.Now, capture: tmuxCapture,
-		holdDeadline: time.Duration(claude.PermissionTimeout)*time.Second - core.HoldMargin, ppid: os.Getppid}
+		holdDeadline: time.Duration(claude.PermissionTimeout)*time.Second - core.HoldMargin, ppid: os.Getppid,
+		focusBin: executable}
 }
 
 // Exit codes. A hook never exits 2: Claude Code reads 2 from a hook as
@@ -73,6 +86,14 @@ func (a *app) run(args []string) int {
 			}
 			fmt.Fprintln(a.stderr, "usage: focus done")
 			return exitUsage
+		case "doctor":
+			if len(args) == 1 {
+				return a.doctor()
+			}
+			fmt.Fprintln(a.stderr, "usage: focus doctor")
+			return exitUsage
+		case "hooks":
+			return a.hooksCommand(args[1:])
 		case "status":
 			if len(args) == 1 {
 				return a.status()
@@ -81,6 +102,6 @@ func (a *app) run(args []string) int {
 			return exitUsage
 		}
 	}
-	fmt.Fprintln(a.stderr, "focus: not built yet; this build has only --version, hook, done and status")
+	fmt.Fprintln(a.stderr, "focus: not built yet; this build has only --version, hook, done, status, doctor and hooks")
 	return exitUsage
 }
