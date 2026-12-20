@@ -472,8 +472,9 @@ func TestPollPRsStoresOnlyChanges(t *testing.T) {
 		t.Errorf("an unchanged PR wrote %d times", after-before)
 	}
 
-	// New checks, a new head, a review: each is a change.
+	// New checks, a new head, a review, a draft: each is a change.
 	for name, change := range map[string]func(*codehost.PullRequest){
+		"draft":  func(p *codehost.PullRequest) { p.Draft = !p.Draft },
 		"checks": func(p *codehost.PullRequest) { p.Checks[0].Conclusion = "FAILURE" },
 		"head":   func(p *codehost.PullRequest) { p.HeadSHA = "c2" },
 		"review": func(p *codehost.PullRequest) { p.ReviewDecision = codehost.Approved },
@@ -491,7 +492,7 @@ func TestPollPRsStoresOnlyChanges(t *testing.T) {
 		before, _ = f.st.Changes(ctx)
 	}
 	cached, _ := f.st.GetPR(ctx, "acme/demo", "pr-#7")
-	if cached.HeadSHA != "c2" || cached.ReviewState != "APPROVED" || !strings.Contains(string(cached.Checks), "FAILURE") {
+	if cached.HeadSHA != "c2" || cached.ReviewState != "APPROVED" || !strings.Contains(string(cached.Checks), "FAILURE") || cached.Draft == openPR("c1").Draft {
 		t.Errorf("cached PR %+v", cached)
 	}
 }

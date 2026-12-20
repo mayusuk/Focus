@@ -17,7 +17,7 @@ func fullSession() Session {
 		TicketNumber: 40, TicketTitle: "SQLite store", GroupID: "g-1",
 		Agent: "claude", Model: "opus", AgentSessionID: "a-1", Origin: OriginFocus,
 		Host: "tmux", TmuxTarget: "focus:1", WorktreePath: "/wt/focus/pr-40", Branch: "pr-40", BaseBranch: "main",
-		State: "working", Reason: "mid-turn", LastOutput: "running tests", Summary: "builds the store",
+		State: "working", Reason: "mid-turn", StateSince: t0.Add(-30 * time.Minute), LastOutput: "running tests", Summary: "builds the store",
 		PromptMark: PromptMark{At: t0.Add(-time.Minute), PushedHead: "abc", LocalHead: "def"},
 		PRNumber:   41, PRURL: "https://github.com/mayusuk/focus/pull/41",
 		Stopped: true, Done: true, Archived: false,
@@ -81,6 +81,8 @@ func TestUpdateSession(t *testing.T) {
 	}
 	want := orig
 	want.State, want.Reason, want.GroupID, want.Updated = "blocked", "question", "", later
+	// The state changed, so it has been in it since the write.
+	want.StateSince = later
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("UpdateSession returned\n%+v\nwant\n%+v", got, want)
 	}
@@ -102,6 +104,59 @@ func TestUpdateSession(t *testing.T) {
 	if read, _ := s.GetSession(ctx, orig.ID); read.State != "blocked" {
 		t.Errorf("a failed change was written: state %q", read.State)
 	}
+}
+
+// StateSince starts at Created, moves when the state changes and only
+// then, and a write may set it itself.
+func TestStateSince(t *testing.T) {
+	s := newStore(t)
+	created := t0.Add(-time.Hour)
+	got, err := s.InsertSession(ctx, Session{ID: "a", Project: "p", State: "working", Created: created})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.StateSince.Equal(created) {
+		t.Errorf("StateSince of a new session = %v, want its creation %v", got.StateSince, created)
+	}
+	if got, _ := s.InsertSession(ctx, Session{ID: "b", Project: "p"}); !got.StateSince.IsZero() {
+		t.Errorf("StateSince of a session with no state = %v, want zero", got.StateSince)
+	}
+
+	at := func(d time.Duration) { s.now = func() time.Time { return t0.Add(d) } }
+	since := func(want time.Time, what string) {
+		t.Helper()
+		read, err := s.GetSession(ctx, "a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !read.StateSince.Equal(want) {
+			t.Errorf("%s: StateSince = %v, want %v", what, read.StateSince, want)
+		}
+	}
+	at(time.Minute)
+	s.UpdateSession(ctx, "a", func(ss *Session) error { ss.Summary = "reads the code"; return nil })
+	since(created, "after a write that keeps the state")
+	s.UpdateSession(ctx, "a", func(ss *Session) error { ss.State, ss.Reason = "blocked", "question"; return nil })
+	since(t0.Add(time.Minute), "after the state changed")
+	at(2 * time.Minute)
+	s.UpdateSession(ctx, "a", func(ss *Session) error { ss.Reason = "permission"; return nil })
+	since(t0.Add(time.Minute), "after only the reason changed")
+
+	at(3 * time.Minute)
+	_, changed, err := s.UpdateSessionReading(ctx, "a", func(_ Reader, ss *Session) error { ss.State = "working"; return nil })
+	if err != nil || !changed {
+		t.Fatalf("UpdateSessionReading = %v, %v", changed, err)
+	}
+	since(t0.Add(3*time.Minute), "after a recompute changed the state")
+	_, changed, _ = s.UpdateSessionReading(ctx, "a", func(_ Reader, ss *Session) error { return nil })
+	if changed {
+		t.Error("a recompute that changed nothing wrote")
+	}
+	since(t0.Add(3*time.Minute), "after a recompute that changed nothing")
+
+	set := t0.Add(-5 * time.Hour)
+	s.UpdateSession(ctx, "a", func(ss *Session) error { ss.State, ss.StateSince = "failed", set; return nil })
+	since(set, "after a write that set it")
 }
 
 func TestGetSessionNotFound(t *testing.T) {
@@ -357,7 +412,7 @@ func TestPullRequests(t *testing.T) {
 		t.Errorf("GetPR of nothing: err = %v, want ErrNotFound", err)
 	}
 	pr := PullRequest{
-		Repo: "o/r", Branch: "pr-1", Number: 7, URL: "https://x/7", State: "OPEN", HeadSHA: "abc",
+		Repo: "o/r", Branch: "pr-1", Number: 7, URL: "https://x/7", State: "OPEN", Draft: true, HeadSHA: "abc",
 		Checks: json.RawMessage(`[{"name":"test","state":"SUCCESS"}]`), ReviewState: "APPROVED",
 		FetchedAt: t0.Add(-time.Minute),
 	}

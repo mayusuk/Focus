@@ -12,11 +12,13 @@ import (
 // PullRequest is the cached state of a branch's pull request, a row of the
 // pull_requests table.
 type PullRequest struct {
-	Repo    string
-	Branch  string
-	Number  int
-	URL     string
-	State   string
+	Repo   string
+	Branch string
+	Number int
+	URL    string
+	State  string
+	// Draft is an open pull request marked as a draft.
+	Draft   bool
 	HeadSHA string
 	Merged  bool
 	// Checks is a JSON value; empty means null.
@@ -47,14 +49,14 @@ func (s *Store) UpsertPR(ctx context.Context, pr PullRequest) error {
 	fetched := s.orNow(pr.FetchedAt)
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO pull_requests
-			(repo, branch, number, url, state, head_sha, merged, checks, review_state, fetched_at, failed_at, error)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, '')
+			(repo, branch, number, url, state, draft, head_sha, merged, checks, review_state, fetched_at, failed_at, error)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, '')
 			ON CONFLICT (repo, branch) DO UPDATE SET
-				number = excluded.number, url = excluded.url, state = excluded.state,
+				number = excluded.number, url = excluded.url, state = excluded.state, draft = excluded.draft,
 				head_sha = excluded.head_sha, merged = excluded.merged, checks = excluded.checks,
 				review_state = excluded.review_state, fetched_at = excluded.fetched_at,
 				failed_at = NULL, error = ''`,
-			pr.Repo, pr.Branch, pr.Number, pr.URL, pr.State, pr.HeadSHA, pr.Merged, checks, pr.ReviewState, stamp(fetched))
+			pr.Repo, pr.Branch, pr.Number, pr.URL, pr.State, pr.Draft, pr.HeadSHA, pr.Merged, checks, pr.ReviewState, stamp(fetched))
 		return err
 	})
 	if err != nil {
@@ -96,9 +98,9 @@ func getPR(ctx context.Context, q querier, repo, branch string) (PullRequest, er
 		checks          string
 		fetched, failed sql.NullInt64
 	)
-	err := q.QueryRowContext(ctx, `SELECT repo, branch, number, url, state, head_sha, merged, checks,
+	err := q.QueryRowContext(ctx, `SELECT repo, branch, number, url, state, draft, head_sha, merged, checks,
 		review_state, fetched_at, failed_at, error FROM pull_requests WHERE repo = ? AND branch = ?`, repo, branch).
-		Scan(&pr.Repo, &pr.Branch, &pr.Number, &pr.URL, &pr.State, &pr.HeadSHA, &pr.Merged, &checks,
+		Scan(&pr.Repo, &pr.Branch, &pr.Number, &pr.URL, &pr.State, &pr.Draft, &pr.HeadSHA, &pr.Merged, &checks,
 			&pr.ReviewState, &fetched, &failed, &pr.Error)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PullRequest{}, fmt.Errorf("store: pull request for %s %s: %w", repo, branch, ErrNotFound)
