@@ -1,0 +1,63 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/mayusuk/focus/internal/config"
+	"github.com/mayusuk/focus/internal/store"
+	"github.com/mayusuk/focus/internal/tui"
+)
+
+// openTUI is focus with no arguments: the TUI (plan.md, Commands). It refuses
+// inside the developer's own tmux and when Focus is already open (FR-033),
+// then holds the lock file for as long as it runs. Quitting leaves every
+// session running (SC-007).
+func (a *app) openTUI() int {
+	if err := tui.CheckNotInTmux(a.getenv); err != nil {
+		fmt.Fprintln(a.stderr, err)
+		return exitError
+	}
+	paths, err := config.DefaultPaths()
+	if err != nil {
+		fmt.Fprintf(a.stderr, "focus: find the data directory: %v\n", err)
+		return exitError
+	}
+	if err := os.MkdirAll(paths.Dir, 0o700); err != nil {
+		fmt.Fprintf(a.stderr, "focus: %v\n", err)
+		return exitError
+	}
+	lock, err := tui.TakeLock(paths.Lock(), os.Getpid())
+	if err != nil {
+		var open *tui.AlreadyOpenError
+		if errors.As(err, &open) {
+			fmt.Fprintln(a.stderr, err)
+		} else {
+			fmt.Fprintf(a.stderr, "focus: %v\n", err)
+		}
+		return exitError
+	}
+	defer lock.Release()
+	if a.runTUI == nil {
+		a.runTUI = tui.Run
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	st, err := store.Open(ctx, paths.DB())
+	if err != nil {
+		fmt.Fprintf(a.stderr, "focus: %v\n", err)
+		return exitError
+	}
+	defer st.Close()
+	err = a.runTUI(ctx, tui.RunOptions{Options: tui.Options{Store: st}, PID: os.Getpid()})
+	if err != nil {
+		fmt.Fprintf(a.stderr, "focus: %v\n", err)
+		return exitError
+	}
+	return exitOK
+}
