@@ -247,7 +247,7 @@ func (d *Dispatcher) SendFailedCheck(ctx context.Context, id, check string) (sto
 	if pr == nil {
 		return store.Session{}, fmt.Errorf("can't send check %q to session %s: %w", check, s.ID, ErrNoPR)
 	}
-	if err := (&PRSignal{Host: d.CodeHost, Store: d.Store, Now: d.Now}).save(ctx, s, pr); err != nil {
+	if err := savePR(ctx, d.Store, s.Repo, s.Branch, pr, pr.FetchedAt, s.ID); err != nil {
 		return store.Session{}, err
 	}
 	if !hasFailed(pr.Checks, check) {
