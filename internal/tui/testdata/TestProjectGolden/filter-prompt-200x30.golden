@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
+│ Sessions                                                                                                             ││ Peek                                                                         │
+│ Labels: bug, feature, good first issue                                                                               ││ The selected session's latest output will show here.                         │
+│ Assignees: @dev1, @dev2, no:assignee                                                                                 ││                                                                              │
+│ Separate them with commas; Tab completes.                                                                            ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│   Ready for review (1)                                                                                               ││                                                                              │
+│ › ● Ready for review  #18 Show the PR's checks  PR #31 open ✓  acme/api  Opened PR #31 with the checks column        ││                                                                              │
+│   Backlog (7)                                                                                                        ││                                                                              │
+│   ○ #3 Show the board's order                                                             acme/api · feature · @dev1 ││                                                                              │
+│   ○ #12 Add the dispatch picker                                                                             acme/api ││                                                                              │
+│   ○ #1 Fix the login redirect                                                                 acme/web · bug · @dev2 ││                                                                              │
+│   ○ #14 Rename the config key                                                                               acme/api ││                                                                              │
+│   ○ #2 Handle a closed board                                                        acme/api · bug, good first issue ││                                                                              │
+│   ○ #4 Dark mode for the settings page                                                                      acme/web ││                                                                              │
+│   ○ #21 Bump Go                                                                                             acme/api ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
+filter: feat                                                                                                                                                                                            
+ INSERT  api                                                                                                                                                                        Blocked 0 · Review 1

@@ -1,0 +1,103 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/mayusuk/focus/internal/agent/claude"
+	"github.com/mayusuk/focus/internal/config"
+	"github.com/mayusuk/focus/internal/core"
+	"github.com/mayusuk/focus/internal/host/tmux"
+	"github.com/mayusuk/focus/internal/store"
+	"github.com/mayusuk/focus/internal/workspace"
+)
+
+// TestDispatcherForTheTUI: the TUI's dispatcher works in the data
+// directory, starts this focus binary's agents on Focus's own tmux server,
+// and renders that server's config with the [attached] settings the TUI
+// last read, or the defaults before it has read any.
+func TestDispatcherForTheTUI(t *testing.T) {
+	paths := config.Paths{Dir: t.TempDir()}
+	st, err := store.Open(context.Background(), paths.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	a, _, _ := testApp("")
+	a.focusBin = func() (string, error) { return testFocusBin, nil }
+	drivers := core.Drivers{claude.Name: &claude.Driver{}}
+
+	for name, tc := range map[string]struct {
+		cfg    *config.Config
+		window string
+	}{
+		"defaults":    {window: "set -g repeat-time 500\n"},
+		"from config": {cfg: &config.Config{Attached: config.Attached{DetachWindowMS: 750, DetachKey: "ctrl-]"}}, window: "set -g repeat-time 750\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, err := a.dispatcher(paths, st, drivers, tc.cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d.Store != st || d.FocusBin != testFocusBin || d.Drivers[claude.Name] != drivers[claude.Name] || d.Tracker == nil {
+				t.Errorf("dispatcher %+v", d)
+			}
+			if ws, ok := d.Workspaces.(*workspace.Git); !ok || ws.Root != paths.Worktrees() {
+				t.Errorf("workspaces %#v, want worktrees under %s", d.Workspaces, paths.Worktrees())
+			}
+			srv, ok := d.Host.(*tmux.Server)
+			if !ok || srv.Socket() != tmux.SocketName(paths.Dir) {
+				t.Fatalf("host %#v, want Focus's tmux server for %s", d.Host, paths.Dir)
+			}
+			conf, err := os.ReadFile(filepath.Join(paths.Dir, "tmux.conf"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(conf), tc.window) || !strings.Contains(string(conf), testFocusBin) {
+				t.Errorf("tmux.conf doesn't hold %q and the focus binary:\n%s", tc.window, conf)
+			}
+		})
+	}
+
+	t.Run("no path", func(t *testing.T) {
+		b, _, _ := testApp("")
+		b.focusBin = func() (string, error) { return "", errors.New("no executable") }
+		_, err := b.tuiDispatch(paths, st, drivers, func() *config.Config { return nil })(context.Background(),
+			core.DispatchRequest{Project: config.Project{Name: "demo"}})
+		if err == nil || !strings.Contains(err.Error(), "Focus doesn't know its own path") {
+			t.Errorf("err = %v", err)
+		}
+	})
+}
+
+// TestLastConfig keeps the last config that loaded, and not one that
+// failed.
+func TestLastConfig(t *testing.T) {
+	dir := t.TempDir()
+	var l lastConfig
+	if l.get() != nil {
+		t.Fatal("a config before any was read")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("[attached]\ndetach_window_ms = 650\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.load(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := l.get(); got == nil || got.Attached.DetachWindowMS != 650 {
+		t.Fatalf("get = %+v, want the config read", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("not toml ["), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.load(dir); err == nil {
+		t.Fatal("a broken config loaded")
+	}
+	if got := l.get(); got == nil || got.Attached.DetachWindowMS != 650 {
+		t.Errorf("get = %+v, want the last config that loaded", got)
+	}
+}

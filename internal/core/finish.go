@@ -90,7 +90,7 @@ func cachedPR(repo, branch string, pr *codehost.PullRequest, at time.Time) (stor
 	if err != nil {
 		return store.PullRequest{}, err
 	}
-	row.Number, row.URL, row.State, row.HeadSHA = pr.Number, pr.URL, string(pr.State), pr.HeadSHA
+	row.Number, row.URL, row.State, row.Draft, row.HeadSHA = pr.Number, pr.URL, string(pr.State), pr.Draft, pr.HeadSHA
 	row.Merged, row.Checks, row.ReviewState = pr.State == codehost.Merged, checks, string(pr.ReviewDecision)
 	return row, nil
 }

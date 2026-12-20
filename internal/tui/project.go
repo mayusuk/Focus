@@ -1,0 +1,681 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/mayusuk/focus/internal/config"
+	"github.com/mayusuk/focus/internal/core"
+	"github.com/mayusuk/focus/internal/rules"
+	"github.com/mayusuk/focus/internal/store"
+	"github.com/mayusuk/focus/internal/tracker"
+)
+
+// The Project view's empty states (FR-045).
+const (
+	NoSessionsText     = "No sessions yet. Pick a ticket and press d to dispatch."
+	EmptyBacklogText   = "The backlog is empty"
+	LoadingBacklogText = "Loading the backlog…"
+	NoMatchText        = "No tickets match the filter. Esc clears it."
+)
+
+// noAssignee is the filter's word for tickets with no assignee, as GitHub's
+// search writes it.
+const noAssignee = "no:assignee"
+
+// ProjectOptions configures the Project view.
+type ProjectOptions struct {
+	// Refresh asks the poller to list the tickets now (core.Poller's
+	// Refresh); nil when nothing polls.
+	Refresh func()
+	// Now is the clock, for wait times and a stale backlog's age; time.Now
+	// when nil.
+	Now func() time.Time
+	// Dispatch starts a session (core.Dispatcher's Dispatch); nil when
+	// this Focus can't dispatch.
+	Dispatch func(ctx context.Context, req core.DispatchRequest) (core.Dispatched, error)
+	// Drivers are the agents Focus can start, which the dispatch picker
+	// offers and checks when it opens.
+	Drivers core.Drivers
+}
+
+// ProjectView is the Project view (spec.md, Views): one project's sessions
+// in state order (FR-014), each with its row (FR-011), then its backlog
+// (FR-003), which a filter narrows (FR-004). The peek panel's pane sits
+// beside the list; the tui-peek task fills it.
+type ProjectView struct {
+	opts  ProjectOptions
+	list  *List
+	panes []*Pane
+
+	// mu guards project, which Load reads off the UI goroutine.
+	mu      sync.Mutex
+	project string
+
+	// What the view shows, changed only on the UI goroutine.
+	data   projectData
+	loaded bool
+	filter backlogFilter
+	// choosing is set while the filter is being typed, so the labels and
+	// assignees to choose from show above the list.
+	choosing bool
+
+	// The config, which names the project's agent, model and repos for a
+	// dispatch, as the Projects view last read it.
+	cfg    *config.Config
+	cfgErr error
+	// picker is the dispatch picker while it is open, and pickers counts
+	// those opened, so a late agent check finds its own.
+	picker  *picker
+	pickers int
+	// starting holds the tickets being dispatched, whose rows show
+	// Starting…; selectKey is the row to select once it shows, such as the
+	// session a dispatch made.
+	starting  map[string]bool
+	selectKey string
+}
+
+// projectData is what Load reads from the store for one project.
+type projectData struct {
+	project  string
+	sessions []sessionData
+	backlog  store.TicketSet
+}
+
+// sessionData is one session with what its row shows beside it: its
+// ticket as the tracker last gave it, and its branch's pull request.
+type sessionData struct {
+	session store.Session
+	ticket  *store.Ticket
+	pr      *store.PullRequest
+	waiting core.Waiting
+}
+
+// NewProjectView returns the Project view, showing no project until the
+// Projects view names one.
+func NewProjectView(opts ProjectOptions) *ProjectView {
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	v := &ProjectView{opts: opts, list: &List{Empty: "Loading…"}}
+	page := &Page{Title: "Sessions", List: v.list, Above: v.above, Status: v.status}
+	v.panes = []*Pane{
+		{Weight: 3, Pages: []*Page{page}},
+		// The peek panel's place (tui-peek).
+		{Weight: 2, Pages: []*Page{textPage("Peek", "The selected session's latest output will show here.")}},
+	}
+	return v
+}
+
+func (v *ProjectView) ID() ViewID     { return Project }
+func (v *ProjectView) Panes() []*Pane { return v.panes }
+
+// Title is the project's name.
+func (v *ProjectView) Title() string {
+	if p := v.Project(); p != "" {
+		return p
+	}
+	return "Project"
+}
+
+// List returns the list of sessions and tickets.
+func (v *ProjectView) List() *List { return v.list }
+
+// Project returns the name of the project shown.
+func (v *ProjectView) Project() string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.project
+}
+
+// ShowProject makes the view show project name. A different project starts
+// with nothing loaded and no filter.
+func (v *ProjectView) ShowProject(name string) {
+	v.mu.Lock()
+	same := v.project == name
+	v.project = name
+	v.mu.Unlock()
+	if same {
+		return
+	}
+	v.data, v.loaded, v.filter, v.choosing = projectData{}, false, backlogFilter{}, false
+	v.list.SetRows(nil)
+	v.list.Select(0)
+}
+
+// Actions are the view's own: dispatch a ticket, or a finished session's
+// ticket again, and filter and refresh the backlog.
+func (v *ProjectView) Actions() []Action {
+	in := []ViewID{Project}
+	return []Action{
+		{Name: "dispatch", Views: in, Keys: []string{"d"}, Hint: "dispatch", Run: v.dispatch},
+		{Name: "dispatch-again", Views: in, Keys: []string{"ctrl+d"}, Hint: "dispatch again", Run: v.dispatchAgain},
+		{Name: "filter", Views: in, Keys: []string{"f"}, Hint: "filter backlog", Run: v.openFilter},
+		{Name: "refresh", Views: in, Keys: []string{"R"}, Hint: "refresh backlog", Run: v.refresh},
+	}
+}
+
+// Hints puts the view's own actions first.
+func (v *ProjectView) Hints() []string {
+	return []string{"dispatch", "filter", "refresh", "down", "up", "search", "zoom", "back", "command-line"}
+}
+
+// Load reads the project's sessions, each with its ticket and pull
+// request, and its backlog.
+func (v *ProjectView) Load(ctx context.Context, st *store.Store) (any, error) {
+	name := v.Project()
+	d := projectData{project: name}
+	if name == "" {
+		return d, nil
+	}
+	sessions, err := st.ProjectSessions(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range sessions {
+		sd := sessionData{session: s}
+		if s.TicketNumber != 0 {
+			t, err := st.Ticket(ctx, name, s.Repo, s.TicketNumber)
+			switch {
+			case err == nil:
+				sd.ticket = &t
+			case !errors.Is(err, store.ErrNotFound):
+				return nil, err
+			}
+		}
+		if s.Repo != "" && s.Branch != "" {
+			pr, err := st.GetPR(ctx, s.Repo, s.Branch)
+			switch {
+			case err == nil:
+				sd.pr = &pr
+			case !errors.Is(err, store.ErrNotFound):
+				return nil, err
+			}
+		}
+		// A Waiting that doesn't read leaves the second line empty rather
+		// than failing the whole view.
+		sd.waiting, _ = core.ReadWaiting(s.Waiting)
+		d.sessions = append(d.sessions, sd)
+	}
+	if d.backlog, err = st.Backlog(ctx, name); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// Show takes in what Load read, unless it is another project's.
+func (v *ProjectView) Show(data any) {
+	d, ok := data.(projectData)
+	if !ok || d.project != v.Project() {
+		return
+	}
+	v.data, v.loaded = d, true
+	v.setRows()
+}
+
+// Clear clears an active filter, so Esc clears it before it goes back.
+func (v *ProjectView) Clear(m *Model) bool {
+	if v.filter.empty() {
+		return false
+	}
+	v.filter = backlogFilter{}
+	v.setRows()
+	m.Inform("Filter cleared")
+	return true
+}
+
+// refresh asks the poller to list the tickets now.
+func (v *ProjectView) refresh(m *Model) tea.Cmd {
+	if v.opts.Refresh == nil {
+		m.Inform("Focus isn't polling GitHub, so there is nothing to refresh")
+		return nil
+	}
+	v.opts.Refresh()
+	m.Inform("Refreshing the backlog…")
+	return nil
+}
+
+// openFilter opens the filter line, which narrows the backlog as it is
+// typed: labels, @assignees and no:assignee, separated by commas. Tab
+// completes from what the backlog holds; Enter keeps the filter, and Esc
+// puts back the one before.
+func (v *ProjectView) openFilter(m *Model) tea.Cmd {
+	before := v.filter
+	v.choosing = true
+	return m.StartInput(Prompt{
+		Label: "filter: ",
+		Text:  before.text,
+		OnChange: func(m *Model, text string) {
+			v.filter = parseFilter(v.typed(text))
+			v.setRows()
+		},
+		OnSubmit: func(m *Model, text string) tea.Cmd {
+			v.choosing = false
+			v.filter = parseFilter(text)
+			v.setRows()
+			return nil
+		},
+		OnCancel: func(m *Model) {
+			v.choosing = false
+			v.filter = before
+			v.setRows()
+		},
+		Complete: v.completeFilter,
+	})
+}
+
+// typed is the filter text as far as it applies while it is being typed:
+// the last word counts once it names one of the choices, so a word half
+// typed doesn't empty the list.
+func (v *ProjectView) typed(text string) string {
+	i := strings.LastIndex(text, ",")
+	last := strings.TrimSpace(text[i+1:])
+	for _, c := range v.choices() {
+		if strings.EqualFold(c, last) {
+			return text
+		}
+	}
+	if i < 0 {
+		return ""
+	}
+	return text[:i]
+}
+
+// completeFilter completes the filter's last word from the labels and
+// assignees the backlog holds.
+func (v *ProjectView) completeFilter(m *Model, text string) string {
+	head, word := "", text
+	if i := strings.LastIndex(text, ","); i >= 0 {
+		head, word = text[:i+1]+" ", text[i+1:]
+	}
+	word = strings.TrimSpace(word)
+	var names []string
+	for _, c := range v.choices() {
+		if strings.HasPrefix(strings.ToLower(c), strings.ToLower(word)) {
+			names = append(names, c)
+		}
+	}
+	switch len(names) {
+	case 0:
+		m.Fail(fmt.Sprintf("No label or assignee starts with “%s”", word))
+		return text
+	case 1:
+		return strings.TrimLeft(head, " ") + names[0]
+	}
+	m.Inform(strings.Join(names, "  "))
+	shared := names[0]
+	for _, n := range names[1:] {
+		for !strings.HasPrefix(strings.ToLower(n), strings.ToLower(shared)) {
+			shared = shared[:len(shared)-1]
+		}
+	}
+	if len(shared) < len(word) {
+		return text
+	}
+	return strings.TrimLeft(head, " ") + shared
+}
+
+// choices are what the filter can name: the backlog's labels, its
+// assignees as @login, and no:assignee.
+func (v *ProjectView) choices() []string {
+	labels, assignees := v.seen()
+	out := append([]string(nil), labels...)
+	for _, a := range assignees {
+		out = append(out, "@"+a)
+	}
+	return append(out, noAssignee)
+}
+
+// seen returns the labels and assignees of the backlog's tickets, each
+// once, in alphabetical order without case.
+func (v *ProjectView) seen() (labels, assignees []string) {
+	add := func(list []string, seen map[string]bool, names []string) []string {
+		for _, n := range names {
+			if k := strings.ToLower(n); !seen[k] {
+				seen[k] = true
+				list = append(list, n)
+			}
+		}
+		return list
+	}
+	ls, as := map[string]bool{}, map[string]bool{}
+	for _, t := range v.data.backlog.Tickets {
+		labels = add(labels, ls, t.Labels)
+		assignees = add(assignees, as, t.Assignees)
+	}
+	byName := func(list []string) {
+		sort.Slice(list, func(i, j int) bool { return strings.ToLower(list[i]) < strings.ToLower(list[j]) })
+	}
+	byName(labels)
+	byName(assignees)
+	return labels, assignees
+}
+
+// above lists what the filter can name while it is being typed.
+func (v *ProjectView) above(width int) string {
+	if !v.choosing {
+		return ""
+	}
+	labels, assignees := v.seen()
+	var lines []string
+	if len(labels) == 0 && len(assignees) == 0 {
+		lines = wrapItem("", styles.muted.Render("The backlog's tickets have no labels or assignees; no:assignee matches them all."), width)
+	} else {
+		if len(labels) > 0 {
+			lines = append(lines, wrapItem(styles.muted.Render("Labels: "), strings.Join(labels, ", "), width)...)
+		}
+		as := []string{}
+		for _, a := range assignees {
+			as = append(as, "@"+a)
+		}
+		as = append(as, noAssignee)
+		lines = append(lines, wrapItem(styles.muted.Render("Assignees: "), strings.Join(as, ", "), width)...)
+	}
+	lines = append(lines, wrapItem("", styles.muted.Render("Separate them with commas; Tab completes."), width)...)
+	return strings.Join(append(lines, ""), "\n")
+}
+
+// status is the pane header's: the active filter, and a stale backlog's
+// age and error.
+func (v *ProjectView) status() string {
+	var parts []string
+	if !v.filter.empty() {
+		parts = append(parts, styles.review.Render("Backlog filter: "+v.filter.String()))
+	}
+	if text := v.staleText(); text != "" {
+		parts = append(parts, styles.blocked.Render(text))
+	}
+	return strings.Join(parts, styles.muted.Render(" · "))
+}
+
+// staleText says the backlog is stale, how old it is and why: "Backlog
+// stale 1h: gh: HTTP 502". Empty while the last refresh worked.
+func (v *ProjectView) staleText() string {
+	b := v.data.backlog
+	if !v.loaded || b.Error == "" {
+		return ""
+	}
+	if b.FetchedAt.IsZero() {
+		return "Backlog didn't load: " + b.Error
+	}
+	return fmt.Sprintf("Backlog stale %s: %s", age(v.opts.Now().Sub(b.FetchedAt)), b.Error)
+}
+
+// group is a session's place in the list (FR-014): Blocked and Failed
+// first, then Ready for review, Working, Stopped and Done.
+type group int
+
+const (
+	groupNeedsYou group = iota
+	groupReview
+	groupWorking
+	groupStopped
+	groupDone
+)
+
+var groupNames = map[group]string{
+	groupNeedsYou: "Needs you",
+	groupReview:   "Ready for review",
+	groupWorking:  "Working",
+	groupStopped:  "Stopped",
+	groupDone:     "Done",
+}
+
+// groupOf places a session by its stored state. A session not yet
+// recomputed counts as Working: it is starting.
+func groupOf(s store.Session) group {
+	st, _ := core.ParseStatus(s.State, s.Reason)
+	if s.State == "" {
+		return groupWorking
+	}
+	switch st.State {
+	case rules.Blocked, rules.Failed:
+		return groupNeedsYou
+	case rules.ReadyForReview:
+		return groupReview
+	case rules.Stopped:
+		return groupStopped
+	case rules.Done:
+		return groupDone
+	}
+	return groupWorking
+}
+
+// since is when the session entered its state, or its last write when
+// that wasn't kept.
+func since(s store.Session) time.Time {
+	if !s.StateSince.IsZero() {
+		return s.StateSince
+	}
+	return s.Updated
+}
+
+// orderSessions sorts sessions into their groups; inside a group, the
+// longest wait first for Blocked and Failed, and the newest to enter its
+// state first otherwise.
+func orderSessions(sessions []sessionData) []sessionData {
+	out := append([]sessionData(nil), sessions...)
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i].session, out[j].session
+		ga, gb := groupOf(a), groupOf(b)
+		if ga != gb {
+			return ga < gb
+		}
+		ta, tb := since(a), since(b)
+		if !ta.Equal(tb) {
+			if ga == groupNeedsYou {
+				return ta.Before(tb)
+			}
+			return ta.After(tb)
+		}
+		return a.ID < b.ID
+	})
+	return out
+}
+
+// setRows rebuilds the list: the sessions in their groups, each group under
+// its heading, then the backlog under its own.
+func (v *ProjectView) setRows() {
+	if !v.loaded {
+		v.list.Empty = "Loading…"
+		v.list.SetRows(nil)
+		return
+	}
+	var rows []Row
+	sessions := orderSessions(v.data.sessions)
+	if len(sessions) == 0 {
+		rows = append(rows, NoteRow{ID: "note:sessions", Label: NoSessionsText})
+	}
+	cols := &sessionColumns{}
+	for _, sd := range sessions {
+		cols.measure(newSessionRow(sd, cols, v.opts.Now))
+	}
+	for i, sd := range sessions {
+		g := groupOf(sd.session)
+		if i == 0 || groupOf(sessions[i-1].session) != g {
+			n := 0
+			for _, o := range sessions {
+				if groupOf(o.session) == g {
+					n++
+				}
+			}
+			rows = append(rows, NoteRow{ID: fmt.Sprint("heading:", g), Label: fmt.Sprintf("%s (%d)", groupNames[g], n)})
+		}
+		rows = append(rows, newSessionRow(sd, cols, v.opts.Now))
+	}
+	rows = append(rows, v.backlogRows()...)
+	v.list.Empty = ""
+	v.list.SetRows(rows)
+	if v.selectKey == "" {
+		return
+	}
+	for i, r := range rows {
+		if r.Key() == v.selectKey {
+			v.list.Select(i)
+			v.selectKey = ""
+			break
+		}
+	}
+}
+
+// backlogRows are the backlog's heading and its tickets, or a note saying
+// why there are none.
+func (v *ProjectView) backlogRows() []Row {
+	b := v.data.backlog
+	all := b.Tickets
+	shown := v.filter.apply(all)
+	heading := fmt.Sprintf("Backlog (%d)", len(all))
+	if !v.filter.empty() {
+		heading = fmt.Sprintf("Backlog (%d of %d)", len(shown), len(all))
+	}
+	rows := []Row{NoteRow{ID: "heading:backlog", Label: heading}}
+	switch {
+	case len(all) == 0 && b.FetchedAt.IsZero() && b.Error == "":
+		// No fetch has finished yet.
+		return []Row{NoteRow{ID: "heading:backlog", Label: "Backlog"}, NoteRow{ID: "note:backlog", Label: LoadingBacklogText}}
+	case len(all) == 0 && b.FetchedAt.IsZero():
+		return []Row{NoteRow{ID: "heading:backlog", Label: "Backlog"},
+			NoteRow{ID: "note:backlog", Label: "Focus couldn't read the backlog: " + b.Error + ". R tries again."}}
+	}
+	if b.Error != "" {
+		// The header says so too, but a narrow one cuts the error short.
+		rows = append(rows, NoteRow{ID: "note:stale", Label: fmt.Sprintf(
+			"This list is from %s ago; the last refresh failed: %s. R tries again.", age(v.opts.Now().Sub(b.FetchedAt)), b.Error)})
+	}
+	switch {
+	case len(all) == 0:
+		return append(rows, NoteRow{ID: "note:backlog", Label: EmptyBacklogText})
+	case len(shown) == 0:
+		return append(rows, NoteRow{ID: "note:backlog", Label: NoMatchText})
+	}
+	for _, t := range shown {
+		key := dispatchTicket{id: tracker.TicketID{Repo: t.Repo, Number: t.Number}}.key()
+		rows = append(rows, ticketRow{t: t, starting: v.starting[key]})
+	}
+	return rows
+}
+
+// backlogFilter is the filter as typed, and what it means.
+type backlogFilter struct {
+	text string
+	f    tracker.Filter
+}
+
+// parseFilter reads a filter: words separated by commas, each a label, an
+// @assignee or no:assignee.
+func parseFilter(text string) backlogFilter {
+	out := backlogFilter{text: strings.TrimSpace(text)}
+	for _, w := range strings.Split(text, ",") {
+		w = strings.TrimSpace(w)
+		switch {
+		case w == "" || w == "@":
+		case strings.EqualFold(w, noAssignee):
+			out.f.Unassigned = true
+		case strings.HasPrefix(w, "@"):
+			out.f.Assignees = append(out.f.Assignees, w[1:])
+		default:
+			out.f.Labels = append(out.f.Labels, w)
+		}
+	}
+	return out
+}
+
+func (f backlogFilter) empty() bool { return f.f.Empty() }
+
+// String is the filter as the header shows it.
+func (f backlogFilter) String() string {
+	var words []string
+	words = append(words, f.f.Labels...)
+	for _, a := range f.f.Assignees {
+		words = append(words, "@"+a)
+	}
+	if f.f.Unassigned {
+		words = append(words, noAssignee)
+	}
+	return strings.Join(words, ", ")
+}
+
+// apply narrows tickets with github-tracker's filter (FR-004).
+func (f backlogFilter) apply(tickets []store.Ticket) []store.Ticket {
+	if f.empty() {
+		return tickets
+	}
+	var out []store.Ticket
+	for _, t := range tickets {
+		if f.f.Match(tracker.Ticket{Repo: t.Repo, Number: t.Number, Labels: t.Labels, Assignees: t.Assignees}) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// ticketRow is one backlog ticket: its number and title, and its repo,
+// labels and assignees as room allows. While it is being dispatched, it
+// says Starting… instead of its labels and assignees.
+type ticketRow struct {
+	t        store.Ticket
+	starting bool
+}
+
+func (r ticketRow) Key() string { return fmt.Sprintf("ticket:%s#%d", r.t.Repo, r.t.Number) }
+
+func (r ticketRow) Text() string {
+	if r.starting {
+		return fmt.Sprintf("#%d %s %s Starting…", r.t.Number, r.t.Title, r.t.Repo)
+	}
+	return fmt.Sprintf("#%d %s %s %s %s", r.t.Number, r.t.Title, r.t.Repo,
+		strings.Join(r.t.Labels, " "), strings.Join(r.t.Assignees, " "))
+}
+
+// Render draws "○ #12 Title", then the repo, labels and assignees on the
+// right. As the width narrows, the assignees go, then the labels, then the
+// title is cut, down to 16 columns, before the repo goes too.
+func (r ticketRow) Render(width int, selected bool) string {
+	left := fmt.Sprintf("○ #%d %s", r.t.Number, r.t.Title)
+	if r.starting {
+		left = fmt.Sprintf("◐ #%d %s", r.t.Number, r.t.Title)
+		return r.layout(left, []string{"Starting… · " + r.t.Repo}, width)
+	}
+	metas := []string{r.t.Repo}
+	if len(r.t.Labels) > 0 {
+		metas = append(metas, metas[len(metas)-1]+" · "+strings.Join(r.t.Labels, ", "))
+	}
+	if len(r.t.Assignees) > 0 {
+		as := make([]string, len(r.t.Assignees))
+		for i, a := range r.t.Assignees {
+			as[i] = "@" + a
+		}
+		metas = append(metas, metas[len(metas)-1]+" · "+strings.Join(as, ", "))
+	}
+	return r.layout(left, metas, width)
+}
+
+// layout draws left with the widest of metas that fits on the right, the
+// first of them down to a title cut to 16 columns, and left alone after
+// that.
+func (r ticketRow) layout(left string, metas []string, width int) string {
+	line := func(meta string, room int) string {
+		l := ansi.Truncate(left, room, "…")
+		gap := width - lipgloss.Width(l) - lipgloss.Width(meta)
+		return l + strings.Repeat(" ", gap) + styles.muted.Render(meta)
+	}
+	for i := len(metas) - 1; i >= 0; i-- {
+		if room := width - lipgloss.Width(metas[i]) - colGap; room >= lipgloss.Width(left) {
+			return line(metas[i], room)
+		}
+	}
+	leftMin := min(lipgloss.Width(left), 16+len(fmt.Sprint(r.t.Number)))
+	if room := width - lipgloss.Width(metas[0]) - colGap; room >= leftMin {
+		return line(metas[0], room)
+	}
+	return ansi.Truncate(left, width, "…")
+}

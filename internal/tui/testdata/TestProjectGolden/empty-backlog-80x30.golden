@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────╮
+│ Sessions                                     ││ Peek                         │
+│   Ready for review (1)                       ││ The selected session's       │
+│ › ● Ready for review  #18 Show the PR's che… ││ latest output will show      │
+│   Backlog (0)                                ││ here.                        │
+│   The backlog is empty                       ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+d dispatch  f filter backlog  R refresh backlog  j down  k up  / search  z zoom
+ NORMAL  api                                                Blocked 0 · Review 1

@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────╮
+│ Sessions  Backlog stale 1h: gh: HTTP 502 Ba… ││ Peek                         │
+│   Ready for review (1)                       ││ The selected session's       │
+│ › ● Ready for review  #18 Show the PR's che… ││ latest output will show      │
+│   Backlog (7)                                ││ here.                        │
+│   This list is from 1h ago; the last refresh ││                              │
+│   failed: gh: HTTP 502 Bad Gateway. R tries  ││                              │
+│   again.                                     ││                              │
+│   ○ #3 Show the board's order       acme/api ││                              │
+│   ○ #12 Add the dispatch picker     acme/api ││                              │
+│   ○ #1 Fix the login redirect       acme/web ││                              │
+│   ○ #14 Rename the config key       acme/api ││                              │
+│   ○ #2 Handle a closed board        acme/api ││                              │
+│   ○ #4 Dark mode for the settings…  acme/web ││                              │
+│   ○ #21 Bump Go                     acme/api ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+d dispatch  f filter backlog  R refresh backlog  j down  k up  / search  z zoom
+ NORMAL  api                                                Blocked 0 · Review 1

@@ -68,6 +68,10 @@ func (p Paths) DB() string { return filepath.Join(p.Dir, "focus.db") }
 // Worktrees is the folder that holds one git worktree per session.
 func (p Paths) Worktrees() string { return filepath.Join(p.Dir, "worktrees") }
 
+// Lock is the path of the lock file that keeps a second Focus from
+// opening (FR-033). It holds the running Focus's pid.
+func (p Paths) Lock() string { return filepath.Join(p.Dir, "focus.lock") }
+
 // Log is the path of Focus's log file.
 func (p Paths) Log() string { return filepath.Join(p.Dir, "focus.log") }
 

@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────╮
+│ Sessions                                     ││ Peek                         │
+│   Needs you (3)                              ││ The selected session's       │
+│ › ◆ Blocked: permission 3h   #32 Waits thre… ││ latest output will show      │
+│     Wants to use Bash: rm -rf build          ││ here.                        │
+│   ◆ Blocked: permission 25m  #33 Waits 25 m… ││                              │
+│     Wants to use Bash: git push              ││                              │
+│   ◆ Blocked: permission 1m   #31 Waits a mi… ││                              │
+│     Wants to use Bash: go test ./...         ││                              │
+│   Working (1)                                ││                              │
+│   ◐ Working                  #34 Works       ││                              │
+│   Backlog (7)                                ││                              │
+│   ○ #3 Show the board's order       acme/api ││                              │
+│   ○ #12 Add the dispatch picker     acme/api ││                              │
+│   ○ #1 Fix the login redirect       acme/web ││                              │
+│   ○ #14 Rename the config key       acme/api ││                              │
+│   ○ #2 Handle a closed board        acme/api ││                              │
+│   ○ #4 Dark mode for the settings…  acme/web ││                              │
+│   ○ #21 Bump Go                     acme/api ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+d dispatch  f filter backlog  R refresh backlog  j down  k up  / search  z zoom
+ NORMAL  api                                                Blocked 3 · Review 0

@@ -96,7 +96,6 @@ func TestRunUnrecognised(t *testing.T) {
 		args []string
 		says string
 	}{
-		"no args":         {nil, "not built yet"},
 		"unknown flag":    {[]string{"--help"}, "not built yet"},
 		"unknown cmd":     {[]string{"dispatch"}, "not built yet"},
 		"status + more":   {[]string{"status", "now"}, "usage: focus status"},

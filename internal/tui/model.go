@@ -1,0 +1,721 @@
+// Package tui is Focus's terminal UI (plan.md, Architecture, TUI): one
+// router of views, each with a fixed pane layout; Normal and Insert modes;
+// one action registry behind the keys and the : command line; key hints;
+// and a status line with the counts on every view. It is built on Bubble
+// Tea v2, Lip Gloss and Bubbles.
+//
+// The TUI talks to the rest of Focus only through the store (plan.md K10):
+// it reads the change counter four times a second and reloads what it shows
+// when the counter moves, so states update without a key press (FR-013).
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/mayusuk/focus/internal/core"
+	"github.com/mayusuk/focus/internal/store"
+)
+
+// Timings.
+const (
+	// WatchEvery is how often the TUI reads the store's change counter:
+	// four times a second (plan.md K10).
+	WatchEvery = 250 * time.Millisecond
+	// MessageFor is how long a message stays in the status line.
+	MessageFor = 5 * time.Second
+	// readTimeout bounds one read of the counter, the counts and a view's
+	// data.
+	readTimeout = 2 * time.Second
+)
+
+// Mode is the input mode (FR-026): Normal, where keys run actions, and
+// Insert, while the developer types a reply, a search, a filter or a
+// command. Esc returns to Normal.
+type Mode int
+
+const (
+	Normal Mode = iota
+	Insert
+)
+
+func (m Mode) String() string {
+	if m == Insert {
+		return "INSERT"
+	}
+	return "NORMAL"
+}
+
+// Options configures a Model.
+type Options struct {
+	// Store is where the counts and the views' data come from; nil shows
+	// zeros and loads nothing, for tests of keys alone.
+	Store *store.Store
+	// Views are the router's views; the first is where Focus opens. Nil
+	// gives PlaceholderViews.
+	Views []View
+	// Now is the clock; time.Now when nil.
+	Now func() time.Time
+	// WatchEvery and MessageFor override the timings; zero takes the
+	// defaults.
+	WatchEvery, MessageFor time.Duration
+}
+
+// Model is the TUI's Bubble Tea model.
+type Model struct {
+	reg   *Registry
+	st    *store.Store
+	views map[ViewID]View
+	// order is the views in the order they were given.
+	order []ViewID
+	// stack is the router's history: the view shown is the last one.
+	stack []ViewID
+	// focus is each view's focused pane, and zoom whether it is zoomed.
+	focus map[ViewID]int
+	zoom  map[ViewID]bool
+
+	mode  Mode
+	input *prompt
+	// overlay is the panel open over the view, such as the dispatch picker.
+	overlay Overlay
+	// pending holds the keystrokes of a key not yet finished, such as the
+	// first g of gg.
+	pending []string
+	// query is the last search, which n and N repeat.
+	query string
+
+	msg message
+
+	counts    core.Totals
+	countsErr error
+	// changes is the change counter as last read, and read whether it has
+	// been read yet.
+	changes int64
+	read    bool
+
+	width, height int
+	now           func() time.Time
+	every, msgFor time.Duration
+}
+
+// message is the status line's message: a confirmation, or an error.
+type message struct {
+	text    string
+	failure bool
+	until   time.Time
+}
+
+// New builds a Model with the shell's actions and its views' own. It
+// fails when the actions don't make a valid registry.
+func New(opts Options) (*Model, error) {
+	views := opts.Views
+	if views == nil {
+		views = PlaceholderViews()
+	}
+	if len(views) == 0 {
+		return nil, errors.New("tui: no views")
+	}
+	m := &Model{
+		st:     opts.Store,
+		views:  map[ViewID]View{},
+		focus:  map[ViewID]int{},
+		zoom:   map[ViewID]bool{},
+		now:    opts.Now,
+		every:  opts.WatchEvery,
+		msgFor: opts.MessageFor,
+	}
+	if m.now == nil {
+		m.now = time.Now
+	}
+	if m.every <= 0 {
+		m.every = WatchEvery
+	}
+	if m.msgFor <= 0 {
+		m.msgFor = MessageFor
+	}
+	actions := ShellActions()
+	for _, v := range views {
+		if _, dup := m.views[v.ID()]; dup {
+			return nil, fmt.Errorf("tui: two views are called %q", v.ID())
+		}
+		if len(v.Panes()) == 0 {
+			return nil, fmt.Errorf("tui: the %s view has no panes", v.ID())
+		}
+		m.views[v.ID()] = v
+		m.order = append(m.order, v.ID())
+		actions = append(actions, v.Actions()...)
+	}
+	reg, err := NewRegistry(actions...)
+	if err != nil {
+		return nil, err
+	}
+	m.reg = reg
+	m.stack = []ViewID{views[0].ID()}
+	return m, nil
+}
+
+// Registry returns the action registry.
+func (m *Model) Registry() *Registry { return m.reg }
+
+// Store returns the store the model reads, nil when it has none.
+func (m *Model) Store() *store.Store { return m.st }
+
+// Current returns the view shown.
+func (m *Model) Current() View { return m.views[m.stack[len(m.stack)-1]] }
+
+// Mode returns the input mode.
+func (m *Model) Mode() Mode { return m.mode }
+
+// Counts returns the counts as last read.
+func (m *Model) Counts() core.Totals { return m.counts }
+
+// Message returns the status line's message, and whether it is an error.
+func (m *Model) Message() (string, bool) { return m.msg.text, m.msg.failure }
+
+// Inform shows a confirmation in the status line.
+func (m *Model) Inform(text string) { m.msg = message{text: text, until: m.now().Add(m.msgFor)} }
+
+// Fail shows an error in the status line.
+func (m *Model) Fail(text string) {
+	m.msg = message{text: text, failure: true, until: m.now().Add(m.msgFor)}
+}
+
+// Open shows view id on top of the one shown, and loads its data.
+func (m *Model) Open(id ViewID) tea.Cmd {
+	if _, ok := m.views[id]; !ok {
+		m.Fail(fmt.Sprintf("There is no %s view", id))
+		return nil
+	}
+	m.stack = append(m.stack, id)
+	return m.reload(false)
+}
+
+// Back returns to the view shown before, and reports false when there is
+// none.
+func (m *Model) Back() (tea.Cmd, bool) {
+	if len(m.stack) < 2 {
+		return nil, false
+	}
+	m.stack = m.stack[:len(m.stack)-1]
+	return m.reload(false), true
+}
+
+// FocusedPane returns the current view's focused pane.
+func (m *Model) FocusedPane() *Pane {
+	v := m.Current()
+	panes := v.Panes()
+	return panes[min(m.focus[v.ID()], len(panes)-1)]
+}
+
+// FocusedList returns the list on the focused pane's page, nil when that
+// page has none.
+func (m *Model) FocusedList() *List {
+	if pg := m.FocusedPane().Page(); pg != nil {
+		return pg.List
+	}
+	return nil
+}
+
+// Zoomed reports whether the current view's focused pane is zoomed.
+func (m *Model) Zoomed() bool { return m.zoom[m.Current().ID()] }
+
+// Init starts watching the store, with a first read at once, and starts
+// each view's own work.
+func (m *Model) Init() tea.Cmd {
+	cmds := []tea.Cmd{m.reload(true)}
+	for _, id := range m.order {
+		if s, ok := m.views[id].(Starter); ok {
+			cmds = append(cmds, s.Start(m))
+		}
+	}
+	return tea.Batch(cmds...)
+}
+
+// ViewNamed returns the view called id, and false when the router has
+// none.
+func (m *Model) ViewNamed(id ViewID) (View, bool) {
+	v, ok := m.views[id]
+	return v, ok
+}
+
+// Reload reads the counts and the current view's data at once, as after
+// the view's own data changed outside the store.
+func (m *Model) Reload() tea.Cmd { return m.reload(false) }
+
+// watchTick asks for the next read of the change counter.
+type watchTick struct{}
+
+// readDone is what one read of the store found.
+type readDone struct {
+	// tick is set on the watch's own reads, which schedule the next one.
+	tick bool
+	// unchanged means the counter had not moved, so nothing else was read.
+	unchanged bool
+	changes   int64
+	totals    core.Totals
+	// countsErr is a failure to read the counter or the counts.
+	countsErr error
+	view      ViewID
+	data      any
+	viewErr   error
+}
+
+// reload reads the counts and the current view's data whether or not the
+// counter moved. With tick, it is the watch's first read.
+func (m *Model) reload(tick bool) tea.Cmd { return m.readStore(true, tick) }
+
+// readStore reads the change counter and, when it moved or force is set,
+// the counts and the current view's data. It runs off the UI goroutine.
+func (m *Model) readStore(force, tick bool) tea.Cmd {
+	st := m.st
+	if st == nil {
+		if tick {
+			return m.nextTick()
+		}
+		return nil
+	}
+	last, known := m.changes, m.read
+	v := m.Current()
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
+		defer cancel()
+		out := readDone{tick: tick, view: v.ID()}
+		n, err := st.Changes(ctx)
+		if err != nil {
+			out.countsErr = err
+			return out
+		}
+		out.changes = n
+		if !force && known && n == last {
+			out.unchanged = true
+			return out
+		}
+		out.totals, out.countsErr = core.Counts(ctx, st)
+		out.data, out.viewErr = v.Load(ctx, st)
+		return out
+	}
+}
+
+func (m *Model) nextTick() tea.Cmd {
+	return tea.Tick(m.every, func(time.Time) tea.Msg { return watchTick{} })
+}
+
+// applyRead takes in what a read found.
+func (m *Model) applyRead(r readDone) tea.Cmd {
+	var next tea.Cmd
+	if r.tick {
+		next = m.nextTick()
+	}
+	if r.countsErr != nil {
+		if m.countsErr == nil || m.countsErr.Error() != r.countsErr.Error() {
+			m.Fail("Couldn't read the counts: " + r.countsErr.Error())
+		}
+		m.countsErr = r.countsErr
+		return next
+	}
+	if r.unchanged {
+		return next
+	}
+	m.changes, m.read = r.changes, true
+	m.counts, m.countsErr = r.totals, nil
+	if v := m.Current(); v.ID() == r.view {
+		if r.viewErr != nil {
+			m.Fail(fmt.Sprintf("Couldn't load the %s view: %v", v.Title(), r.viewErr))
+		} else {
+			v.Show(r.data)
+		}
+	}
+	return next
+}
+
+// Update handles a message.
+func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		if m.input != nil {
+			m.input.ti.SetWidth(m.inputWidth())
+		}
+	case watchTick:
+		if !m.msg.until.IsZero() && !m.now().Before(m.msg.until) {
+			m.msg = message{}
+		}
+		return m, m.readStore(false, true)
+	case readDone:
+		return m, m.applyRead(msg)
+	case tea.KeyPressMsg:
+		return m, m.key(msg)
+	case tea.PasteMsg:
+		if m.input != nil {
+			return m, m.edit(msg)
+		}
+	case tea.MouseClickMsg:
+		m.click(msg.Mouse())
+	case tea.MouseWheelMsg:
+		m.wheel(msg.Mouse())
+	default:
+		// The views take what the shell doesn't, such as what their own
+		// commands found. Anything else, such as the focus reports Phase 2
+		// reads, is left alone.
+		var cmds []tea.Cmd
+		for _, id := range m.order {
+			if r, ok := m.views[id].(Receiver); ok {
+				cmds = append(cmds, r.Receive(m, msg))
+			}
+		}
+		return m, tea.Batch(cmds...)
+	}
+	return m, nil
+}
+
+// key handles a key press.
+func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
+	if m.mode == Insert {
+		return m.typeKey(msg)
+	}
+	if m.overlay != nil {
+		return m.overlay.Key(m, msg)
+	}
+	k := msg.String()
+	switch {
+	case k == "ctrl+c":
+		m.pending = nil
+		m.Inform("Type :quit and Enter to leave Focus. Sessions keep running.")
+		return nil
+	case k == "esc" && len(m.pending) > 0:
+		m.pending = nil
+		return nil
+	}
+	seq := strings.Join(append(append([]string(nil), m.pending...), k), " ")
+	a, more := m.reg.Lookup(m.Current().ID(), seq)
+	switch {
+	case a != nil:
+		m.pending = nil
+		return a.Run(m)
+	case more:
+		m.pending = append(m.pending, k)
+		return nil
+	case len(m.pending) > 0:
+		// The key doesn't finish the one started: drop the start and take
+		// this key on its own.
+		m.pending = nil
+		return m.key(msg)
+	}
+	return nil
+}
+
+// Prompt is a line the developer types in Insert mode: a command, a
+// search, and later a reply or a filter.
+type Prompt struct {
+	// Label goes in front of the text, such as ":" or "/".
+	Label string
+	// Text is the text to start with.
+	Text string
+	// OnChange runs after each edit, with the text so far.
+	OnChange func(m *Model, text string)
+	// OnSubmit runs on Enter, back in Normal mode.
+	OnSubmit func(m *Model, text string) tea.Cmd
+	// OnCancel runs on Esc, back in Normal mode.
+	OnCancel func(m *Model)
+	// Complete runs on Tab and returns the completed text.
+	Complete func(m *Model, text string) string
+}
+
+type prompt struct {
+	Prompt
+	ti textinput.Model
+}
+
+// StartInput opens a line to type in, in Insert mode.
+func (m *Model) StartInput(p Prompt) tea.Cmd {
+	ti := textinput.New()
+	ti.Prompt = p.Label
+	ti.SetVirtualCursor(false)
+	ti.KeyMap.AcceptSuggestion.SetEnabled(false)
+	ti.KeyMap.NextSuggestion.SetEnabled(false)
+	ti.KeyMap.PrevSuggestion.SetEnabled(false)
+	ti.SetValue(p.Text)
+	ti.CursorEnd()
+	m.input = &prompt{Prompt: p, ti: ti}
+	m.input.ti.SetWidth(m.inputWidth())
+	m.mode = Insert
+	m.pending = nil
+	return m.input.ti.Focus()
+}
+
+func (m *Model) inputWidth() int {
+	if m.input == nil {
+		return 0
+	}
+	return max(m.width-lipgloss.Width(m.input.Label)-1, 1)
+}
+
+// typeKey handles a key in Insert mode: Esc and Ctrl-C cancel, Enter
+// submits, Tab completes, and the rest edit the text.
+func (m *Model) typeKey(msg tea.KeyPressMsg) tea.Cmd {
+	p := m.input
+	switch msg.String() {
+	case "esc", "ctrl+c":
+		m.input, m.mode = nil, Normal
+		if p.OnCancel != nil {
+			p.OnCancel(m)
+		}
+		return nil
+	case "enter":
+		m.input, m.mode = nil, Normal
+		if p.OnSubmit != nil {
+			return p.OnSubmit(m, p.ti.Value())
+		}
+		return nil
+	case "tab":
+		if p.Complete != nil {
+			text := p.Complete(m, p.ti.Value())
+			if text != p.ti.Value() {
+				p.ti.SetValue(text)
+				p.ti.CursorEnd()
+				if p.OnChange != nil {
+					p.OnChange(m, text)
+				}
+			}
+		}
+		return nil
+	}
+	return m.edit(msg)
+}
+
+// edit passes a key or a paste to the text input.
+func (m *Model) edit(msg tea.Msg) tea.Cmd {
+	p := m.input
+	before := p.ti.Value()
+	var cmd tea.Cmd
+	p.ti, cmd = p.ti.Update(msg)
+	if after := p.ti.Value(); after != before && p.OnChange != nil {
+		p.OnChange(m, after)
+	}
+	return cmd
+}
+
+// rect is a pane's place on the screen.
+type rect struct{ x, y, w, h int }
+
+func (r rect) contains(x, y int) bool {
+	return x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h
+}
+
+// bodyHeight is the height left for the panes, above the hints and the
+// status line.
+func (m *Model) bodyHeight() int { return max(m.height-2, 0) }
+
+// layout returns the place of each of the current view's panes, with an
+// empty rect for a pane hidden by a zoom.
+func (m *Model) layout() []rect {
+	v := m.Current()
+	panes := v.Panes()
+	out := make([]rect, len(panes))
+	h := m.bodyHeight()
+	if m.zoom[v.ID()] {
+		out[min(m.focus[v.ID()], len(panes)-1)] = rect{w: m.width, h: h}
+		return out
+	}
+	x := 0
+	for i, w := range paneWidths(panes, m.width) {
+		out[i] = rect{x: x, w: w, h: h}
+		x += w
+	}
+	return out
+}
+
+// click focuses the pane under the mouse and selects the row clicked.
+func (m *Model) click(ms tea.Mouse) {
+	if ms.Button != tea.MouseLeft || m.mode == Insert || m.overlay != nil {
+		return
+	}
+	v := m.Current()
+	for i, r := range m.layout() {
+		if !r.contains(ms.X, ms.Y) {
+			continue
+		}
+		m.focus[v.ID()] = i
+		pg := v.Panes()[i].Page()
+		if pg == nil || pg.List == nil {
+			return
+		}
+		// The list starts below the top border, the header and what sits
+		// above it; a click on the border selects nothing.
+		top := paneTop + len(pg.above(r.w-paneChromeW, max(r.h-paneChromeH, 0)))
+		if row, ok := pg.List.RowAt(ms.Y-r.y-top, r.w-paneChromeW); ok && ms.X > r.x && ms.X < r.x+r.w-1 {
+			pg.List.Select(row)
+		}
+		return
+	}
+}
+
+// wheel scrolls the list under the mouse by moving its selection.
+func (m *Model) wheel(ms tea.Mouse) {
+	if m.overlay != nil {
+		return
+	}
+	delta := 0
+	switch ms.Button {
+	case tea.MouseWheelDown:
+		delta = 1
+	case tea.MouseWheelUp:
+		delta = -1
+	default:
+		return
+	}
+	v := m.Current()
+	for i, r := range m.layout() {
+		if r.contains(ms.X, ms.Y) {
+			if pg := v.Panes()[i].Page(); pg != nil && pg.List != nil {
+				pg.List.Move(delta)
+			}
+			return
+		}
+	}
+}
+
+// View draws the screen: the panes, the key hints or the line being
+// typed, and the status line.
+func (m *Model) View() tea.View {
+	v := tea.NewView(m.Render())
+	v.AltScreen = true
+	v.MouseMode = tea.MouseModeCellMotion
+	v.WindowTitle = "Focus"
+	if m.input != nil && m.height >= 2 {
+		if c := m.input.ti.Cursor(); c != nil {
+			c.Y = m.height - 2
+			v.Cursor = c
+		}
+	}
+	return v
+}
+
+// Render draws the screen as a string, without the cursor.
+func (m *Model) Render() string {
+	if m.width <= 0 || m.height <= 0 {
+		return ""
+	}
+	var parts []string
+	if h := m.bodyHeight(); h > 0 {
+		parts = append(parts, m.renderBody(h))
+	}
+	if m.height >= 2 {
+		parts = append(parts, m.renderLine())
+	}
+	parts = append(parts, m.renderStatus())
+	return strings.Join(parts, "\n")
+}
+
+func (m *Model) renderBody(height int) string {
+	v := m.Current()
+	panes := v.Panes()
+	focused := min(m.focus[v.ID()], len(panes)-1)
+	var cols []string
+	for i, r := range m.layout() {
+		if r.w == 0 {
+			continue
+		}
+		cols = append(cols, panes[i].render(r.w, height, i == focused && len(panes) > 1))
+	}
+	body := lipgloss.JoinHorizontal(lipgloss.Top, cols...)
+	if m.overlay != nil {
+		body = m.overlayBody(body, m.width, height)
+	}
+	return body
+}
+
+// renderLine draws the line above the status line: what is being typed in
+// Insert mode, and the key hints otherwise, the overlay's while one is open.
+func (m *Model) renderLine() string {
+	switch {
+	case m.input != nil:
+		return ansi.Truncate(m.input.ti.View(), m.width, "")
+	case m.overlay != nil:
+		return m.overlayHints()
+	}
+	return m.hintLine()
+}
+
+// hintLine draws the current view's key hints, as many as fit (FR-028).
+func (m *Model) hintLine() string {
+	v := m.Current()
+	var out []string
+	used := 0
+	for _, name := range v.Hints() {
+		key, ok := m.reg.Key(v.ID(), name)
+		if !ok {
+			continue
+		}
+		a, _ := m.reg.Action(name)
+		item := styles.hintKey.Render(KeyLabel(key)) + " " + styles.hintText.Render(a.Hint)
+		w := lipgloss.Width(item)
+		if len(out) > 0 {
+			w += 2
+		}
+		if used+w > m.width {
+			break
+		}
+		out = append(out, item)
+		used += w
+	}
+	return strings.Join(out, "  ")
+}
+
+// renderStatus draws the status line: the mode, where the developer is, a
+// message, any keys of a key not yet finished, and the counts (FR-015).
+func (m *Model) renderStatus() string {
+	badge := styles.normal
+	if m.mode == Insert {
+		badge = styles.insert
+	}
+	var crumb []string
+	for _, id := range m.stack {
+		crumb = append(crumb, m.views[id].Title())
+	}
+	left := badge.Render(" "+m.mode.String()+" ") + " " + strings.Join(crumb, " › ")
+	if m.msg.text != "" {
+		style := styles.info
+		if m.msg.failure {
+			style = styles.failure
+		}
+		left += "  " + style.Render(m.msg.text)
+	}
+	right := m.countsText()
+	if len(m.pending) > 0 {
+		right = styles.pending.Render(strings.Join(m.pending, "")) + "  " + right
+	}
+	room := m.width - lipgloss.Width(right) - 1
+	if room < 1 {
+		return ansi.Truncate(right, m.width, "")
+	}
+	left = ansi.Truncate(left, room, "…")
+	gap := m.width - lipgloss.Width(left) - lipgloss.Width(right)
+	return left + strings.Repeat(" ", max(gap, 1)) + right
+}
+
+// countsText is the counts across all projects, as focus status prints
+// them: amber when a session is blocked, blue when one is ready for
+// review.
+func (m *Model) countsText() string {
+	if m.countsErr != nil {
+		return styles.failure.Render(core.StatusUnavailable)
+	}
+	c := m.counts.Count
+	style := styles.quiet
+	switch {
+	case c.Blocked > 0:
+		style = styles.blocked
+	case c.Review > 0:
+		style = styles.review
+	}
+	return style.Render(c.StatusLine())
+}

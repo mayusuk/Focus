@@ -1,0 +1,210 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/mayusuk/focus/internal/agent/claude"
+	ghhost "github.com/mayusuk/focus/internal/codehost/github"
+	"github.com/mayusuk/focus/internal/config"
+	"github.com/mayusuk/focus/internal/core"
+	"github.com/mayusuk/focus/internal/ghcli"
+	"github.com/mayusuk/focus/internal/host"
+	"github.com/mayusuk/focus/internal/host/tmux"
+	"github.com/mayusuk/focus/internal/store"
+	trackergh "github.com/mayusuk/focus/internal/tracker/github"
+	"github.com/mayusuk/focus/internal/workspace"
+)
+
+// poller is the TUI's background work (tui.Background): core.Poller, which
+// polls GitHub and the clock while the TUI runs (plan.md K3). The config
+// runs git for every repo, so Start reads it in the background and starts
+// the poller once it has; until then, and when it doesn't load, the TUI
+// runs without polling the tracker. It reads the config once: a project
+// added while Focus runs is polled after a restart.
+type poller struct {
+	// build reads the config and makes the poller.
+	build func() (*core.Poller, error)
+	// report gets what went wrong, for focus.log.
+	report func(error)
+
+	mu     sync.Mutex
+	p      *core.Poller
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+// Start reads the config and starts the poller in the background, and
+// returns at once.
+func (b *poller) Start(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	b.mu.Lock()
+	if b.cancel != nil {
+		b.mu.Unlock()
+		cancel()
+		return errors.New("the poller is already running")
+	}
+	b.cancel, b.done = cancel, done
+	b.mu.Unlock()
+	go func() {
+		defer close(done)
+		p, err := b.build()
+		if err != nil {
+			b.report(err)
+			return
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		if err := p.Start(ctx); err != nil {
+			b.report(err)
+			return
+		}
+		b.mu.Lock()
+		b.p = p
+		b.mu.Unlock()
+	}()
+	return nil
+}
+
+// Stop stops the poller, and returns once it has stopped.
+func (b *poller) Stop() {
+	b.mu.Lock()
+	cancel, done := b.cancel, b.done
+	b.mu.Unlock()
+	if cancel == nil {
+		return
+	}
+	cancel()
+	<-done
+	b.mu.Lock()
+	p := b.p
+	b.p, b.cancel, b.done = nil, nil, nil
+	b.mu.Unlock()
+	if p != nil {
+		p.Stop()
+	}
+}
+
+// Refresh asks the poller to list the tickets now; before it has started,
+// there is nothing to ask, and its first pass lists them anyway.
+func (b *poller) Refresh() {
+	b.mu.Lock()
+	p := b.p
+	b.mu.Unlock()
+	if p != nil {
+		p.Refresh()
+	}
+}
+
+// newPoller is the TUI's poller for the data directory, with the real gh,
+// tmux and git, and its failures appended to focus.log.
+func (a *app) newPoller(paths config.Paths, st *store.Store) *poller {
+	return &poller{
+		build: func() (*core.Poller, error) { return a.buildPoller(paths, st), nil },
+		report: func(err error) {
+			a.logLine(paths, "poll", err)
+		},
+	}
+}
+
+// buildPoller reads the config and makes the poller: the projects' tickets
+// through the tracker, the sessions' pull requests through the code host,
+// and, at start-up, their panes through Focus's tmux server. A config that
+// doesn't load leaves the projects out and is logged; the sessions are
+// still polled.
+func (a *app) buildPoller(paths config.Paths, st *store.Store) *core.Poller {
+	cfg, err := config.Load(paths.Dir)
+	settings := tmux.Settings{DetachWindowMS: config.DefaultDetachWindowMS, DetachKey: config.DefaultDetachKey}
+	var projects []config.Project
+	if err != nil {
+		a.logLine(paths, "poll", fmt.Errorf("read the config, so the backlogs aren't polled: %w", err))
+	} else {
+		projects = cfg.Projects
+		settings.DetachWindowMS, settings.DetachKey = cfg.Attached.DetachWindowMS, cfg.Attached.DetachKey
+	}
+	gh := ghcli.New()
+	if a.gh != nil {
+		gh = &ghcli.Client{Runner: a.gh}
+	}
+	codeHost := a.codeHost
+	if codeHost == nil {
+		codeHost = ghhost.New(gh)
+	}
+	p := &core.Poller{
+		Store:    st,
+		Drivers:  core.Drivers{claude.Name: &claude.Driver{}},
+		Tracker:  trackergh.New(gh),
+		Host:     codeHost,
+		Projects: projects,
+		Signals: map[config.Finish]core.FinishSignal{
+			config.FinishPR:   &core.PRSignal{Host: codeHost, Store: st, Now: a.now},
+			config.FinishPush: core.PushSignal{Heads: workspace.New(paths.Worktrees())},
+			config.FinishDone: core.DoneSignal{Store: st},
+		},
+		Now:    a.now,
+		Errors: func(err error) { a.logLine(paths, "poll", err) },
+	}
+	// The start-up check needs Focus's tmux server, whose config names this
+	// focus binary.
+	bin, err := a.focusBin()
+	if err == nil {
+		settings.Focus = bin
+		var server *tmux.Server
+		server, err = tmux.ForDataDir(paths.Dir, settings)
+		if err == nil {
+			p.Panes = tmuxPanes{server}
+			p.Capture = func(target string, lines int) (string, error) {
+				return server.Capture(host.Target(target), lines)
+			}
+		}
+	}
+	if err != nil {
+		a.logLine(paths, "poll", fmt.Errorf("reach Focus's tmux server, so the sessions' panes aren't checked at start-up: %w", err))
+	}
+	return p
+}
+
+// tmuxPanes is the tmux server's Exit as the poller asks it (core.Panes).
+type tmuxPanes struct{ s *tmux.Server }
+
+func (t tmuxPanes) Exit(target string) (*core.PaneExit, error) {
+	e, err := t.s.Exit(host.Target(target))
+	if err != nil {
+		return nil, err
+	}
+	return paneExit(e), nil
+}
+
+// paneExit is a host's exit as the poller reads it; nil while the pane
+// runs.
+func paneExit(e *host.Exit) *core.PaneExit {
+	if e == nil {
+		return nil
+	}
+	switch {
+	case e.Lost:
+		return &core.PaneExit{Lost: true}
+	case e.Signal != 0:
+		return &core.PaneExit{Signal: strconv.Itoa(e.Signal)}
+	}
+	status := e.Status
+	return &core.PaneExit{Status: &status}
+}
+
+// logLine appends "<time> <command> error=…" to focus.log, in one write.
+func (a *app) logLine(paths config.Paths, command string, err error) {
+	line := fmt.Sprintf("%s %s error=%s\n", a.now().UTC().Format(time.RFC3339Nano), command, strconv.Quote(err.Error()))
+	f, ferr := os.OpenFile(paths.Log(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if ferr != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = f.WriteString(line)
+}

@@ -109,6 +109,18 @@ const (
 	projectScopeFull = "project" // read and write, which includes read:project
 )
 
+// HooksDeclined is what Focus says when the developer declines its hooks,
+// in focus hooks install and in the TUI (J0.3).
+const HooksDeclined = "Focus's hooks were not added. Without them, Blocked may show late or not at all. " +
+	"Run focus hooks install when you want them."
+
+// CheckHooksSuffix ends the name of an agent's hooks row, such as "Claude
+// Code hooks".
+const CheckHooksSuffix = " hooks"
+
+// CheckConfig is the name of the config file's rows.
+const CheckConfig = "Config"
+
 // Doctor checks what Focus needs on this Mac (plan.md, Commands; US12.1,
 // FR-032, FR-043): git; tmux 3.3 or later; gh, its login to github.com, and
 // the read:project scope when any project has a board; each agent CLI, its
@@ -306,7 +318,9 @@ func (d *doctor) scope(ctx context.Context, client *ghcli.Client, st AuthStatus,
 // agentLabels are the agents' names as the developer knows them.
 var agentLabels = map[string]string{"claude": "Claude Code", "codex": "Codex"}
 
-func agentLabel(name string) string {
+// AgentLabel is an agent's name as the developer knows it: "Claude Code"
+// for claude. An agent Focus doesn't know keeps its config name.
+func AgentLabel(name string) string {
 	if l, ok := agentLabels[name]; ok {
 		return l
 	}
@@ -321,7 +335,7 @@ func (d *doctor) agents(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		label := agentLabel(drv.Name())
+		label := AgentLabel(drv.Name())
 		byArea := map[agent.Area][]agent.Problem{}
 		for _, p := range st.Problems {
 			byArea[p.Area] = append(byArea[p.Area], p)
@@ -335,7 +349,7 @@ func (d *doctor) agents(ctx context.Context) error {
 		if st.Installed {
 			d.agentRow(label+" login", byArea[agent.AreaLogin], "logged in")
 		}
-		d.agentRow(label+" hooks", byArea[agent.AreaHooks], "Focus's hooks are in place and run this focus")
+		d.agentRow(label+CheckHooksSuffix, byArea[agent.AreaHooks], "Focus's hooks are in place and run this focus")
 		for _, area := range slices.Sorted(maps.Keys(byArea)) {
 			if area != agent.AreaInstall && area != agent.AreaLogin && area != agent.AreaHooks {
 				d.agentRow(label, byArea[area], "")
@@ -369,7 +383,7 @@ func (d *doctor) agentRow(name string, ps []agent.Problem, okDetail string) {
 // config is a row for the config file, or a row for each problem that kept
 // it from loading, then a row for each of its warnings.
 func (d *doctor) config() {
-	const name = "Config"
+	const name = CheckConfig
 	file := d.cfg.ConfigFile
 	if d.cfg.Config != nil && d.cfg.Config.File != "" {
 		file = d.cfg.Config.File

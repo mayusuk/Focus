@@ -165,6 +165,13 @@ ALTER TABLE sessions ADD COLUMN finish TEXT NOT NULL DEFAULT '';
 	`
 ALTER TABLE tickets ADD COLUMN off_list INTEGER NOT NULL DEFAULT 0;
 `,
+	// 4: when a session's state last changed, for the wait time a Blocked
+	// or Failed row shows and the order inside a state; and whether a pull
+	// request is a draft, which its session's row shows.
+	`
+ALTER TABLE sessions ADD COLUMN state_since INTEGER;
+ALTER TABLE pull_requests ADD COLUMN draft INTEGER NOT NULL DEFAULT 0;
+`,
 }
 
 // SchemaVersion is the schema version this binary writes.

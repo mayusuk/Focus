@@ -46,9 +46,9 @@ func (e *AgentUnavailableError) Error() string {
 		parts = append(parts, s)
 	}
 	if len(parts) == 0 {
-		parts = append(parts, agentLabel(e.Agent)+" can't run")
+		parts = append(parts, AgentLabel(e.Agent)+" can't run")
 	}
-	return "can't dispatch to " + agentLabel(e.Agent) + ": " + strings.Join(parts, "; ")
+	return "can't dispatch to " + AgentLabel(e.Agent) + ": " + strings.Join(parts, "; ")
 }
 
 // Dispatcher starts sessions and records the prompts Focus sends them
@@ -77,7 +77,9 @@ type Dispatcher struct {
 type DispatchRequest struct {
 	Project config.Project
 	Ticket  tracker.TicketID
-	// Agent and Model are the picker's; empty takes the project's.
+	// Agent and Model are the picker's; an empty Agent takes the project's.
+	// An empty Model takes the project's when the agent is the project's,
+	// and the agent's own default otherwise.
 	Agent string
 	Model string
 	// Repo is the repository the worktree is made in. A zero Repo takes
@@ -120,20 +122,23 @@ func (d *Dispatcher) now() time.Time {
 // as its last output.
 func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched, error) {
 	p := req.Project
+	projectAgent := p.Agent
+	if projectAgent == "" {
+		projectAgent = config.DefaultAgent
+	}
 	agentName := req.Agent
 	if agentName == "" {
-		agentName = p.Agent
+		agentName = projectAgent
 	}
-	if agentName == "" {
-		agentName = config.DefaultAgent
-	}
+	// The project's model is its agent's: another agent without a model
+	// starts on its own default.
 	model := req.Model
-	if model == "" {
+	if model == "" && agentName == projectAgent {
 		model = p.Model
 	}
 	drv := d.Drivers[agentName]
 	if drv == nil {
-		return Dispatched{}, fmt.Errorf("can't dispatch to %s: this build of Focus can't start it", agentLabel(agentName))
+		return Dispatched{}, fmt.Errorf("can't dispatch to %s: this build of Focus can't start it", AgentLabel(agentName))
 	}
 	if !filepath.IsAbs(d.FocusBin) {
 		return Dispatched{}, fmt.Errorf("can't dispatch: the focus binary's path %q is not absolute, so the agent couldn't run focus done", d.FocusBin)
@@ -217,7 +222,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (Dispatc
 	argv := drv.LaunchCommand(agent.SessionSpec{ID: s.ID, AgentSessionID: s.AgentSessionID, Model: model}, firstPrompt)
 	target, err := d.Host.Start(s.ID, wt.Path, argv, d.agentEnv(s.ID))
 	if err != nil {
-		return d.failed(ctx, out, s.ID, fmt.Errorf("start %s: %w", agentLabel(agentName), err))
+		return d.failed(ctx, out, s.ID, fmt.Errorf("start %s: %w", AgentLabel(agentName), err))
 	}
 	// The agent is running now, so a failure to store its target is no
 	// failed session: the hooks fall back to the session's ID, which is
@@ -303,15 +308,22 @@ func NewUUID() string {
 	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
 }
 
-// checkAgent refuses an agent that is missing or logged out. A problem
-// Focus couldn't be sure of, and missing hooks, don't stop a dispatch:
-// focus doctor reports them, and a session without hooks shows Blocked:
-// unclear with that hint.
+// checkAgent refuses an agent that is missing or logged out.
 func checkAgent(ctx context.Context, drv agent.AgentDriver) error {
 	st, err := drv.Check(ctx)
 	if err != nil {
-		return fmt.Errorf("check %s: %w", agentLabel(drv.Name()), err)
+		return fmt.Errorf("check %s: %w", AgentLabel(drv.Name()), err)
 	}
+	return Unavailable(drv.Name(), st)
+}
+
+// Unavailable is the refusal a dispatch to an agent with status st gets:
+// an *AgentUnavailableError when it is missing or logged out, and nil when
+// it can be dispatched to (FR-032). A problem Focus couldn't be sure of,
+// and missing hooks, don't stop a dispatch: focus doctor reports them, and
+// a session without hooks shows Blocked: unclear with that hint. The
+// dispatch picker asks it too, so it refuses what Dispatch would.
+func Unavailable(name string, st agent.AgentStatus) error {
 	var blocking []agent.Problem
 	for _, p := range st.Problems {
 		if !p.Warning && (p.Area == agent.AreaInstall || p.Area == agent.AreaLogin) {
@@ -319,7 +331,7 @@ func checkAgent(ctx context.Context, drv agent.AgentDriver) error {
 		}
 	}
 	if len(blocking) > 0 || !st.Installed {
-		return &AgentUnavailableError{Agent: drv.Name(), Problems: blocking}
+		return &AgentUnavailableError{Agent: name, Problems: blocking}
 	}
 	return nil
 }
