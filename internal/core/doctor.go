@@ -1,0 +1,517 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/mayusuk/focus/internal/agent"
+	"github.com/mayusuk/focus/internal/config"
+	"github.com/mayusuk/focus/internal/ghcli"
+	"github.com/mayusuk/focus/internal/host/tmux"
+)
+
+// CheckStatus is how one of focus doctor's checks came out.
+type CheckStatus int
+
+const (
+	// CheckOK: the check passed.
+	CheckOK CheckStatus = iota
+	// CheckWarning: Focus couldn't tell, or something works but needs a
+	// look, such as a config with no projects yet.
+	CheckWarning
+	// CheckMissing: something Focus needs is missing or broken.
+	CheckMissing
+)
+
+func (s CheckStatus) String() string {
+	switch s {
+	case CheckOK:
+		return "ok"
+	case CheckWarning:
+		return "warning"
+	case CheckMissing:
+		return "missing"
+	}
+	return fmt.Sprintf("CheckStatus(%d)", int(s))
+}
+
+// Check is one row of focus doctor and of the TUI's first-run screen
+// (US12.1, FR-043): what was checked, how it came out, what Focus found and
+// the exact fix.
+type Check struct {
+	Name   string
+	Status CheckStatus
+	// Detail says what Focus found, such as "tmux 3.2a is older than 3.3".
+	Detail string
+	// Fix says what to run or do; empty for a check that passed.
+	Fix string
+}
+
+// AnyMissing reports whether any check is missing, which makes focus doctor
+// exit 1.
+func AnyMissing(checks []Check) bool {
+	return slices.ContainsFunc(checks, func(c Check) bool { return c.Status == CheckMissing })
+}
+
+// CommandRunner runs a command and returns its standard output. A command
+// that exits non-zero returns its output with an *exec.ExitError; one that
+// is not installed returns an error that wraps exec.ErrNotFound. Tests pass
+// a fake.
+type CommandRunner func(ctx context.Context, name string, args ...string) ([]byte, error)
+
+// ExecCommand runs commands for real.
+func ExecCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return exec.CommandContext(ctx, name, args...).Output()
+}
+
+// DoctorTimeout bounds each command Doctor runs when DoctorConfig sets no
+// timeout of its own.
+const DoctorTimeout = 15 * time.Second
+
+// DoctorConfig is what Doctor checks, and how it runs commands.
+type DoctorConfig struct {
+	// ConfigFile is config.toml's path, named in the config rows.
+	ConfigFile string
+	// Config is the loaded configuration, and ConfigErr why it didn't load
+	// (config.Load's error); Config is nil then.
+	Config    *config.Config
+	ConfigErr error
+	// Agents are the agent drivers to check: Claude Code in Phase 1.
+	Agents []agent.AgentDriver
+	// Run runs git and tmux; ExecCommand when nil.
+	Run CommandRunner
+	// GH runs gh; the real gh when nil.
+	GH ghcli.Runner
+	// Timeout bounds each command; DoctorTimeout when zero.
+	Timeout time.Duration
+}
+
+// The fixes Doctor shows.
+const (
+	FixGit           = "Install git: xcode-select --install"
+	FixTmux          = "brew install tmux"
+	FixTmuxUpgrade   = "brew upgrade tmux"
+	FixGHInstall     = "brew install gh, then run gh auth login"
+	FixGHLogin       = "gh auth login"
+	FixGHRelogin     = "gh auth login -h github.com"
+	FixProjectScope  = "gh auth refresh -s read:project"
+	FixGHStatus      = "Run gh auth status, and check that it shows a login to github.com"
+	FixAddProject    = "Add a [[project]] with its name and repos to %s"
+	FixDoctorAgain   = "Check your internet connection, then run focus doctor again"
+	projectScope     = "read:project"
+	projectScopeFull = "project" // read and write, which includes read:project
+)
+
+// Doctor checks what Focus needs on this Mac (plan.md, Commands; US12.1,
+// FR-032, FR-043): git; tmux 3.3 or later; gh, its login to github.com, and
+// the read:project scope when any project has a board; each agent CLI, its
+// login and Focus's hooks, through the driver's Check; and the config file,
+// with each of its problems as a row. Codex, terminal-notifier and the
+// Automation permission come in Phase 2.
+//
+// Everything wrong is a row with its fix. Doctor returns an error only when
+// ctx ends.
+func Doctor(ctx context.Context, cfg DoctorConfig) ([]Check, error) {
+	d := doctor{cfg: cfg}
+	if d.cfg.Run == nil {
+		d.cfg.Run = ExecCommand
+	}
+	if d.cfg.GH == nil {
+		d.cfg.GH = ghcli.Exec{}
+	}
+	if d.cfg.Timeout <= 0 {
+		d.cfg.Timeout = DoctorTimeout
+	}
+	steps := []func(context.Context) error{d.git, d.tmux, d.gh, d.agents}
+	for _, step := range steps {
+		if err := step(ctx); err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
+	d.config()
+	return d.checks, nil
+}
+
+type doctor struct {
+	cfg    DoctorConfig
+	checks []Check
+}
+
+func (d *doctor) add(name string, status CheckStatus, detail, fix string) {
+	d.checks = append(d.checks, Check{Name: name, Status: status, Detail: detail, Fix: fix})
+}
+
+// run runs a command under the per-command timeout.
+func (d *doctor) run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, d.cfg.Timeout)
+	defer cancel()
+	return d.cfg.Run(ctx, name, args...)
+}
+
+func (d *doctor) git(ctx context.Context) error {
+	out, err := d.run(ctx, "git", "--version")
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.Is(err, exec.ErrNotFound):
+		d.add("git", CheckMissing, "git is not installed", FixGit)
+	case err != nil:
+		d.add("git", CheckWarning, "`git --version` failed: "+commandError(err), FixGit)
+	default:
+		d.add("git", CheckOK, strings.TrimSpace(string(out)), "")
+	}
+	return nil
+}
+
+func (d *doctor) tmux(ctx context.Context) error {
+	out, err := d.run(ctx, "tmux", "-V")
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	switch {
+	case errors.Is(err, exec.ErrNotFound):
+		d.add("tmux", CheckMissing, "tmux is not installed", FixTmux)
+		return nil
+	case err != nil:
+		d.add("tmux", CheckWarning, "`tmux -V` failed: "+commandError(err), "brew reinstall tmux")
+		return nil
+	}
+	v, err := tmux.ParseVersion(string(out))
+	switch {
+	case err != nil:
+		d.add("tmux", CheckWarning, err.Error(), fmt.Sprintf("Focus needs tmux %s or later: %s", tmux.MinVersion, FixTmuxUpgrade))
+	case !v.Supported():
+		d.add("tmux", CheckMissing, fmt.Sprintf("tmux %s is older than %s, which Focus needs", v, tmux.MinVersion), FixTmuxUpgrade)
+	default:
+		d.add("tmux", CheckOK, "tmux "+v.String(), "")
+	}
+	return nil
+}
+
+// probeQuery needs the read:project scope and nothing else, so Doctor asks
+// it when gh auth status shows no scopes, as for a GitHub App's or a
+// fine-grained token.
+const probeQuery = `query { viewer { projectsV2(first: 1) { totalCount } } }`
+
+func (d *doctor) gh(ctx context.Context) error {
+	const name = "GitHub CLI"
+	client := &ghcli.Client{Runner: d.cfg.GH, Timeout: d.cfg.Timeout}
+	res, err := client.Run(ctx, "auth", "status", "--hostname", "github.com")
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	switch ghcli.KindOf(err) {
+	case ghcli.NotInstalled:
+		d.add(name, CheckMissing, "gh is not installed", FixGHInstall)
+		return nil
+	case ghcli.Timeout:
+		d.add(name, CheckWarning, "`gh auth status` did not answer in time", FixDoctorAgain)
+		return nil
+	}
+	// gh auth status exits 1 when a login is missing or broken, and prints
+	// on stdout or stderr depending on its version.
+	st := ParseAuthStatus(string(res.Stdout) + "\n" + string(res.Stderr))
+	switch {
+	case st.LoggedIn:
+		detail := "logged in to github.com"
+		if st.Account != "" {
+			detail += " as " + st.Account
+		}
+		d.add(name, CheckOK, detail, "")
+	case st.Failed:
+		detail := "gh's login to github.com doesn't work"
+		if st.Problem != "" {
+			detail += ": " + st.Problem
+		}
+		d.add(name, CheckMissing, detail, FixGHRelogin)
+		return nil
+	case st.NotLoggedIn:
+		d.add(name, CheckMissing, "gh is not logged in to github.com", FixGHLogin)
+		return nil
+	default:
+		detail := "Focus couldn't read `gh auth status`"
+		if err != nil {
+			detail += ": " + err.Error()
+		}
+		d.add(name, CheckWarning, detail, FixGHStatus)
+		return nil
+	}
+
+	boards := d.boards()
+	if len(boards) == 0 {
+		return nil
+	}
+	return d.scope(ctx, client, st, boards)
+}
+
+// boards names the projects with a board, as "project (owner/number)".
+func (d *doctor) boards() []string {
+	if d.cfg.Config == nil {
+		return nil
+	}
+	var bs []string
+	for _, p := range d.cfg.Config.Projects {
+		if p.Tracker.Board != nil {
+			bs = append(bs, fmt.Sprintf("%s (board %s)", p.Name, p.Tracker.Board))
+		}
+	}
+	return bs
+}
+
+// scope checks the read:project scope that reading a Projects board needs
+// (spikes/FINDINGS.md, change 8): from gh auth status's Token scopes line,
+// or, when it has none, by asking GitHub a query that needs it.
+func (d *doctor) scope(ctx context.Context, client *ghcli.Client, st AuthStatus, boards []string) error {
+	const name = "GitHub read:project scope"
+	needs := "which " + strings.Join(boards, ", ") + " needs"
+	if st.HasScopes {
+		if slices.Contains(st.Scopes, projectScope) || slices.Contains(st.Scopes, projectScopeFull) {
+			d.add(name, CheckOK, "the gh login has read:project, "+needs, "")
+		} else {
+			d.add(name, CheckMissing, "the gh login lacks read:project, "+needs, FixProjectScope)
+		}
+		return nil
+	}
+	var out struct{}
+	err := client.GraphQL(ctx, probeQuery, nil, &out)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	switch {
+	case err == nil:
+		d.add(name, CheckOK, "a board query works, "+needs+" (gh shows no token scopes, so Focus asked GitHub)", "")
+	case ghcli.IsKind(err, ghcli.InsufficientScopes):
+		d.add(name, CheckMissing, "the gh login can't read boards, "+needs, FixProjectScope)
+	default:
+		fix := FixDoctorAgain
+		var ge *ghcli.Error
+		if errors.As(err, &ge) && ge.Fix != "" {
+			fix = ge.Fix
+		}
+		d.add(name, CheckWarning, "Focus couldn't check the read:project scope: "+err.Error(), fix)
+	}
+	return nil
+}
+
+// agentLabels are the agents' names as the developer knows them.
+var agentLabels = map[string]string{"claude": "Claude Code", "codex": "Codex"}
+
+func agentLabel(name string) string {
+	if l, ok := agentLabels[name]; ok {
+		return l
+	}
+	return name
+}
+
+// agents checks each agent through its driver's Check: a row for the CLI,
+// one for its login when it is installed, and one for Focus's hooks.
+func (d *doctor) agents(ctx context.Context) error {
+	for _, drv := range d.cfg.Agents {
+		st, err := drv.Check(ctx)
+		if err != nil {
+			return err
+		}
+		label := agentLabel(drv.Name())
+		byArea := map[agent.Area][]agent.Problem{}
+		for _, p := range st.Problems {
+			byArea[p.Area] = append(byArea[p.Area], p)
+		}
+
+		installed := "installed"
+		if st.Version != "" {
+			installed += ", version " + st.Version
+		}
+		d.agentRow(label, byArea[agent.AreaInstall], installed)
+		if st.Installed {
+			d.agentRow(label+" login", byArea[agent.AreaLogin], "logged in")
+		}
+		d.agentRow(label+" hooks", byArea[agent.AreaHooks], "Focus's hooks are in place and run this focus")
+		for _, area := range slices.Sorted(maps.Keys(byArea)) {
+			if area != agent.AreaInstall && area != agent.AreaLogin && area != agent.AreaHooks {
+				d.agentRow(label, byArea[area], "")
+			}
+		}
+	}
+	return nil
+}
+
+// agentRow is one row from an area's problems: ok with okDetail when there
+// are none, a warning when each is one, and missing otherwise.
+func (d *doctor) agentRow(name string, ps []agent.Problem, okDetail string) {
+	if len(ps) == 0 {
+		d.add(name, CheckOK, okDetail, "")
+		return
+	}
+	status := CheckWarning
+	var msgs, fixes []string
+	for _, p := range ps {
+		if !p.Warning {
+			status = CheckMissing
+		}
+		msgs = append(msgs, p.Message)
+		if p.Fix != "" && !slices.Contains(fixes, p.Fix) {
+			fixes = append(fixes, p.Fix)
+		}
+	}
+	d.add(name, status, strings.Join(msgs, "; "), strings.Join(fixes, "; "))
+}
+
+// config is a row for the config file, or a row for each problem that kept
+// it from loading, then a row for each of its warnings.
+func (d *doctor) config() {
+	const name = "Config"
+	file := d.cfg.ConfigFile
+	if d.cfg.Config != nil && d.cfg.Config.File != "" {
+		file = d.cfg.Config.File
+	}
+	if d.cfg.ConfigErr != nil {
+		var ps config.Problems
+		if !errors.As(d.cfg.ConfigErr, &ps) {
+			d.add(name, CheckMissing, fmt.Sprintf("%s doesn't load: %v", file, d.cfg.ConfigErr), "Fix "+file)
+			return
+		}
+		for _, p := range ps {
+			d.add(name, CheckMissing, problemDetail(p), p.Fix)
+		}
+		return
+	}
+	if d.cfg.Config == nil {
+		return
+	}
+	switch n := len(d.cfg.Config.Projects); n {
+	case 0:
+		d.add(name, CheckWarning, "no projects yet in "+file, fmt.Sprintf(FixAddProject, file))
+	case 1:
+		d.add(name, CheckOK, file+" loads, with 1 project", "")
+	default:
+		d.add(name, CheckOK, fmt.Sprintf("%s loads, with %d projects", file, n), "")
+	}
+	for _, w := range d.cfg.Config.Warnings {
+		d.add(name, CheckWarning, problemDetail(w), w.Fix)
+	}
+}
+
+// problemDetail is a config problem without its fix, which has its own
+// column.
+func problemDetail(p config.Problem) string {
+	p.Fix = ""
+	return p.Error()
+}
+
+// commandError is a command's error with its standard error, when it has
+// one.
+func commandError(err error) string {
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		if s := strings.TrimSpace(string(exit.Stderr)); s != "" {
+			return fmt.Sprintf("%v: %s", err, s)
+		}
+	}
+	return err.Error()
+}
+
+// AuthStatus is what gh auth status says about the login to github.com.
+type AuthStatus struct {
+	// LoggedIn: the active account's login works.
+	LoggedIn bool
+	// Failed: there is a login, but it doesn't work, such as a revoked
+	// token; Problem is gh's own words for why.
+	Failed  bool
+	Problem string
+	// NotLoggedIn: gh has no login to github.com.
+	NotLoggedIn bool
+	// Account is the active account's name.
+	Account string
+	// HasScopes says gh printed a Token scopes line for the account, and
+	// Scopes are the scopes on it. A GitHub App's or a fine-grained token
+	// has no such line.
+	HasScopes bool
+	Scopes    []string
+}
+
+var (
+	accountRE = regexp.MustCompile(`(?:account|as) (\S+)`)
+	scopesRE  = regexp.MustCompile(`Token scopes:\s*(.*)$`)
+)
+
+// ParseAuthStatus reads gh auth status's output, in the form gh 2.40 and
+// later print, with an account block per login:
+//
+//	github.com
+//	  ✓ Logged in to github.com account octocat (keyring)
+//	  - Active account: true
+//	  - Token scopes: 'gist', 'read:org', 'repo'
+//
+// and in the older form, "✓ Logged in to github.com as octocat" with
+// "✓ Token scopes: gist, read:org, repo". It reads the active account, or
+// the first when none is marked active.
+func ParseAuthStatus(out string) AuthStatus {
+	type account struct {
+		ok, active bool
+		name       string
+		problem    string
+		hasScopes  bool
+		scopes     []string
+	}
+	var accounts []*account
+	var cur *account
+	notLoggedIn := false
+	for _, raw := range strings.Split(out, "\n") {
+		line := strings.TrimSpace(raw)
+		switch {
+		case strings.Contains(line, "Logged in to"):
+			cur = &account{ok: true}
+			accounts = append(accounts, cur)
+			if m := accountRE.FindStringSubmatch(line); m != nil {
+				cur.name = m[1]
+			}
+		case strings.Contains(line, "Failed to log in to"), strings.Contains(line, "authentication failed"):
+			cur = &account{}
+			accounts = append(accounts, cur)
+			if m := accountRE.FindStringSubmatch(line); m != nil {
+				cur.name = m[1]
+			}
+		case strings.Contains(line, "not logged in"), strings.Contains(line, "not logged into"),
+			strings.Contains(line, "gh auth login") && cur == nil:
+			notLoggedIn = true
+		case cur == nil:
+		case strings.Contains(line, "Active account: true"):
+			cur.active = true
+		case scopesRE.MatchString(line):
+			cur.hasScopes = true
+			for _, s := range strings.Split(scopesRE.FindStringSubmatch(line)[1], ",") {
+				s = strings.Trim(strings.TrimSpace(s), `'"`)
+				if s != "" && s != "none" {
+					cur.scopes = append(cur.scopes, s)
+				}
+			}
+		case !cur.ok && cur.problem == "" && strings.HasPrefix(line, "- ") &&
+			!strings.Contains(line, ": ") && !strings.Contains(line, "run:"):
+			// The first plain line after a failed login is gh's reason,
+			// such as "- The token in keyring is invalid."
+			cur.problem = strings.TrimPrefix(line, "- ")
+		}
+	}
+	if len(accounts) == 0 {
+		return AuthStatus{NotLoggedIn: notLoggedIn}
+	}
+	a := accounts[0]
+	for _, c := range accounts {
+		if c.active {
+			a = c
+			break
+		}
+	}
+	return AuthStatus{LoggedIn: a.ok, Failed: !a.ok, Problem: a.problem, Account: a.name,
+		HasScopes: a.hasScopes, Scopes: a.scopes}
+}

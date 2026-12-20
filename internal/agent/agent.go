@@ -62,6 +62,9 @@ type Problem struct {
 	Message string
 	// Fix says what to do, such as "Run `claude` once and log in".
 	Fix string
+	// Warning says the problem may not stop the agent: Focus couldn't
+	// tell, rather than found something missing.
+	Warning bool
 }
 
 // Area is the part of an agent's setup a Problem is in.

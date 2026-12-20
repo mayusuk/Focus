@@ -33,6 +33,11 @@ func (d *Driver) Check(ctx context.Context) (agent.AgentStatus, error) {
 	problem := func(msg, fix string) {
 		st.Problems = append(st.Problems, agent.Problem{Area: area, Message: msg, Fix: fix})
 	}
+	// warn is a problem where Focus couldn't tell, rather than found
+	// something missing.
+	warn := func(msg, fix string) {
+		st.Problems = append(st.Problems, agent.Problem{Area: area, Message: msg, Fix: fix, Warning: true})
+	}
 
 	out, err := run(ctx, d.bin(), "--version")
 	switch {
@@ -42,7 +47,7 @@ func (d *Driver) Check(ctx context.Context) (agent.AgentStatus, error) {
 		problem("Claude Code is not installed (no `claude` on PATH)", fixInstall)
 	case err != nil:
 		st.Installed = true
-		problem(fmt.Sprintf("`claude --version` failed: %s", errText(err)), "Reinstall or update Claude Code: `claude update`")
+		warn(fmt.Sprintf("`claude --version` failed: %s", errText(err)), "Reinstall or update Claude Code: `claude update`")
 	default:
 		st.Installed = true
 		st.Version = parseVersion(out)
@@ -64,7 +69,7 @@ func (d *Driver) Check(ctx context.Context) (agent.AgentStatus, error) {
 			if err != nil {
 				msg += ": `claude auth status` failed: " + errText(err)
 			}
-			problem(msg, "Update Claude Code with `claude update`, then run `claude auth status`")
+			warn(msg, "Update Claude Code with `claude update`, then run `claude auth status`")
 		case *auth.LoggedIn:
 			st.LoggedIn = true
 		default:
@@ -77,7 +82,7 @@ func (d *Driver) Check(ctx context.Context) (agent.AgentStatus, error) {
 	others := otherFocusBins(patch.Before, d.FocusBin)
 	switch {
 	case d.FocusBin == "":
-		problem("Focus doesn't know its own path, so it can't check its hooks", "Run Focus from its installed path")
+		warn("Focus doesn't know its own path, so it can't check its hooks", "Run Focus from its installed path")
 	case patch.Err != nil:
 		problem(fmt.Sprintf("Focus can't read %s: %v", patch.File, patch.Err), "Fix the JSON in "+patch.File+", then run `focus hooks install`")
 	case patch.Changed() && len(others) > 0:

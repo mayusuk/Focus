@@ -1,0 +1,5 @@
+github.com
+  ✓ Logged in to github.com as octocat (/Users/octocat/.config/gh/hosts.yml)
+  ✓ Git operations for github.com configured to use https protocol.
+  ✓ Token: *******************
+  ✓ Token scopes: gist, read:org, read:project, repo

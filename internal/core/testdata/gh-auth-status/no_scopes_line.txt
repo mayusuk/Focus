@@ -1,0 +1,5 @@
+github.com
+  ✓ Logged in to github.com account octocat-bot[bot] (GH_TOKEN)
+  - Active account: true
+  - Git operations protocol: https
+  - Token: ghs_************************************
