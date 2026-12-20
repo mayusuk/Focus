@@ -1,0 +1,441 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mayusuk/focus/internal/codehost"
+	"github.com/mayusuk/focus/internal/config"
+	"github.com/mayusuk/focus/internal/core"
+	"github.com/mayusuk/focus/internal/rules"
+	"github.com/mayusuk/focus/internal/store"
+)
+
+// focusSession is a session as dispatch stores it.
+func focusSession(id string, finish config.Finish) store.Session {
+	return store.Session{ID: id, Project: "demo", Repo: "acme/demo", Agent: "claude", Branch: "pr-#7",
+		WorktreePath: "/nonexistent/worktree", TmuxTarget: id, Finish: string(finish)}
+}
+
+func wantStatus(t *testing.T, s store.Session, want rules.Status) core.Waiting {
+	t.Helper()
+	got, ok := core.ParseStatus(s.State, s.Reason)
+	if !ok || got != want {
+		t.Fatalf("stored status %q %q, want %v", s.State, s.Reason, want)
+	}
+	w, err := core.ReadWaiting(s.Waiting)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+func TestHookOutsideFocusDoesNothing(t *testing.T) {
+	h := newHome(t)
+	for _, args := range [][]string{{"hook", "claude"}} {
+		a, stdout, stderr := testApp("")
+		a.stdin = failingReader{t}
+		start := time.Now()
+		if code := a.run(args); code != 0 {
+			t.Errorf("%v: exit %d, want 0", args, code)
+		}
+		if took := time.Since(start); took > 50*time.Millisecond {
+			t.Errorf("%v took %v, want under 50ms", args, took)
+		}
+		if stdout.Len()+stderr.Len() != 0 {
+			t.Errorf("%v printed %q %q, want nothing", args, stdout, stderr)
+		}
+	}
+	if _, err := os.Stat(h.dir); !os.IsNotExist(err) {
+		t.Errorf("the data directory was created (%v); a hook outside Focus must write nothing", err)
+	}
+}
+
+func TestHookForASessionFocusDoesNotKnow(t *testing.T) {
+	for name, setup := range map[string]func(t *testing.T) *home{
+		"no database": func(t *testing.T) *home { return newHome(t) },
+		"no such row": func(t *testing.T) *home { return newHome(t, focusSession("other", config.FinishPR)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := setup(t)
+			t.Setenv(SessionEnv, "ghost")
+			var before int64
+			if _, err := os.Stat(h.db()); err == nil {
+				before = h.changes()
+			}
+			for _, args := range [][]string{{"hook", "claude"}, {"hook", "tmux", "pane-died", "ghost", "1", ""}} {
+				a, stdout, stderr := testApp(payload(t, "stop.json"))
+				if code := a.run(args); code != 0 {
+					t.Errorf("%v: exit %d, want 0", args, code)
+				}
+				if stdout.Len()+stderr.Len() != 0 {
+					t.Errorf("%v printed %q %q, want nothing", args, stdout, stderr)
+				}
+			}
+			if _, err := os.Stat(h.db()); err == nil {
+				if after := h.changes(); after != before {
+					t.Errorf("the store changed (%d to %d)", before, after)
+				}
+			} else if name != "no database" {
+				t.Fatal(err)
+			}
+			if name == "no database" {
+				if _, err := os.Stat(h.dir); !os.IsNotExist(err) {
+					t.Errorf("the data directory was created (%v)", err)
+				}
+			}
+			if lines := h.logLines(); len(lines) != 0 {
+				t.Errorf("log lines %q, want none", lines)
+			}
+		})
+	}
+}
+
+func TestHookMalformedPayloadWritesNothing(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join("..", "..", "internal", "agent", "claude", "testdata", "hooks", "malformed-*.json"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no malformed payloads found: %v", err)
+	}
+	inputs := map[string]string{"empty": "", "not JSON": "hello"}
+	for _, f := range files {
+		name := filepath.Base(f)
+		// This one is malformed only when the caller names another event;
+		// focus hook claude names none.
+		if name == "malformed-wrong-event.json" {
+			continue
+		}
+		inputs[name] = payload(t, name)
+	}
+	for name, in := range inputs {
+		t.Run(name, func(t *testing.T) {
+			h := newHome(t, focusSession("fs-1", config.FinishPR))
+			t.Setenv(SessionEnv, "fs-1")
+			before := h.changes()
+			a, stdout, stderr := testApp(in)
+			if code := a.run([]string{"hook", "claude"}); code != exitError {
+				t.Errorf("exit %d, want %d (never 2, which Claude Code reads as block)", code, exitError)
+			}
+			if stdout.Len() != 0 {
+				t.Errorf("stdout %q, want nothing: Claude Code would read it as an answer", stdout)
+			}
+			if !strings.HasPrefix(stderr.String(), "focus hook claude: ") {
+				t.Errorf("stderr %q, want the error", stderr)
+			}
+			if after := h.changes(); after != before {
+				t.Errorf("the store changed (%d to %d)", before, after)
+			}
+			if evs := h.events("fs-1"); len(evs) != 0 {
+				t.Errorf("events %v, want none", evs)
+			}
+			lines := h.logLines()
+			if len(lines) != 1 || !strings.Contains(lines[0], "session=fs-1") || !strings.Contains(lines[0], "error=") {
+				t.Errorf("log %q, want one line with the error", lines)
+			}
+		})
+	}
+}
+
+func TestHookClaudeRecordsAndRecomputes(t *testing.T) {
+	cases := []struct {
+		file    string
+		kind    string
+		want    rules.Status
+		waiting core.Waiting
+	}{
+		{"user-prompt-submit.json", "turn-started", rules.Status{State: rules.Working}, core.Waiting{}},
+		{"pre-tool-use.json", "tool-started", rules.Status{State: rules.Working}, core.Waiting{}},
+		{"stop.json", "turn-ended", rules.Status{State: rules.Blocked, Reason: rules.Question},
+			core.Waiting{Question: "I've completed the refactoring. Here's a summary..."}},
+		{"notification-idle-prompt.json", "idle-prompt", rules.Status{State: rules.Blocked, Reason: rules.Question},
+			core.Waiting{Question: "Claude is waiting for your input"}},
+		{"stop-failure-rate-limit.json", "limit-or-login", rules.Status{State: rules.Blocked, Reason: rules.LimitOrLogin},
+			core.Waiting{Limit: "usage limit", Message: "API Error: Rate limit reached"}},
+		{"stop-failure-authentication-failed.json", "limit-or-login", rules.Status{State: rules.Blocked, Reason: rules.LimitOrLogin},
+			core.Waiting{Limit: "login expired", Message: "API Error: OAuth token has expired"}},
+		{"session-end.json", "exit", rules.Status{State: rules.Stopped}, core.Waiting{}},
+		{"unknown-event.json", core.KindOther, rules.Status{State: rules.Blocked, Reason: rules.Unclear},
+			core.Waiting{Hint: core.HintUnknown}},
+	}
+	for _, c := range cases {
+		t.Run(c.file, func(t *testing.T) {
+			h := newHome(t, focusSession("fs-1", config.FinishDone))
+			t.Setenv(SessionEnv, "fs-1")
+			a, stdout, stderr := testApp(payload(t, c.file))
+			if code := a.run([]string{"hook", "claude"}); code != 0 {
+				t.Fatalf("exit %d, stderr %q", code, stderr)
+			}
+			if stdout.Len()+stderr.Len() != 0 {
+				t.Errorf("printed %q %q, want nothing", stdout, stderr)
+			}
+			evs := h.events("fs-1")
+			if len(evs) == 0 || evs[0].Kind != c.kind || evs[0].Source != store.SourceAgent {
+				t.Fatalf("events %+v, want first a %s from the agent", evs, c.kind)
+			}
+			w := wantStatus(t, h.session("fs-1"), c.want)
+			if !reflect.DeepEqual(w, c.waiting) {
+				t.Errorf("waiting %+v, want %+v", w, c.waiting)
+			}
+		})
+	}
+}
+
+func TestHookPermissionRequestOnlyRecords(t *testing.T) {
+	h := newHome(t, focusSession("fs-1", config.FinishPR))
+	t.Setenv(SessionEnv, "fs-1")
+	a, stdout, _ := testApp(payload(t, "permission-request-bash.json"))
+	if code := a.run([]string{"hook", "claude"}); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if stdout.Len() != 0 {
+		t.Errorf("stdout %q: with no output the agent shows its own dialog; holding is permission-hold's", stdout)
+	}
+	w := wantStatus(t, h.session("fs-1"), rules.Status{State: rules.Blocked, Reason: rules.Permission})
+	if w.Tool != "Bash" || !strings.HasPrefix(w.RequestID, "focus-") || len(w.ToolInput) == 0 {
+		t.Errorf("waiting %+v, want the tool, its input and a request ID", w)
+	}
+}
+
+// fakeHost answers the pr signal from a function.
+type fakeHost struct {
+	codehost.CodeHost
+	pr func(ctx context.Context) (*codehost.PullRequest, error)
+}
+
+func (f fakeHost) PRForBranch(ctx context.Context, _ config.GitHubRepo, _ string) (*codehost.PullRequest, error) {
+	return f.pr(ctx)
+}
+
+func TestHookStopChecksThePRSignal(t *testing.T) {
+	h := newHome(t, focusSession("fs-1", config.FinishPR))
+	t.Setenv(SessionEnv, "fs-1")
+	a, _, stderr := testApp(payload(t, "stop.json"))
+	a.codeHost = fakeHost{pr: func(context.Context) (*codehost.PullRequest, error) {
+		return &codehost.PullRequest{Number: 3, URL: "https://github.com/acme/demo/pull/3", State: codehost.Open, HeadSHA: "abc"}, nil
+	}}
+	if code := a.run([]string{"hook", "claude"}); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	s := h.session("fs-1")
+	wantStatus(t, s, rules.Status{State: rules.ReadyForReview})
+	if s.PRNumber != 3 {
+		t.Errorf("PR number %d, want 3", s.PRNumber)
+	}
+}
+
+func TestHookStopWhenThePRCheckFails(t *testing.T) {
+	h := newHome(t, focusSession("fs-1", config.FinishPR))
+	t.Setenv(SessionEnv, "fs-1")
+	a, _, stderr := testApp(payload(t, "stop.json"))
+	a.codeHost = fakeHost{pr: func(context.Context) (*codehost.PullRequest, error) {
+		return nil, fmt.Errorf("gh pr list: %w", codehost.ErrTimeout)
+	}}
+	if code := a.run([]string{"hook", "claude"}); code != 0 {
+		t.Fatalf("exit %d, stderr %q: a failed check is no failed hook", code, stderr)
+	}
+	w := wantStatus(t, h.session("fs-1"), rules.Status{State: rules.Blocked, Reason: rules.Unclear})
+	if w.Hint != "couldn't check the pull request" {
+		t.Errorf("hint %q", w.Hint)
+	}
+	lines := h.logLines()
+	if len(lines) != 1 || !strings.Contains(lines[0], `problem="check the pr finish signal: gh pr list: timed out"`) {
+		t.Errorf("log %q, want the failed check", lines)
+	}
+}
+
+func TestHookLogLine(t *testing.T) {
+	h := newHome(t, focusSession("fs-1", config.FinishDone))
+	t.Setenv(SessionEnv, "fs-1")
+	for _, file := range []string{"user-prompt-submit.json", "stop.json"} {
+		a, _, _ := testApp(payload(t, file))
+		if code := a.run([]string{"hook", "claude"}); code != 0 {
+			t.Fatalf("%s: exit %d", file, code)
+		}
+	}
+	lines := h.logLines()
+	if len(lines) != 2 {
+		t.Fatalf("log %q, want a line per run", lines)
+	}
+	for i, want := range []string{
+		`hook claude session=fs-1 event=UserPromptSubmit state=Working took=`,
+		`hook claude session=fs-1 event=Stop state="Blocked: question" took=`,
+	} {
+		stamp, rest, _ := strings.Cut(lines[i], " ")
+		if _, err := time.Parse(time.RFC3339Nano, stamp); err != nil {
+			t.Errorf("line %d starts %q, want a time: %v", i, stamp, err)
+		}
+		if !strings.HasPrefix(rest, want) {
+			t.Errorf("line %d = %q, want it to start %q", i, rest, want)
+		}
+	}
+	if info, err := os.Stat(h.log()); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("log file mode %v, %v; want 0600", info.Mode(), err)
+	}
+}
+
+func TestHookPaneDied(t *testing.T) {
+	h := newHome(t, focusSession("fs-1", config.FinishDone))
+	a, stdout, stderr := testApp("")
+	var target string
+	a.capture = func(tgt string, lines int) (string, error) {
+		target = tgt
+		return "working...\npanic: boom\n\n", nil
+	}
+	if code := a.run([]string{"hook", "tmux", "pane-died", "fs-1", "2", ""}); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	if stdout.Len()+stderr.Len() != 0 {
+		t.Errorf("printed %q %q", stdout, stderr)
+	}
+	s := h.session("fs-1")
+	if w := wantStatus(t, s, rules.Status{State: rules.Failed}); w.Exit != "exit status 2" {
+		t.Errorf("exit %q", w.Exit)
+	}
+	if s.LastOutput != "working...\npanic: boom" || target != "fs-1" {
+		t.Errorf("last output %q from %q", s.LastOutput, target)
+	}
+	if evs := h.events("fs-1"); len(evs) != 1 || evs[0].Source != store.SourceTmux || evs[0].Kind != "exit" {
+		t.Errorf("events %+v, want one exit from tmux", evs)
+	}
+	if lines := h.logLines(); len(lines) != 1 || !strings.Contains(lines[0], "hook tmux session=fs-1 event=pane-died state=Failed") {
+		t.Errorf("log %q", lines)
+	}
+
+	a, _, stderr = testApp("")
+	if code := a.run([]string{"hook", "tmux", "pane-died", "fs-1", "three", ""}); code != exitError {
+		t.Errorf("a bad status: exit %d, want %d", code, exitError)
+	}
+	if !strings.Contains(stderr.String(), "not a number") {
+		t.Errorf("stderr %q", stderr)
+	}
+}
+
+func TestDone(t *testing.T) {
+	h := newHome(t, focusSession("fs-1", config.FinishDone))
+	a, stdout, _ := testApp("")
+	if code := a.run([]string{"done"}); code != 0 {
+		t.Fatalf("outside Focus: exit %d", code)
+	}
+	if !strings.Contains(stdout.String(), "nothing to record") {
+		t.Errorf("outside Focus: stdout %q, want it to say it does nothing here", stdout)
+	}
+
+	t.Setenv(SessionEnv, "ghost")
+	a, stdout, _ = testApp("")
+	if code := a.run([]string{"done"}); code != 0 || !strings.Contains(stdout.String(), "nothing to record") {
+		t.Errorf("unknown session: exit %d, stdout %q", code, stdout)
+	}
+
+	t.Setenv(SessionEnv, "fs-1")
+	for _, file := range []string{"user-prompt-submit.json", "", "stop.json"} {
+		a, stdout, stderr := testApp(payload(t, cmpOr(file, "stop.json")))
+		args := []string{"hook", "claude"}
+		if file == "" {
+			args = []string{"done"}
+		}
+		if code := a.run(args); code != 0 {
+			t.Fatalf("%v: exit %d, stderr %q", args, code, stderr)
+		}
+		if file == "" && !strings.Contains(stdout.String(), "recorded") {
+			t.Errorf("focus done: stdout %q", stdout)
+		}
+	}
+	wantStatus(t, h.session("fs-1"), rules.Status{State: rules.ReadyForReview})
+	var kinds []string
+	for _, e := range h.events("fs-1") {
+		kinds = append(kinds, e.Kind)
+	}
+	if want := []string{"turn-started", "agent-done", "turn-ended", "finish-signal"}; !slices.Equal(kinds, want) {
+		t.Errorf("events %v, want %v", kinds, want)
+	}
+}
+
+func cmpOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// timeRuns runs the focus binary n times with env and stdin, and returns
+// the median time.
+func timeRuns(t *testing.T, n int, env []string, stdin string, args ...string) time.Duration {
+	t.Helper()
+	var times []time.Duration
+	for i := 0; i < n; i++ {
+		cmd := exec.Command(focusBin, args...)
+		cmd.Env = env
+		cmd.Stdin = strings.NewReader(stdin)
+		start := time.Now()
+		out, err := cmd.CombinedOutput()
+		times = append(times, time.Since(start))
+		if err != nil || len(out) != 0 {
+			t.Fatalf("focus %v: %v, output %q", args, err, out)
+		}
+	}
+	sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
+	return times[len(times)/2]
+}
+
+func environWithout(keys ...string) []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if !slices.Contains(keys, k) {
+			env = append(env, kv)
+		}
+	}
+	return env
+}
+
+// TestHookBinaryOutsideFocusIsFast runs the built binary as Claude Code
+// would for a session Focus didn't start: no output, nothing written, and
+// under 50 ms.
+func TestHookBinaryOutsideFocusIsFast(t *testing.T) {
+	h := newHome(t)
+	env := append(environWithout(SessionEnv), "FOCUS_HOME="+h.dir)
+	timeRuns(t, 1, env, payload(t, "stop.json"), "hook", "claude") // the first run of a new binary is slower on macOS
+	if took := timeRuns(t, 5, env, payload(t, "stop.json"), "hook", "claude"); took > 50*time.Millisecond {
+		t.Errorf("median run took %v, want under 50ms", took)
+	}
+	if _, err := os.Stat(h.dir); !os.IsNotExist(err) {
+		t.Errorf("the data directory was created (%v)", err)
+	}
+}
+
+// hookBudget is the most a hook run for a Focus session may take, with no
+// code host call: it must never slow the agent down.
+const hookBudget = 500 * time.Millisecond
+
+func TestHookBinaryTimeBudget(t *testing.T) {
+	h := newHome(t, focusSession("fs-1", config.FinishDone))
+	env := append(environWithout(SessionEnv), "FOCUS_HOME="+h.dir, SessionEnv+"=fs-1")
+	for _, file := range []string{"pre-tool-use.json", "stop.json"} {
+		if took := timeRuns(t, 5, env, payload(t, file), "hook", "claude"); took > hookBudget {
+			t.Errorf("%s: median run took %v, over the %v budget", file, took, hookBudget)
+		}
+	}
+	// Ten from the agent, and the one finish check the first Stop made.
+	var hooks []string
+	for _, ev := range h.events("fs-1") {
+		var d struct {
+			Hook string `json:"hook"`
+		}
+		_ = json.Unmarshal(ev.Details, &d)
+		hooks = append(hooks, ev.Source+":"+cmpOr(d.Hook, ev.Kind))
+	}
+	want := []string{"agent:PreToolUse", "agent:PreToolUse", "agent:PreToolUse", "agent:PreToolUse", "agent:PreToolUse",
+		"agent:Stop", "focus:finish-check", "agent:Stop", "agent:Stop", "agent:Stop", "agent:Stop"}
+	if !slices.Equal(hooks, want) {
+		t.Errorf("events %v, want %v", hooks, want)
+	}
+}

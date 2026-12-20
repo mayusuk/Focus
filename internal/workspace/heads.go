@@ -46,6 +46,25 @@ func (g *Git) Heads(w Worktree) (local, pushed string, err error) {
 	return local, pushed, nil
 }
 
+// PushedHead returns the branch's pushed head as this machine last saw it:
+// the remote-tracking ref that `git push` and `git fetch` update, read
+// without asking the remote, so it is a few local git calls. It is empty
+// when nothing has been pushed or fetched for the branch. focus hook uses it
+// for the push finish signal, which must not wait on the network (plan.md,
+// Finish signals: "Push is a local git read").
+func (g *Git) PushedHead(w Worktree) (string, error) {
+	remote, name := g.upstream(w)
+	out, err := g.run(w.Path, 0, "rev-parse", "--verify", "--quiet", "refs/remotes/"+remote+"/"+name+"^{commit}")
+	var ge *gitError
+	if errors.As(err, &ge) && ge.exitCode() == 1 {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 // upstream is the remote and branch name the worktree's branch pushes to:
 // its configured upstream when that is a branch on a named remote, and
 // otherwise origin and the branch's own name.

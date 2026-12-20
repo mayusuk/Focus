@@ -2,15 +2,69 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/mayusuk/focus/internal/store"
 )
+
+// focusBin is a focus binary built from this package for the tests that run
+// it as a process, as agents and tmux do, and fakeagentBin is test/fakeagent.
+var focusBin, fakeagentBin string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "focus-cmd-test-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	focusBin = filepath.Join(dir, "focus")
+	if err := goBuild(focusBin, "."); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.RemoveAll(dir)
+		os.Exit(1)
+	}
+	fakeagentBin = filepath.Join(dir, "fakeagent")
+	if err := goBuild(fakeagentBin, "../../test/fakeagent"); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.RemoveAll(dir)
+		os.Exit(1)
+	}
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+func goBuild(out, pkg string) error {
+	cmd := exec.Command("go", "build", "-o", out, pkg)
+	if b, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("go build %s: %v\n%s", pkg, err, b)
+	}
+	return nil
+}
+
+// testApp is an app with captured streams and stdin from in.
+func testApp(in string) (*app, *bytes.Buffer, *bytes.Buffer) {
+	var stdout, stderr bytes.Buffer
+	a := newApp()
+	a.stdin = strings.NewReader(in)
+	a.stdout, a.stderr = &stdout, &stderr
+	a.capture = func(string, int) (string, error) { return "", fmt.Errorf("no tmux in this test") }
+	return a, &stdout, &stderr
+}
 
 func TestRunVersion(t *testing.T) {
 	for _, arg := range []string{"--version", "version"} {
 		t.Run(arg, func(t *testing.T) {
-			var stdout, stderr bytes.Buffer
-			if code := run([]string{arg}, &stdout, &stderr); code != 0 {
+			a, stdout, stderr := testApp("")
+			if code := a.run([]string{arg}); code != 0 {
 				t.Fatalf("exit code = %d, want 0", code)
 			}
 			if got, want := stdout.String(), "focus dev\n"; got != want {
@@ -28,8 +82,8 @@ func TestRunVersionFromLdflags(t *testing.T) {
 	version = "1.2.3"
 	t.Cleanup(func() { version = old })
 
-	var stdout, stderr bytes.Buffer
-	if code := run([]string{"--version"}, &stdout, &stderr); code != 0 {
+	a, stdout, _ := testApp("")
+	if code := a.run([]string{"--version"}); code != 0 {
 		t.Fatalf("exit code = %d, want 0", code)
 	}
 	if got, want := stdout.String(), "focus 1.2.3\n"; got != want {
@@ -38,17 +92,25 @@ func TestRunVersionFromLdflags(t *testing.T) {
 }
 
 func TestRunUnrecognised(t *testing.T) {
-	cases := map[string][]string{
-		"no args":        nil,
-		"unknown flag":   {"--help"},
-		"unknown cmd":    {"hook"},
-		"version + more": {"--version", "extra"},
-		"-version":       {"-version"},
+	cases := map[string]struct {
+		args []string
+		says string
+	}{
+		"no args":         {nil, "not built yet"},
+		"unknown flag":    {[]string{"--help"}, "not built yet"},
+		"unknown cmd":     {[]string{"status"}, "not built yet"},
+		"version + more":  {[]string{"--version", "extra"}, "not built yet"},
+		"-version":        {[]string{"-version"}, "not built yet"},
+		"hook alone":      {[]string{"hook"}, "usage: focus hook"},
+		"hook codex":      {[]string{"hook", "codex"}, "usage: focus hook"},
+		"hook tmux":       {[]string{"hook", "tmux", "pane-died", "s", "0"}, "usage: focus hook"},
+		"hook tmux other": {[]string{"hook", "tmux", "client-focus-in", "s", "0", ""}, "usage: focus hook"},
+		"done + more":     {[]string{"done", "now"}, "usage: focus done"},
 	}
-	for name, args := range cases {
+	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			var stdout, stderr bytes.Buffer
-			if code := run(args, &stdout, &stderr); code == 0 {
+			a, stdout, stderr := testApp("")
+			if code := a.run(c.args); code == 0 {
 				t.Fatalf("exit code = 0, want non-zero")
 			}
 			if stdout.Len() != 0 {
@@ -58,9 +120,112 @@ func TestRunUnrecognised(t *testing.T) {
 			if !strings.HasSuffix(msg, "\n") || strings.Count(msg, "\n") != 1 {
 				t.Errorf("stderr = %q, want one line", msg)
 			}
-			if !strings.Contains(msg, "not built yet") {
-				t.Errorf("stderr = %q, want it to say Focus is not built yet", msg)
+			if !strings.Contains(msg, c.says) {
+				t.Errorf("stderr = %q, want it to say %q", msg, c.says)
 			}
 		})
 	}
+}
+
+// home is a FOCUS_HOME for one test, with a store holding the sessions
+// given. FOCUS_SESSION starts unset.
+type home struct {
+	t   *testing.T
+	dir string
+}
+
+func newHome(t *testing.T, sessions ...store.Session) *home {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &home{t: t, dir: filepath.Join(root, "focus-home")}
+	t.Setenv("FOCUS_HOME", h.dir)
+	t.Setenv(SessionEnv, "")
+	if len(sessions) > 0 {
+		st := h.open()
+		for _, s := range sessions {
+			if _, err := st.InsertSession(context.Background(), s); err != nil {
+				t.Fatal(err)
+			}
+		}
+		st.Close()
+	}
+	return h
+}
+
+func (h *home) db() string  { return filepath.Join(h.dir, "focus.db") }
+func (h *home) log() string { return filepath.Join(h.dir, "focus.log") }
+
+func (h *home) open() *store.Store {
+	h.t.Helper()
+	st, err := store.Open(context.Background(), h.db())
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return st
+}
+
+func (h *home) session(id string) store.Session {
+	h.t.Helper()
+	st := h.open()
+	defer st.Close()
+	s, err := st.GetSession(context.Background(), id)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return s
+}
+
+func (h *home) events(id string) []store.Event {
+	h.t.Helper()
+	st := h.open()
+	defer st.Close()
+	evs, err := st.EventsSince(context.Background(), id, time.Time{})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return evs
+}
+
+func (h *home) changes() int64 {
+	h.t.Helper()
+	st := h.open()
+	defer st.Close()
+	n, err := st.Changes(context.Background())
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return n
+}
+
+func (h *home) logLines() []string {
+	h.t.Helper()
+	b, err := os.ReadFile(h.log())
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+}
+
+// payload reads a recorded Claude Code hook payload.
+func payload(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "internal", "agent", "claude", "testdata", "hooks", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// failingReader fails the test if anything reads it.
+type failingReader struct{ t *testing.T }
+
+func (r failingReader) Read([]byte) (int, error) {
+	r.t.Error("the hook read its input")
+	return 0, io.EOF
 }

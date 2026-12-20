@@ -29,6 +29,9 @@ func TestEveryWriteBumpsTheCounterOnce(t *testing.T) {
 			_, err := s.AppendEvent(ctx, Event{Session: "s", Source: SourceAgent, Kind: "Stop"})
 			return err
 		}},
+		{"UpdateSessionReading", 1, func() error {
+			return wantChanged(s.UpdateSessionReading(ctx, "s", func(_ Reader, ss *Session) error { ss.State = "blocked"; return nil }))
+		}},
 		{"ReplaceTickets", 1, func() error { return s.ReplaceTickets(ctx, "p", tickets(1, 2, 3), t0) }},
 		{"ReplaceTickets with no tickets", 1, func() error { return s.ReplaceTickets(ctx, "q", nil, t0) }},
 		{"RecordTicketError", 1, func() error { return s.RecordTicketError(ctx, "p", "boom", t0) }},
@@ -56,6 +59,13 @@ func TestEveryWriteBumpsTheCounterOnce(t *testing.T) {
 		{"ClaimRequest, already answered", 0, func() error { return wantNotOK(s.ClaimRequest(ctx, "r1", RequestDenied, "", t0)) }},
 		{"WithdrawRequest, already answered", 0, func() error { return wantNotOK(s.WithdrawRequest(ctx, "r1", t0)) }},
 		{"ClearUI, no record", 0, func() error { return wantNotOK(s.ClearUI(ctx, 1)) }},
+		{"UpdateSessionReading, same state", 0, func() error {
+			_, changed, err := s.UpdateSessionReading(ctx, "s", func(_ Reader, ss *Session) error { ss.State = "blocked"; return nil })
+			if err == nil && changed {
+				err = errors.New("changed = true, want false")
+			}
+			return err
+		}},
 		{"UpdateSession, missing", 0, func() error {
 			_, err := s.UpdateSession(ctx, "ghost", func(*Session) error { return nil })
 			return wantNotFound(err)

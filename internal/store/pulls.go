@@ -87,12 +87,16 @@ func (s *Store) RecordPRError(ctx context.Context, repo, branch, msg string, at 
 
 // GetPR returns the cached pull request state of a branch, or ErrNotFound.
 func (s *Store) GetPR(ctx context.Context, repo, branch string) (PullRequest, error) {
+	return getPR(ctx, s.db, repo, branch)
+}
+
+func getPR(ctx context.Context, q querier, repo, branch string) (PullRequest, error) {
 	var (
 		pr              PullRequest
 		checks          string
 		fetched, failed sql.NullInt64
 	)
-	err := s.db.QueryRowContext(ctx, `SELECT repo, branch, number, url, state, head_sha, merged, checks,
+	err := q.QueryRowContext(ctx, `SELECT repo, branch, number, url, state, head_sha, merged, checks,
 		review_state, fetched_at, failed_at, error FROM pull_requests WHERE repo = ? AND branch = ?`, repo, branch).
 		Scan(&pr.Repo, &pr.Branch, &pr.Number, &pr.URL, &pr.State, &pr.HeadSHA, &pr.Merged, &checks,
 			&pr.ReviewState, &fetched, &failed, &pr.Error)
