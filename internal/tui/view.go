@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -34,6 +35,26 @@ type View interface {
 	Load(ctx context.Context, st *store.Store) (any, error)
 	// Show applies what Load returned, on the UI goroutine.
 	Show(data any)
+}
+
+// Starter is a view with work to start when the TUI starts, such as the
+// Projects view's first check of the tools and the config. Model.Init runs
+// it.
+type Starter interface {
+	Start(m *Model) tea.Cmd
+}
+
+// Receiver is a view that takes messages the shell doesn't handle, such as
+// what its own commands found. The model passes every such message to each
+// view that is a Receiver, on the UI goroutine.
+type Receiver interface {
+	Receive(m *Model, msg tea.Msg) tea.Cmd
+}
+
+// ProjectShower is a view that shows one project, which the Projects view
+// names before it opens it.
+type ProjectShower interface {
+	ShowProject(name string)
 }
 
 // Pane is one pane of a view's layout. It has one page or more, and Tab
@@ -71,8 +92,28 @@ type Page struct {
 	Title string
 	// List is the page's list, which the motions and search act on.
 	List *List
+	// Above draws what sits above the list, such as a panel of problems, in
+	// width columns; empty when there is nothing. The list takes the lines
+	// left.
+	Above func(width int) string
 	// Content draws the page when it has no list.
 	Content func(width, height int) string
+}
+
+// above returns the page's lines above its list, at most height of them.
+func (pg *Page) above(width, height int) []string {
+	if pg.List == nil || pg.Above == nil {
+		return nil
+	}
+	s := pg.Above(width)
+	if s == "" {
+		return nil
+	}
+	lines := strings.Split(s, "\n")
+	if len(lines) > height {
+		lines = lines[:height]
+	}
+	return lines
 }
 
 // paneChrome is what a pane's border, padding and header take: four
@@ -94,7 +135,11 @@ func (p *Pane) render(width, height int, focused bool) string {
 	if pg := p.Page(); pg != nil {
 		switch {
 		case pg.List != nil:
-			body = pg.List.Render(innerW, innerH)
+			above := pg.above(innerW, innerH)
+			body = pg.List.Render(innerW, innerH-len(above))
+			if len(above) > 0 {
+				body = strings.Join(append(above, body), "\n")
+			}
 		case pg.Content != nil:
 			body = pg.Content(innerW, innerH)
 		}
@@ -163,6 +208,14 @@ func (v *placeholder) Actions() []Action                               { return 
 func (v *placeholder) Hints() []string                                 { return v.hints }
 func (v *placeholder) Load(context.Context, *store.Store) (any, error) { return nil, nil }
 func (v *placeholder) Show(any)                                        {}
+
+// ShowProject names the project the placeholder Project view stands for,
+// so the path through the views reads Projects › <name>.
+func (v *placeholder) ShowProject(name string) {
+	if v.id == Project && name != "" {
+		v.title = name
+	}
+}
 
 // textPage is a page of fixed, muted text.
 func textPage(title, text string) *Page {
