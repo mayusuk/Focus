@@ -16,8 +16,7 @@ import (
 )
 
 // focusBin is a focus binary built from this package for the tests that run
-// it as a process, as agents and tmux do. fakeagentBin is test/fakeagent,
-// built only for the integration tests.
+// it as a process, as agents and tmux do, and fakeagentBin is test/fakeagent.
 var focusBin, fakeagentBin string
 
 func TestMain(m *testing.M) {
@@ -32,13 +31,11 @@ func TestMain(m *testing.M) {
 		os.RemoveAll(dir)
 		os.Exit(1)
 	}
-	if integration {
-		fakeagentBin = filepath.Join(dir, "fakeagent")
-		if err := goBuild(fakeagentBin, "../../test/fakeagent"); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.RemoveAll(dir)
-			os.Exit(1)
-		}
+	fakeagentBin = filepath.Join(dir, "fakeagent")
+	if err := goBuild(fakeagentBin, "../../test/fakeagent"); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.RemoveAll(dir)
+		os.Exit(1)
 	}
 	code := m.Run()
 	os.RemoveAll(dir)
