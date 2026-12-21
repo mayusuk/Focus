@@ -106,9 +106,12 @@ type Details struct {
 	Signal string `json:"signal,omitempty"`
 	Output string `json:"output,omitempty"`
 	// Finish is the finish signal a check or finish-signal event is about;
-	// Error is why a check could not tell.
-	Finish string `json:"finish,omitempty"`
-	Error  string `json:"error,omitempty"`
+	// Error is why a check could not tell. Mark is the time of the prompt
+	// mark the check compared against: once the mark moves, the check says
+	// nothing about the new one (forMark).
+	Finish string     `json:"finish,omitempty"`
+	Error  string     `json:"error,omitempty"`
+	Mark   *time.Time `json:"mark,omitempty"`
 	// Payload is the whole payload of an event the rules don't read.
 	Payload json.RawMessage `json:"payload,omitempty"`
 }
@@ -218,6 +221,23 @@ func exitFrom(d Details) rules.Exit {
 	// An exit Focus can't read counts as clean, as a pane lost in a
 	// restart does.
 	return rules.Exit{Kind: rules.ExitedClean}
+}
+
+// forMark leaves out of evs the finish checks, given or not, that were made
+// against a prompt mark other than mark. A check that was still asking the
+// code host when a prompt took a new mark found the signal for the old mark
+// only, so it must not count toward the new one (US2.5). A check recorded
+// before checks named their mark counts as before.
+func forMark(evs []decoded, mark rules.Mark) []decoded {
+	out := make([]decoded, 0, len(evs))
+	for _, e := range evs {
+		finish := e.Kind == KindFinishCheck || (e.Read && e.Rules.Kind == rules.KindFinishSignal)
+		if finish && e.Details.Mark != nil && !e.Details.Mark.Equal(mark.At) {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 func rulesEvents(ds []decoded) []rules.Event {

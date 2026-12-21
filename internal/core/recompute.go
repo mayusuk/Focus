@@ -53,7 +53,7 @@ func recompute(r store.Reader, drivers Drivers, ss *store.Session, now time.Time
 	if err != nil {
 		return err
 	}
-	evs := decode(stored)
+	evs := forMark(decode(stored), mark)
 	f := rules.FactsFrom(rulesEvents(evs), mark, now)
 	f.StoppedByUser = f.StoppedByUser || ss.Stopped
 	f.MarkedDone = ss.Done

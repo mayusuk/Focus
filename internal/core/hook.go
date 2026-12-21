@@ -151,7 +151,14 @@ func (h *Hook) recompute(ctx context.Context, id string, res Result) (Result, er
 // that could change something: not for a session stopped or marked done, not
 // once the signal was given since the mark, and not twice for one idle spell
 // (a Stop, then SessionEnd, then pane-died). Only store errors are returned.
+//
+// The pr check can take seconds, and a prompt can take a new mark meanwhile.
+// What the check found holds only for the mark it read, so its event names
+// that mark, which forMark compares, and is stamped with the time the check
+// started, so a prompt or turn start during the check sorts after it
+// (finding F1 on #83).
 func (h *Hook) checkFinish(ctx context.Context, id string, res *Result) error {
+	started := h.now()
 	s, err := h.Store.GetSession(ctx, id)
 	if err != nil {
 		return err
@@ -166,22 +173,23 @@ func (h *Hook) checkFinish(ctx context.Context, id string, res *Result) error {
 	if err != nil {
 		return err
 	}
-	evs := decode(stored)
-	if rules.FactsFrom(rulesEvents(evs), mark, h.now()).FinishSignal || checked(evs) {
+	evs := forMark(decode(stored), mark)
+	if rules.FactsFrom(rulesEvents(evs), mark, started).FinishSignal || checked(evs) {
 		return nil
 	}
 	given, err := sig.Given(ctx, s)
-	d := Details{Finish: string(finish)}
+	markAt := mark.At
+	d := Details{Finish: string(finish), Mark: &markAt}
 	var e store.Event
 	switch {
 	case err != nil:
 		d.Error = err.Error()
 		res.Problems = append(res.Problems, fmt.Sprintf("check the %s finish signal: %v", finish, err))
-		e = store.Event{Session: id, Time: h.now(), Source: store.SourceFocus, Kind: KindFinishCheck, Details: mustJSON(d)}
+		e = store.Event{Session: id, Time: started, Source: store.SourceFocus, Kind: KindFinishCheck, Details: mustJSON(d)}
 	case given:
-		e = FocusEvent(id, rules.KindFinishSignal, d, h.now())
+		e = FocusEvent(id, rules.KindFinishSignal, d, started)
 	default:
-		e = store.Event{Session: id, Time: h.now(), Source: store.SourceFocus, Kind: KindFinishCheck, Details: mustJSON(d)}
+		e = store.Event{Session: id, Time: started, Source: store.SourceFocus, Kind: KindFinishCheck, Details: mustJSON(d)}
 	}
 	_, err = h.Store.AppendEvent(ctx, e)
 	return err
