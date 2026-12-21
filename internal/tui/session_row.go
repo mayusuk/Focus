@@ -270,7 +270,7 @@ func (r sessionRow) waitsOn() string {
 	case st.State != rules.Blocked:
 		return ""
 	case st.Reason == rules.Permission:
-		text := "Wants to use " + orDefault(w.Tool, "a tool")
+		text := "Wants to use " + orDefault(oneLine(w.Tool), "a tool")
 		if in := toolInputText(w.ToolInput); in != "" {
 			text += ": " + in
 		}
@@ -284,7 +284,7 @@ func (r sessionRow) waitsOn() string {
 		}
 		return text
 	case st.Reason == rules.Unclear:
-		return orDefault(w.Hint, "Focus can't tell what the agent is doing")
+		return orDefault(oneLine(w.Hint), "Focus can't tell what the agent is doing")
 	}
 	return ""
 }
@@ -372,13 +372,10 @@ func toolInputText(raw json.RawMessage) string {
 	}
 	var b bytes.Buffer
 	if json.Compact(&b, raw) == nil {
-		return b.String()
+		return oneLine(b.String())
 	}
 	return oneLine(string(raw))
 }
-
-// oneLine joins text's lines with spaces and trims it.
-func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // lastLine is text's last line that isn't blank.
 func lastLine(s string) string {

@@ -425,11 +425,11 @@ func (v *ProjectView) above(width, _ int) string {
 		lines = wrapItem("", styles.muted.Render("The backlog's tickets have no labels or assignees; no:assignee matches them all."), width)
 	} else {
 		if len(labels) > 0 {
-			lines = append(lines, wrapItem(styles.muted.Render("Labels: "), strings.Join(labels, ", "), width)...)
+			lines = append(lines, wrapItem(styles.muted.Render("Labels: "), oneLine(strings.Join(labels, ", ")), width)...)
 		}
 		as := []string{}
 		for _, a := range assignees {
-			as = append(as, "@"+a)
+			as = append(as, "@"+oneLine(a))
 		}
 		as = append(as, noAssignee)
 		lines = append(lines, wrapItem(styles.muted.Render("Assignees: "), strings.Join(as, ", "), width)...)
@@ -684,29 +684,29 @@ func (r ticketRow) Key() string { return fmt.Sprintf("ticket:%s#%d", r.t.Repo, r
 
 func (r ticketRow) Text() string {
 	if r.starting {
-		return fmt.Sprintf("#%d %s %s Starting…", r.t.Number, r.t.Title, r.t.Repo)
+		return fmt.Sprintf("#%d %s %s Starting…", r.t.Number, oneLine(r.t.Title), r.t.Repo)
 	}
-	return fmt.Sprintf("#%d %s %s %s %s", r.t.Number, r.t.Title, r.t.Repo,
-		strings.Join(r.t.Labels, " "), strings.Join(r.t.Assignees, " "))
+	return oneLine(fmt.Sprintf("#%d %s %s %s %s", r.t.Number, r.t.Title, r.t.Repo,
+		strings.Join(r.t.Labels, " "), strings.Join(r.t.Assignees, " ")))
 }
 
 // Render draws "○ #12 Title", then the repo, labels and assignees on the
 // right. As the width narrows, the assignees go, then the labels, then the
 // title is cut, down to 16 columns, before the repo goes too.
 func (r ticketRow) Render(width int, selected bool) string {
-	left := fmt.Sprintf("○ #%d %s", r.t.Number, r.t.Title)
+	left := fmt.Sprintf("○ #%d %s", r.t.Number, oneLine(r.t.Title))
 	if r.starting {
-		left = fmt.Sprintf("◐ #%d %s", r.t.Number, r.t.Title)
+		left = fmt.Sprintf("◐ #%d %s", r.t.Number, oneLine(r.t.Title))
 		return r.layout(left, []string{"Starting… · " + r.t.Repo}, width)
 	}
 	metas := []string{r.t.Repo}
 	if len(r.t.Labels) > 0 {
-		metas = append(metas, metas[len(metas)-1]+" · "+strings.Join(r.t.Labels, ", "))
+		metas = append(metas, metas[len(metas)-1]+" · "+oneLine(strings.Join(r.t.Labels, ", ")))
 	}
 	if len(r.t.Assignees) > 0 {
 		as := make([]string, len(r.t.Assignees))
 		for i, a := range r.t.Assignees {
-			as[i] = "@" + a
+			as[i] = "@" + oneLine(a)
 		}
 		metas = append(metas, metas[len(metas)-1]+" · "+strings.Join(as, ", "))
 	}

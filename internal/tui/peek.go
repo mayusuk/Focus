@@ -377,7 +377,7 @@ func (v *ProjectView) approve(m *Model) tea.Cmd {
 		return nil
 	}
 	h := v.request(r)
-	what := fmt.Sprintf("%s for %s", orDefault(h.Tool, "the request"), label(r.sd.session))
+	what := fmt.Sprintf("%s for %s", orDefault(oneLine(h.Tool), "the request"), label(r.sd.session))
 	return v.steer("Approved "+what, "Couldn't approve "+what, func(ctx context.Context, s Steer) (store.Session, error) {
 		return s.Approve(ctx, h.RequestID)
 	})
@@ -391,7 +391,7 @@ func (v *ProjectView) deny(m *Model) tea.Cmd {
 		return nil
 	}
 	h := v.request(r)
-	what := fmt.Sprintf("%s for %s", orDefault(h.Tool, "the request"), label(r.sd.session))
+	what := fmt.Sprintf("%s for %s", orDefault(oneLine(h.Tool), "the request"), label(r.sd.session))
 	return m.StartInput(Prompt{
 		Label: "Deny " + what + ". Note (optional): ",
 		OnSubmit: func(m *Model, note string) tea.Cmd {
@@ -525,7 +525,7 @@ func (v *ProjectView) peekBody(r sessionRow, width int) (lines []string, tail bo
 	switch {
 	case known && st.State == rules.Blocked && st.Reason == rules.Question:
 		muted("Asks:")
-		text(orDefault(strings.TrimSpace(w.Question), strings.TrimSpace(s.Summary)))
+		text(visible(orDefault(strings.TrimSpace(w.Question), strings.TrimSpace(s.Summary))))
 		lines = append(lines, "")
 		muted("r replies; attach with a to answer in its own screen.")
 		return lines, false
@@ -540,7 +540,7 @@ func (v *ProjectView) peekBody(r sessionRow, width int) (lines []string, tail bo
 		}
 		// The hook gave the request back to the agent: only its own
 		// dialog can answer it now.
-		text("Wants to use " + orDefault(w.Tool, "a tool"))
+		text("Wants to use " + orDefault(oneLine(w.Tool), "a tool"))
 		for _, l := range inputLines(w.ToolInput) {
 			text("  " + l)
 		}
@@ -550,7 +550,7 @@ func (v *ProjectView) peekBody(r sessionRow, width int) (lines []string, tail bo
 	case known && st.State == rules.Blocked && st.Reason == rules.LimitOrLogin:
 		text(limitTitle(w.Limit))
 		if w.Message != "" {
-			text(strings.TrimSpace(w.Message))
+			text(visible(strings.TrimSpace(w.Message)))
 		}
 		lines = append(lines, "")
 		muted(limitFix(w.Limit))
@@ -558,7 +558,8 @@ func (v *ProjectView) peekBody(r sessionRow, width int) (lines []string, tail bo
 	case known && st.State == rules.Blocked:
 		text(UnclearText)
 		if w.Hint != "" && w.Hint != UnclearText {
-			text(strings.ToUpper(w.Hint[:1]) + w.Hint[1:] + ".")
+			hint := visible(w.Hint)
+			text(strings.ToUpper(hint[:1]) + hint[1:] + ".")
 		}
 		lines = append(lines, "")
 		if !strings.Contains(w.Hint, "focus doctor") {
@@ -676,12 +677,12 @@ func inputLines(raw json.RawMessage) []string {
 	var fields map[string]any
 	if json.Unmarshal(raw, &fields) == nil {
 		if c, ok := fields["command"].(string); ok && c != "" {
-			return strings.Split(strings.TrimRight(c, "\n"), "\n")
+			return strings.Split(strings.TrimRight(visible(c), "\n"), "\n")
 		}
 	}
 	var b bytes.Buffer
 	if json.Indent(&b, raw, "", "  ") == nil {
-		return strings.Split(b.String(), "\n")
+		return strings.Split(visible(b.String()), "\n")
 	}
 	return []string{oneLine(string(raw))}
 }
@@ -694,14 +695,14 @@ type requestRow struct{ h core.HeldPermission }
 func (r requestRow) Key() string { return "request:" + r.h.RequestID }
 
 func (r requestRow) Text() string {
-	return orDefault(r.h.Tool, "a tool") + " " + strings.Join(inputLines(r.h.ToolInput), " ")
+	return orDefault(oneLine(r.h.Tool), "a tool") + " " + strings.Join(inputLines(r.h.ToolInput), " ")
 }
 
 func (r requestRow) Render(width int, selected bool) string {
 	if width <= 0 {
 		return ""
 	}
-	lines := wrapText("Wants to use "+orDefault(r.h.Tool, "a tool"), width)
+	lines := wrapText("Wants to use "+orDefault(oneLine(r.h.Tool), "a tool"), width)
 	for _, l := range inputLines(r.h.ToolInput) {
 		lines = append(lines, wrapItem("  ", l, width)...)
 	}
