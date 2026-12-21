@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -65,11 +67,13 @@ func (w headsOnly) Heads(wt workspace.Worktree) (string, string, error) { return
 // It also stands in for the pr finish signal.
 type checksHost struct {
 	codehost.CodeHost
-	mu    sync.Mutex
-	pr    *codehost.PullRequest
-	err   error
-	logs  map[string]string
-	asked []string // the checks whose logs were read
+	mu   sync.Mutex
+	pr   *codehost.PullRequest
+	err  error
+	logs map[string]string
+	// logErr is what FailedCheckLog returns as its error.
+	logErr error
+	asked  []string // the checks whose logs were read
 }
 
 func (h *checksHost) PRForBranch(context.Context, config.GitHubRepo, string) (*codehost.PullRequest, error) {
@@ -86,6 +90,9 @@ func (h *checksHost) FailedCheckLog(_ context.Context, _ codehost.PullRequest, c
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.asked = append(h.asked, check)
+	if h.logErr != nil {
+		return "", h.logErr
+	}
 	return h.logs[check], nil
 }
 
@@ -454,6 +461,31 @@ func TestSendFailedCheckRefusals(t *testing.T) {
 			f.wantStatus(question)
 		})
 	}
+}
+
+// TestSendFailedCheckLogNotReady: a check that failed while its run still
+// runs has no log yet. SendFailedCheck says so and sends nothing.
+func TestSendFailedCheckLogNotReady(t *testing.T) {
+	f := newSteerFixture(t)
+	before := f.blocked()
+	lint := codehost.Check{Name: "lint", Workflow: "CI", State: "COMPLETED", Conclusion: "FAILURE",
+		URL: "https://github.com/acme/demo/actions/runs/1/job/2"}
+	f.codes.setPR(openPRWithChecks("abc", lint))
+	f.codes.logErr = fmt.Errorf("read the log: %w: its run is still in progress", codehost.ErrLogNotReady)
+	_, err := f.d.SendFailedCheck(ctx, f.id, "lint")
+	if !errors.Is(err, codehost.ErrLogNotReady) {
+		t.Fatalf("SendFailedCheck: %v, want ErrLogNotReady", err)
+	}
+	if !slices.Equal(f.codes.asked, []string{"lint"}) {
+		t.Errorf("read logs of %v, want lint's", f.codes.asked)
+	}
+	if len(f.pastes()) != 0 {
+		t.Errorf("pasted %+v", f.pastes())
+	}
+	if got := f.session(); !got.PromptMark.At.Equal(before.PromptMark.At) {
+		t.Errorf("mark moved to %v", got.PromptMark.At)
+	}
+	f.wantStatus(question)
 }
 
 func TestSendFailedCheckWithoutACodeHost(t *testing.T) {
