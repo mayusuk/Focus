@@ -14,6 +14,7 @@ import (
 	"github.com/mayusuk/focus/internal/agent"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
+	"github.com/mayusuk/focus/internal/rules"
 	"github.com/mayusuk/focus/internal/store"
 	"github.com/mayusuk/focus/internal/tracker"
 )
@@ -436,6 +437,31 @@ func TestDispatchAgain(t *testing.T) {
 			t.Error("dispatched")
 		}
 	})
+}
+
+// TestDispatchAgainUsesTheTicketsRepo: a session whose worktree is in
+// acme/api but whose ticket is acme/web#4 dispatches acme/web#4 again, with
+// web's title and repo, not acme/api#4 (D4: a session names its ticket by
+// its ticket repo).
+func TestDispatchAgainUsesTheTicketsRepo(t *testing.T) {
+	cross := seeded{id: "cross", ticket: 4, title: "An old title", ticketRepo: "acme/web",
+		status: rules.Status{State: rules.Stopped}, since: time.Hour}
+	p, v, f := startDispatch(t, dispatchSetup{status: readyClaude, sessions: []seeded{cross}})
+	selectRow(p, v, "session:cross")
+	p.keys("d", "y", "enter")
+	p.look(func(m *Model) {
+		if v.picker == nil || !v.picker.again {
+			t.Fatal("y didn't open the picker to dispatch again")
+		}
+	})
+	if s := p.screen(); !strings.Contains(s, "Dispatch #4 again: Dark mode for the settings page") {
+		t.Errorf("the picker doesn't name web's ticket:\n%s", s)
+	}
+	p.keys("enter")
+	r := waitRequests(p, f, 1)[0]
+	if !r.Again || r.Ticket != (tracker.TicketID{Repo: "acme/web", Number: 4}) || r.Repo.Path != "/src/web" {
+		t.Errorf("request %+v, want acme/web#4 again in /src/web", r)
+	}
 }
 
 // TestDispatchError: a failed dispatch shows its error in the message
