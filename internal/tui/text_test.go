@@ -22,6 +22,11 @@ func TestVisible(t *testing.T) {
 		"c1 \u009b31m":          `c1 \x9b31m`,
 		"evil\u202efdp.exe":     `evil\u202efdp.exe`,
 		"\u2066isolate\u2069":   `\u2066isolate\u2069`,
+		// The bidi marks LRM, RLM and ALM reorder the neutral characters
+		// around them (#130 R6).
+		"build\u200e/..": `build\u200e/..`,
+		"build\u200f/..": `build\u200f/..`,
+		"1\u061c2":       `1\u061c2`,
 		// Joiners and marks that don't reorder text are left alone.
 		"zero\u200dwidth": "zero\u200dwidth",
 	} {

@@ -43,9 +43,11 @@ func visible(s string) string {
 }
 
 // reorders reports whether r is a Unicode mark that changes the order text
-// is shown in: the embeddings, overrides and isolates.
+// is shown in: the embeddings, overrides and isolates, and the marks LRM,
+// RLM and ALM, which reorder the punctuation and digits around them.
 func reorders(r rune) bool {
-	return (r >= '\u202a' && r <= '\u202e') || (r >= '\u2066' && r <= '\u2069')
+	return (r >= '\u202a' && r <= '\u202e') || (r >= '\u2066' && r <= '\u2069') ||
+		r == '\u200e' || r == '\u200f' || r == '\u061c'
 }
 
 // oneLine joins text's lines with spaces, trims it and makes it safe to

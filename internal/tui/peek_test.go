@@ -666,6 +666,9 @@ func TestInputLines(t *testing.T) {
 		// JSON keeps its own escapes; a right-to-left override shows too.
 		{`{"path":"a\u202egnp.exe"}`, []string{"{", `  "path": "a\u202egnp.exe"`, "}"}},
 		{"{\"path\":\"a\u202egnp.exe\"}", []string{"{", `  "path": "a\u202egnp.exe"`, "}"}},
+		// A right-to-left mark in a command shows as text (#130 R6).
+		{"{\"command\":\"rm -rf ./build\u200f/..\"}", []string{`rm -rf ./build\u200f/..`}},
+		{`{"command":"rm -rf ./build\u200f/.."}`, []string{`rm -rf ./build\u200f/..`}},
 	} {
 		if got := inputLines(json.RawMessage(tc.in)); !slices.Equal(got, tc.want) {
 			t.Errorf("inputLines(%s) = %q, want %q", tc.in, got, tc.want)
