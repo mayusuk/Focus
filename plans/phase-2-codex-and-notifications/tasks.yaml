@@ -1,0 +1,70 @@
+version: 1
+plan: phase-2-codex-and-notifications
+tasks:
+  - key: codex-driver
+    type: feature
+    title: "Codex AgentDriver: check for 0.124 or later, launch and resume, hooks.json patch, hook parsing, permission answers and summary"
+    body: tasks/codex-driver.md
+    depends_on: []
+  - key: ui-front-state
+    type: feature
+    title: Record the TUI's terminal, tab and front state in the ui row, from focus events, tmux focus hooks and the editor
+    body: tasks/ui-front-state.md
+    depends_on: []
+  - key: terminal-control
+    type: feature
+    title: Raise Focus's window or open Focus in iTerm2 or Terminal.app, and ask macOS which app and tab are in front
+    body: tasks/terminal-control.md
+    depends_on: []
+  - key: notifier
+    type: feature
+    title: terminal-notifier with one replacing group and a safe click command, and an AppleScript fallback
+    body: tasks/notifier.md
+    depends_on: []
+  - key: fakeagent-codex
+    type: feature
+    title: Teach the fake agent to make Codex's hook calls, for integration tests
+    body: tasks/fakeagent-codex.md
+    depends_on: [codex-driver]
+  - key: agent-wiring
+    type: feature
+    title: "Run every agent through its driver: focus hook codex, the hold, the poller and dispatch, and per-agent models"
+    body: tasks/agent-wiring.md
+    depends_on: [codex-driver]
+  - key: doctor-and-hooks-codex
+    type: feature
+    title: focus doctor and focus hooks install and remove for Codex, with the /hooks trust step
+    body: tasks/doctor-and-hooks-codex.md
+    depends_on: [codex-driver, agent-wiring]
+  - key: tui-agent-choice
+    type: feature
+    title: Choose Claude Code or Codex and a model in the dispatch picker, and name missing or logged-out agents
+    body: tasks/tui-agent-choice.md
+    depends_on: [agent-wiring, doctor-and-hooks-codex]
+  - key: core-notify
+    type: feature
+    title: Notify when a session becomes Blocked or Failed and Focus isn't in front, grouped within seconds
+    body: tasks/core-notify.md
+    depends_on: [notifier, terminal-control, ui-front-state, agent-wiring]
+  - key: focus-open
+    type: feature
+    title: focus open brings Focus up at a session with its peek panel, raising the running TUI or opening a new one
+    body: tasks/focus-open.md
+    depends_on: [terminal-control, ui-front-state]
+  - key: doctor-notifications
+    type: feature
+    title: focus doctor checks terminal-notifier and the Automation permission, and sends a test notification on request
+    body: tasks/doctor-notifications.md
+    depends_on: [notifier, terminal-control, doctor-and-hooks-codex]
+  - key: phase-2-acceptance
+    type: feature
+    title: Phase 2 end-to-end tests for SC-005 with Codex and for notifications, and the owner's release check
+    body: tasks/phase-2-acceptance.md
+    depends_on:
+      - fakeagent-codex
+      - agent-wiring
+      - doctor-and-hooks-codex
+      - tui-agent-choice
+      - core-notify
+      - focus-open
+      - doctor-notifications
