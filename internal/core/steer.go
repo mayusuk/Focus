@@ -31,6 +31,10 @@ var (
 	// ErrPermissionWaiting refuses text while a permission prompt waits:
 	// pasted text and Enter would answer the agent's dialog.
 	ErrPermissionWaiting = errors.New("a permission prompt is waiting; approve or deny it, or attach to answer it")
+	// ErrStillWorking refuses a prompt to a Working session: a new mark in
+	// the middle of a turn would let that turn's own finish count for the
+	// new prompt, before the agent has read it.
+	ErrStillWorking = errors.New("its agent is still working; wait until it stops, or attach to type into it")
 	// ErrUnreachable refuses a session Focus can't reach: one on another
 	// host, one started outside Focus, or one with no tmux target. Outside
 	// sessions are Phase 4.
@@ -51,8 +55,8 @@ func FailedCheckPrompt(check, log string) string {
 // session (US3.1, FR-017): a new prompt mark, then the text pasted into its
 // pane. The session shows Working at once. It refuses empty text, a session
 // whose agent is not running (Failed or Stopped: resume comes in Phase 3), a
-// Done session, one with a permission prompt waiting, and one Focus can't
-// reach.
+// Done session, one with a permission prompt waiting, a Working one, and
+// one Focus can't reach.
 func (d *Dispatcher) Reply(ctx context.Context, id, text string) (store.Session, error) {
 	return d.send(ctx, id, text)
 }
@@ -128,6 +132,8 @@ func promptable(s store.Session) error {
 		return fmt.Errorf("can't send to session %s: %w", s.ID, ErrSessionDone)
 	case st.State == rules.Blocked && st.Reason == rules.Permission:
 		return fmt.Errorf("can't send to session %s: %w", s.ID, ErrPermissionWaiting)
+	case st.State == rules.Working:
+		return fmt.Errorf("can't send to session %s: %w", s.ID, ErrStillWorking)
 	}
 	return nil
 }
