@@ -225,9 +225,35 @@ func TestProjectRowsFollowTheConfigAndCounts(t *testing.T) {
 	})
 }
 
+// TestStaleAgeMovesWithTheClock checks that a stale backlog's age is
+// worked out when the row is drawn, so it keeps moving while nothing writes
+// to the store.
+func TestStaleAgeMovesWithTheClock(t *testing.T) {
+	st := newStore(t)
+	seedCounts(t, st)
+	var mu sync.Mutex
+	now := tNow
+	clock := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+	p, _ := startProjects(t, st, ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("web", 1), Now: clock}, 160, 30)
+	if screen := p.screen(); !strings.Contains(screen, "Backlog 2 (stale 12m)") {
+		t.Fatalf("the screen doesn't show the stale age:\n%s", screen)
+	}
+	mu.Lock()
+	now = tNow.Add(48 * time.Minute)
+	mu.Unlock()
+	p.waitFor(5*time.Second, "the age to move on with no store change", func(m *Model) bool {
+		out := stripRender(m)
+		return strings.Contains(out, "Backlog 2 (stale 1h)") && strings.Contains(out, "Backlog refresh failed 1h ago")
+	})
+}
+
 func TestBacklogText(t *testing.T) {
 	row := func(r store.Refresh, fetched bool, backlog int) projectRow {
-		return projectRow{name: "p", count: core.ProjectCount{Backlog: backlog}, refresh: r, fetched: fetched, now: tNow}
+		return projectRow{name: "p", count: core.ProjectCount{Backlog: backlog}, refresh: r, fetched: fetched, now: func() time.Time { return tNow }}
 	}
 	for _, tc := range []struct {
 		row  projectRow
