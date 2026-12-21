@@ -24,6 +24,7 @@ repo    = "mayusuk/Focus"
 
 [limits]
 daily_agent_runs = 1000
+agent_runs = 3
 
 [markers]
 aborted = { label = "aborted" }
