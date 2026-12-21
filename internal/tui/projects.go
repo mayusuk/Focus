@@ -412,7 +412,13 @@ func (v *ProjectsView) installHooks(m *Model) tea.Cmd {
 // y or yes is a yes; anything else, or Esc, declines.
 func (v *ProjectsView) askHooks(m *Model, p agent.SettingsPatch) tea.Cmd {
 	if p.Err != nil {
-		m.Fail(fmt.Sprintf("%v. Focus left %s as it is.", p.Err, p.File))
+		// With no file, as when Focus can't find its own binary, there is
+		// no file to name.
+		if p.File == "" {
+			m.Fail(fmt.Sprintf("%v. Focus changed nothing.", p.Err))
+		} else {
+			m.Fail(fmt.Sprintf("%v. Focus left %s as it is.", p.Err, p.File))
+		}
 		return nil
 	}
 	if !p.Changed() {

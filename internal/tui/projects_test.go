@@ -415,6 +415,20 @@ func TestHooksInstallBadSettings(t *testing.T) {
 	})
 }
 
+// TestHooksInstallErrorWithNoFile checks the message when the patch could
+// not be worked out before a settings file was chosen, as when Focus can't
+// find its own binary: it names no empty file.
+func TestHooksInstallErrorWithNoFile(t *testing.T) {
+	patch := agent.SettingsPatch{Err: errors.New("can't tell where this focus binary is")}
+	p, _ := startProjects(t, newStore(t), ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1),
+		HooksPatch: func() agent.SettingsPatch { return patch }})
+	p.keys("H")
+	p.waitFor(5*time.Second, "the error", func(m *Model) bool {
+		msg, failure := m.Message()
+		return failure && msg == "can't tell where this focus binary is. Focus changed nothing."
+	})
+}
+
 func TestHooksAlreadyInstalled(t *testing.T) {
 	patch := agent.SettingsPatch{File: "/x/settings.json", Before: []byte("{}"), After: []byte("{}"),
 		Summary: "Focus's hooks are already in /x/settings.json. Nothing to change."}
