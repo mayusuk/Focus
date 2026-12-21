@@ -212,6 +212,64 @@ func TestRemoveHooksLeavesTheUsers(t *testing.T) {
 	}
 }
 
+// A settings file kept in a dotfiles repository and linked into ~/.claude
+// stays a link through install and remove; the repository's file takes the
+// change (F1 on change 73).
+func TestHooksThroughASymlinkedSettingsFile(t *testing.T) {
+	home := t.TempDir()
+	real := filepath.Join(home, "dotfiles", "claude", "settings.json")
+	before := readFixture(t, "user.json")
+	if err := os.MkdirAll(filepath.Dir(real), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(real, before, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(home, ".claude", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join("..", "dotfiles", "claude", "settings.json")
+	if err := os.Symlink(link, file); err != nil {
+		t.Fatal(err)
+	}
+	d := &Driver{SettingsFile: file, FocusBin: focusBin}
+
+	isLink := func(step string) {
+		t.Helper()
+		info, err := os.Lstat(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("after %s, %s is no longer a link (mode %v)", step, file, info.Mode())
+		}
+		if got, _ := os.Readlink(file); got != link {
+			t.Errorf("after %s, the link points to %q, want %q", step, got, link)
+		}
+	}
+
+	apply(t, d.HookPatch(focusBin))
+	isLink("install")
+	installed, err := os.ReadFile(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := focusEntries(t, decode(t, installed)); len(n) != len(HookEvents) {
+		t.Errorf("the dotfiles file has Focus entries for %v, want all of %v", n, HookEvents)
+	}
+
+	apply(t, d.RemoveHooksPatch(focusBin))
+	isLink("remove")
+	removed, err := os.ReadFile(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(decode(t, removed), decode(t, before)) {
+		t.Errorf("the dotfiles file after removal:\n%s\nwant the user's settings:\n%s", removed, before)
+	}
+}
+
 func TestRemoveHooksFromFocusOnlyFile(t *testing.T) {
 	d := testDriver(t, nil)
 	apply(t, d.HookPatch(focusBin))
