@@ -89,7 +89,8 @@ type DoctorConfig struct {
 	Run CommandRunner
 	// GH runs gh; the real gh when nil.
 	GH ghcli.Runner
-	// Timeout bounds each command; DoctorTimeout when zero.
+	// Timeout bounds each command, and each agent's whole check;
+	// DoctorTimeout when zero.
 	Timeout time.Duration
 }
 
@@ -328,14 +329,27 @@ func AgentLabel(name string) string {
 }
 
 // agents checks each agent through its driver's Check: a row for the CLI,
-// one for its login when it is installed, and one for Focus's hooks.
+// one for its login when it is installed, and one for Focus's hooks. Each
+// agent's whole check is bounded by the timeout, as its commands (such as
+// claude auth status) can stall; one that runs out is a warning row.
 func (d *doctor) agents(ctx context.Context) error {
 	for _, drv := range d.cfg.Agents {
-		st, err := drv.Check(ctx)
-		if err != nil {
-			return err
-		}
 		label := AgentLabel(drv.Name())
+		cctx, cancel := context.WithTimeout(ctx, d.cfg.Timeout)
+		st, err := drv.Check(cctx)
+		cancel()
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if !errors.Is(err, context.DeadlineExceeded) {
+				return err
+			}
+			d.add(label, CheckWarning,
+				fmt.Sprintf("Focus's check of %s didn't finish within %s, so it couldn't tell whether it is installed, logged in and has Focus's hooks", label, d.cfg.Timeout),
+				FixDoctorAgain)
+			continue
+		}
 		byArea := map[agent.Area][]agent.Problem{}
 		for _, p := range st.Problems {
 			byArea[p.Area] = append(byArea[p.Area], p)
