@@ -255,15 +255,44 @@ func TestStatusUnwritableLogSaysNothingOnStderr(t *testing.T) {
 	}
 }
 
-// statusBudget is the most a run of focus status may take: tmux runs it
-// every second while a session is attached. A run is a process start, a
-// SQLite open and one query, about 17 ms on the owner's Mac. The bound is
-// set well above that, and well under tmux's second, because the test times
-// whole process launches on a shared CI runner, where go test runs other
-// packages' race-instrumented tests at the same time: a tighter bound fails
-// on a slow runner with no change to the code. The median is logged, so a
-// slowdown shows before it reaches the bound.
-const statusBudget = 400 * time.Millisecond
+// statusBudget is the most a median run of focus status may take: tmux
+// runs it every second while a session is attached. A run is a process
+// start, a SQLite open and one query, about 17 ms on the owner's Mac, so a
+// developer's machine is held to the status-command task's 100 ms. CI (any
+// non-empty CI variable, as GitHub Actions sets) gets 400 ms, still well
+// under tmux's second: the test times whole process launches on a shared
+// runner while go test runs other packages' race-instrumented tests, and a
+// tighter bound there fails with no change to the code (D9). The median is
+// logged, so a slowdown shows before it reaches the bound.
+func statusBudget() time.Duration {
+	if os.Getenv("CI") != "" {
+		return ciStatusBudget
+	}
+	return localStatusBudget
+}
+
+const (
+	localStatusBudget = 100 * time.Millisecond
+	ciStatusBudget    = 400 * time.Millisecond
+)
+
+// TestStatusBudget: 100 ms on a developer's machine, 400 ms only where the
+// CI variable is set.
+func TestStatusBudget(t *testing.T) {
+	for _, tc := range []struct {
+		ci   string
+		want time.Duration
+	}{
+		{"", 100 * time.Millisecond},
+		{"true", 400 * time.Millisecond},
+		{"1", 400 * time.Millisecond},
+	} {
+		t.Setenv("CI", tc.ci)
+		if got := statusBudget(); got != tc.want {
+			t.Errorf("CI=%q: statusBudget() = %v, want %v", tc.ci, got, tc.want)
+		}
+	}
+}
 
 // TestStatusBinaryWith500Sessions runs the built binary, as tmux does,
 // against a store of 500 sessions and a backlog, and checks the median run
@@ -326,8 +355,8 @@ func TestStatusBinaryWith500Sessions(t *testing.T) {
 	sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
 	took := times[len(times)/2]
 	t.Logf("median run %v", took)
-	if took > statusBudget {
-		t.Errorf("median run took %v, want under %v", took, statusBudget)
+	if budget := statusBudget(); took > budget {
+		t.Errorf("median run took %v, want under %v", took, budget)
 	}
 }
 

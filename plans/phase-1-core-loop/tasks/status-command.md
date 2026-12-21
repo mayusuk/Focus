@@ -13,5 +13,5 @@ Part of plan `phase-1-core-loop`. Source: `specs/001-focus-v1/spec.md`, FR-002, 
 - [ ] Table tests over a seeded store: no sessions; blocked only; failed only; blocked and failed; ready for review; several projects; archived sessions ignored.
 - [ ] Golden tests of the printed line for each case.
 - [ ] `focus status` with a missing data directory prints zeros and exits 0; with an unreadable database, it prints `Focus: status unavailable` and logs the error.
-- [ ] A test runs `focus status` against a store with 500 sessions and checks it takes under 100 ms.
+- [ ] A test runs `focus status` against a store with 500 sessions and checks it takes under 100 ms (400 ms where the `CI` variable is set: decision 22).
 - [ ] `scripts/check.sh --unit` passes.
