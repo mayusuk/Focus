@@ -1,0 +1,58 @@
+version: 1
+plan: phase-2-codex-and-notifications
+tasks:
+  - key: codex-driver
+    type: feature
+    title: "Codex AgentDriver: check (0.124 or later), launch, hooks.json patch, hook parsing, permission answers and summary"
+    body: tasks/codex-driver.md
+    depends_on: []
+  - key: ui-front-state
+    type: feature
+    title: The ui row's terminal fields and front state, from focus reports, the editor and tmux's client-focus hooks
+    body: tasks/ui-front-state.md
+    depends_on: []
+  - key: terminal-control
+    type: feature
+    title: "internal/terminal: raise Focus's window, open Focus in a new window, and tell which window is in front"
+    body: tasks/terminal-control.md
+    depends_on: []
+  - key: notifier
+    type: feature
+    title: "internal/notify: terminal-notifier with one replacing group, and the AppleScript fallback"
+    body: tasks/notifier.md
+    depends_on: []
+  - key: fakeagent-codex
+    type: feature
+    title: "Fake agent in Codex mode: Codex's arguments, hooks file and payloads"
+    body: tasks/fakeagent-codex.md
+    depends_on: [codex-driver]
+  - key: codex-hook-pipeline
+    type: feature
+    title: "focus hook codex: the shared hook path, held permissions, the agent's session ID and the untrusted-hooks hint"
+    body: tasks/codex-hook-pipeline.md
+    depends_on: [codex-driver]
+  - key: codex-dispatch
+    type: feature
+    title: Dispatch, steer and stop Codex sessions, and offer Codex in the picker
+    body: tasks/codex-dispatch.md
+    depends_on: [codex-driver, codex-hook-pipeline, fakeagent-codex]
+  - key: doctor-phase-2
+    type: feature
+    title: focus doctor for Codex, notifications and the terminal; focus hooks for both agents; the first-run screen
+    body: tasks/doctor-phase-2.md
+    depends_on: [codex-driver, notifier, terminal-control]
+  - key: notify-on-block
+    type: feature
+    title: Notify once when a session becomes Blocked or Failed, unless Focus is in front, grouping what blocks within 5 seconds
+    body: tasks/notify-on-block.md
+    depends_on: [notifier, terminal-control, ui-front-state, codex-hook-pipeline]
+  - key: focus-open
+    type: feature
+    title: "focus open and focus --open: bring Focus up at a session, raising the running TUI or opening a new window"
+    body: tasks/focus-open.md
+    depends_on: [terminal-control, ui-front-state]
+  - key: phase-2-acceptance
+    type: feature
+    title: Phase 2 end-to-end tests for SC-005 and a blocked Codex session notifying with Focus closed, and the owner's release check
+    body: tasks/phase-2-acceptance.md
+    depends_on: [codex-dispatch, doctor-phase-2, notify-on-block, focus-open]
