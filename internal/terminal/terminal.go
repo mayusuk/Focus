@@ -216,7 +216,7 @@ func (m *Mac) Raise(w WindowRef) error {
 	defer cancel()
 	out, err := m.run(ctx, "osascript", args...)
 	if err != nil {
-		return scriptError("raise "+appName(w.bundle()), w.bundle(), ctx, err)
+		return scriptError(ctx, "raise "+appName(w.bundle()), w.bundle(), err)
 	}
 	switch reply := strings.TrimSpace(out); reply {
 	case replyRaised:
@@ -246,7 +246,7 @@ func (m *Mac) OpenFocus(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), m.timeout())
 	defer cancel()
 	if _, err := m.run(ctx, "osascript", osascriptArgs(script, line)...); err != nil {
-		return scriptError("open Focus in "+appName(BundleFor(app)), BundleFor(app), ctx, err)
+		return scriptError(ctx, "open Focus in "+appName(BundleFor(app)), BundleFor(app), err)
 	}
 	return nil
 }

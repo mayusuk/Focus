@@ -64,7 +64,7 @@ func (e *AutomationError) Is(target error) bool { return target == ErrAutomation
 
 // scriptError explains a failed osascript run that did what: the
 // Automation permission, a timeout, or osascript's own message.
-func scriptError(what, bundle string, ctx context.Context, err error) error {
+func scriptError(ctx context.Context, what, bundle string, err error) error {
 	var ce *CommandError
 	switch {
 	case errors.As(err, &ce) && strings.Contains(ce.Stderr, "(-1743)"):

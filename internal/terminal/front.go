@@ -75,7 +75,7 @@ func (m *Mac) Front(ctx context.Context, w WindowRef) (Placement, error) {
 	defer cancel()
 	out, err := m.run(tctx, "osascript", osascriptArgs(script)...)
 	if err != nil {
-		return AppInFrontTabUnknown, scriptError("read "+appName(bundle)+"'s front tab", bundle, tctx, err)
+		return AppInFrontTabUnknown, scriptError(tctx, "read "+appName(bundle)+"'s front tab", bundle, err)
 	}
 	tty, session, err := parseTabReply(bundle, out)
 	if err != nil {
