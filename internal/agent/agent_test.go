@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -249,6 +250,40 @@ func TestSettingsPatchWriteThroughLinkChains(t *testing.T) {
 	if got, _ := os.ReadFile(missing); string(got) != "{}\n" {
 		t.Errorf("the dangling link's file = %q", got)
 	}
+}
+
+// A relative link's ".." is read from the folder the kernel reaches, which
+// is where a linked folder above the link points, as with GNU Stow folding
+// ~/.claude into a dotfiles repository. Its file is written there, and
+// nothing is made beside the linked folder.
+func TestSettingsPatchWriteRelativeLinkUnderALinkedFolder(t *testing.T) {
+	home := t.TempDir()
+	shared := filepath.Join(home, "dotfiles", "shared", "settings.json")
+	if err := os.MkdirAll(filepath.Join(home, "dotfiles", "claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(shared), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, shared, []byte(`{}`), 0o600)
+	symlink(t, filepath.Join("dotfiles", "claude"), filepath.Join(home, ".claude"))
+	symlink(t, filepath.Join("..", "shared", "settings.json"), filepath.Join(home, "dotfiles", "claude", "settings.json"))
+	file := filepath.Join(home, ".claude", "settings.json")
+
+	p := SettingsPatch{File: file, Before: []byte(`{}`), After: []byte(`{"hooks":{}}`)}
+	if err := p.Write(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(shared); string(got) != `{"hooks":{}}` {
+		t.Errorf("the dotfiles file = %s, want the patch written there", got)
+	}
+	if got, _ := os.ReadFile(file); string(got) != `{"hooks":{}}` {
+		t.Errorf("read through the links = %s, want the patch", got)
+	}
+	if _, err := os.Lstat(filepath.Join(home, "shared")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a stray folder was made beside the linked folder (%v)", err)
+	}
+	assertLink(t, filepath.Join(home, ".claude"), filepath.Join("dotfiles", "claude"))
 }
 
 // A link Focus can't write through, as into a read-only Nix store, is left

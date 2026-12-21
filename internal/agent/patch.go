@@ -86,6 +86,12 @@ const maxLinks = 32
 // is its own target. Only the last part of the path is followed: a rename
 // already goes through links among the directories above it, but replaces a
 // link that is the last part instead of the file it points to.
+//
+// A relative link is read from the folder it is in as the kernel reaches
+// that folder: after following any links among the folders above it, so a
+// "../" in the link leaves the folder a linked folder points to, not the
+// link's own parent, as when ~/.claude is itself a link into a dotfiles
+// repository.
 func linkTarget(file string) (string, error) {
 	path := file
 	for range maxLinks {
@@ -104,7 +110,11 @@ func linkTarget(file string) (string, error) {
 			return "", err
 		}
 		if !filepath.IsAbs(dest) {
-			dest = filepath.Join(filepath.Dir(path), dest)
+			dir, err := filepath.EvalSymlinks(filepath.Dir(path))
+			if err != nil {
+				return "", err
+			}
+			dest = filepath.Join(dir, dest)
 		}
 		path = dest
 	}
