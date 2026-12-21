@@ -132,6 +132,36 @@ func TestCommands(t *testing.T) {
 	}
 }
 
+// TestCommandsIgnoreMatcherOnEventsWithout checks that a matcher on an
+// event that takes none, such as Stop, is ignored as Claude Code ignores
+// it, while one on an event that takes a matcher still selects.
+func TestCommandsIgnoreMatcherOnEventsWithout(t *testing.T) {
+	groups := []matcherGroup{
+		{Matcher: "Bash", Hooks: []handler{{Type: "command", Command: "bash"}}},
+		{Matcher: "*", Hooks: []handler{{Type: "command", Command: "star"}}},
+		{Matcher: "(", Hooks: []handler{{Type: "command", Command: "bad"}}},
+		{Hooks: []handler{{Type: "command", Command: "none"}}},
+	}
+	c := hookConfig{"UserPromptSubmit": groups, "Stop": groups, "SessionEnd": groups, "StopFailure": groups}
+	for _, tc := range []struct {
+		event, value string
+		want         []string
+	}{
+		{"UserPromptSubmit", "", []string{"bash", "star", "bad", "none"}},
+		{"Stop", "", []string{"bash", "star", "bad", "none"}},
+		{"SessionEnd", "prompt_input_exit", []string{"star", "none"}},
+		{"StopFailure", "rate_limit", []string{"star", "none"}},
+	} {
+		var got []string
+		for _, h := range c.commands(tc.event, tc.value) {
+			got = append(got, h.Command)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("commands(%q, %q) = %v, want %v", tc.event, tc.value, got, tc.want)
+		}
+	}
+}
+
 func TestPermissionDecision(t *testing.T) {
 	d := &claude.Driver{}
 	allow := string(d.PermissionAnswer(true, ""))

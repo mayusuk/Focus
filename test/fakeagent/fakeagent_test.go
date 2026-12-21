@@ -786,6 +786,32 @@ func TestNoSettingsNoHooks(t *testing.T) {
 	}
 }
 
+// TestMatcherIgnoredOnEventsWithout checks that Focus's UserPromptSubmit
+// and Stop hooks still run when a hand-written settings file gives them a
+// matcher, since Claude Code ignores the matcher on events that take none.
+func TestMatcherIgnoredOnEventsWithout(t *testing.T) {
+	f := newFixture(t, "prompt\nask Done?\n")
+	f.installHooks(func(settings map[string]any) {
+		hooks := settings["hooks"].(map[string]any)
+		for _, event := range []string{"UserPromptSubmit", "Stop"} {
+			groups, _ := hooks[event].([]any)
+			if len(groups) == 0 {
+				t.Fatalf("InstallHooks wrote no %s hook", event)
+			}
+			for _, g := range groups {
+				g.(map[string]any)["matcher"] = "Bash"
+			}
+		}
+	})
+	p := f.run("", "--", "go")
+	if code := p.wait(); code != 0 {
+		t.Fatalf("exit code %d\nstderr:\n%s", code, p.stderr)
+	}
+	if got, want := events(f.readRecords()), []string{"UserPromptSubmit", "Stop"}; !slices.Equal(got, want) {
+		t.Errorf("events %q, want %q", got, want)
+	}
+}
+
 // TestFailingHookIsShown checks a hook that exits non-zero is printed and
 // doesn't stop the script.
 func TestFailingHookIsShown(t *testing.T) {
