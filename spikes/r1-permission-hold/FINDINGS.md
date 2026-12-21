@@ -64,7 +64,14 @@ The spike is one Go program, `r1-permission-hold`, with three commands:
   `answer` look there, and on a loaded macOS CI runner that look missed an
   answer the hook had just taken. So an answer the hook took just before
   exiting is not reported as failed, and one it never saw is not reported as
-  sent.
+  sent. This holds for one answer per request. Two answers that race (a
+  second panel, or `answer` from the CLI) can both succeed: the later write
+  replaces `answers/<id>.json` before the hook's next poll, so the hook takes
+  only one of them, and the other caller was told its answer went through.
+  The spike has one answerer, so it does not guard this. Phase 1 must make
+  the answer exclusive, and does: `store.ClaimRequest` settles a request
+  with `UPDATE ... WHERE status = 'held'`, so only the first answer wins and
+  the second is refused.
 - `pending`: lists held requests (request ID, session, agent, summary, time
   held), as the panel would.
 

@@ -89,7 +89,7 @@ stdout gets one line per issue: position, `repo#number`, title, and the item's S
   - The first page reads the items (1 request), the labels and assignees of each of 100 items (100 + 100 = 200 requests), the views (1 request) and the 3 field lists of each of 20 views (60 requests). That is 1 + 200 + 1 + 60 = 262 requests, so the first page costs **about 3 points** (2.62 rounded).
   - Later pages skip the views: 1 + 200 = 201 requests, so they cost **about 2 points** each (2.01 rounded). This matches the 3 and 2 in the recorded test data.
   - A board of about 100 items is **one call, about 3 points** of the 5,000 an hour a user gets. Even polled every minute, that is under 200 points an hour.
-- *To confirm*: the spike prints the real summed `rateLimit.cost` on stderr. The recorded test data uses 3 and 2 as placeholders. Dropping labels or assignees brings a page down to 1 point (101 requests), and dropping both leaves 1 request, which is also 1 point. The `first` of labels and assignees doesn't change the cost; the number of items per page does.
+- *To confirm*: the spike prints the real summed `rateLimit.cost` on stderr. The recorded test data uses 3 and 2 as placeholders. Dropping labels or assignees brings a later page down to 1 point (101 requests) and the first page to 2 (1 + 100 + 1 + 60 = 162 requests). Dropping both leaves 1 request on a later page and 62 on the first, which are both 1 point. The `first` of labels and assignees doesn't change the cost; the number of items per page does.
 
 ## Manual check
 
