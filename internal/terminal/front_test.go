@@ -72,6 +72,12 @@ func TestFront(t *testing.T) {
 
 		{name: "Focus in a terminal it can't ask", ref: WindowRef{App: "vscode", TTY: "/dev/ttys003"},
 			info: "lsappinfo-info-terminal.txt", want: Unknown, wantErr: ErrUnsupported},
+		// The ref's own bundle ID is the front app's, so only the check for a
+		// supported terminal keeps Terminal.app's script from running.
+		{name: "an unsupported terminal's bundle ID, in front", ref: WindowRef{App: "Safari", BundleID: "com.apple.Safari", TTY: "/dev/ttys003"},
+			info: "lsappinfo-info-other.txt", want: Unknown, wantErr: ErrUnsupported},
+		{name: "an unsupported terminal's bundle ID, not in front", ref: WindowRef{App: "ghostty", BundleID: "com.mitchellh.ghostty", TTY: "/dev/ttys003"},
+			info: "lsappinfo-info-terminal.txt", want: NotInFront},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := frontRun(t, tt.info, tt.tab)

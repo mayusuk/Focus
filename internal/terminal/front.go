@@ -67,9 +67,14 @@ func (m *Mac) Front(ctx context.Context, w WindowRef) (Placement, error) {
 		return NotInFront, nil
 	}
 
-	script := frontTerminalScript
-	if bundle == BundleITerm2 {
+	var script []string
+	switch bundle {
+	case BundleITerm2:
 		script = frontITermScript
+	case BundleTerminal:
+		script = frontTerminalScript
+	default:
+		return Unknown, fmt.Errorf("%w, and Focus runs in %q (%s)", ErrUnsupported, w.App, bundle)
 	}
 	tctx, cancel := context.WithTimeout(ctx, m.frontTimeout())
 	defer cancel()
