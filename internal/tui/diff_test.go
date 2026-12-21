@@ -596,6 +596,54 @@ func TestDiffStalePR(t *testing.T) {
 	}
 }
 
+// TestDiffOutdatedPR: when the store gets another pull request for the
+// branch, or a new head for the same one, the diff fetched before is marked
+// out of date, with no ahead flag, until R fetches it again.
+func TestDiffOutdatedPR(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		number int
+		head   string
+		says   string
+	}{
+		{"new PR", 40, "beef", "these files are PR #31's, and the branch's pull request is now #40"},
+		{"new head", 31, "deadbeef", "these files are from the PR's head c0ffee, and it has new commits since"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newDiffFixture(t, reviewPR())
+			f.src.ahead = true
+			f.start(f.options())
+			f.open(3)
+			f.waitIdle()
+			if screen := f.p.screen(); strings.Contains(screen, "Out of date") || !strings.Contains(screen, AheadText) {
+				t.Fatalf("a fresh diff is marked out of date, or not ahead:\n%s", screen)
+			}
+			pr := reviewPR()
+			pr.Repo, pr.Branch, pr.Number, pr.HeadSHA = "acme/api", "pr-#18", tc.number, tc.head
+			if err := f.st.UpsertPR(ctx, *pr); err != nil {
+				t.Fatal(err)
+			}
+			f.p.waitFor(5*time.Second, "the out-of-date mark", func(m *Model) bool {
+				return strings.Contains(stripANSI(f.dv.header(200, 0)), tc.says)
+			})
+			f.p.look(func(m *Model) {
+				if f.dv.Ahead() {
+					t.Error("the ahead flag, worked out for the old head, still shows")
+				}
+			})
+			f.p.keys("R")
+			f.p.waitFor(5*time.Second, "the diff fetched again", func(m *Model) bool {
+				return !f.dv.prd.loading && f.dv.prd.d != nil && !strings.Contains(stripANSI(f.dv.header(200, 0)), "Out of date")
+			})
+			f.p.look(func(m *Model) {
+				if f.dv.prd.number != tc.number || f.dv.prd.head != tc.head {
+					t.Errorf("fetched for #%d at %q, want #%d at %q", f.dv.prd.number, f.dv.prd.head, tc.number, tc.head)
+				}
+			})
+		})
+	}
+}
+
 // TestDiffPRGoesAway: a PR chosen with w that leaves the store gives way to
 // the worktree diff.
 func TestDiffPRGoesAway(t *testing.T) {
