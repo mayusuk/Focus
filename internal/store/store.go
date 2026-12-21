@@ -45,6 +45,10 @@ var errNoChange = errors.New("store: nothing changed")
 type Store struct {
 	db  *sql.DB
 	now func() time.Time
+	// betweenReads, when set, runs inside a read transaction between its
+	// statements. Only tests set it, to commit a write at that point and
+	// show the reader's snapshot does not see it.
+	betweenReads func()
 }
 
 // Open opens the database at path, creating it and its directory if needed,
@@ -111,6 +115,30 @@ func (s *Store) write(ctx context.Context, fn func(tx *sql.Tx) error) error {
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: commit: %w", err)
+	}
+	return nil
+}
+
+// read runs fn in one read transaction, so all of fn's statements see one
+// snapshot of the database. A write that commits while fn runs is not seen,
+// so a reader gets everything from before that write and nothing from after
+// it. fn must not write.
+//
+// The driver begins a read-only transaction with a plain, deferred BEGIN, and
+// leaves out the _txlock=immediate that write uses. So read takes no write
+// lock and never waits for writers. In WAL mode, writers don't wait for it
+// either: they commit to the log while it keeps reading its snapshot.
+func (s *Store) read(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return fmt.Errorf("store: begin a read: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // a no-op after Commit
+	if err := fn(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: end a read: %w", err)
 	}
 	return nil
 }
