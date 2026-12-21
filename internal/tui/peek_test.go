@@ -567,6 +567,31 @@ func TestPeekRefusesWhatDoesntApply(t *testing.T) {
 	}
 }
 
+// TestReplyRefusalWhenNotHeld: when Focus isn't holding a Blocked:
+// permission session's request, r doesn't send the developer to y or n,
+// which are refused too, but straight to attach.
+func TestReplyRefusalWhenNotHeld(t *testing.T) {
+	p, v, _, _ := startPeek(t, peekSetup{})
+	selectRow(p, v, "session:perm")
+	p.look(func(m *Model) {
+		r, ok := v.selectedSession()
+		if !ok || len(r.sd.held) == 0 {
+			t.Fatal("perm isn't a session holding requests")
+		}
+		if got := refusal("reply", r); !strings.Contains(got, "y approves it") {
+			t.Errorf("held: reply refusal %q doesn't name y and n", got)
+		}
+		r.sd.held = nil
+		got := refusal("reply", r)
+		if want := "#12 waits on a permission prompt that Focus isn't holding: attach with a to answer it"; got != want {
+			t.Errorf("not held: reply refusal %q, want %q", got, want)
+		}
+		if strings.Contains(got, "y approves") || !strings.Contains(refusal("approve", r), "attach with a") {
+			t.Errorf("not held: reply %q / approve %q disagree on what to press", got, refusal("approve", r))
+		}
+	})
+}
+
 // TestPeekHints: the hints show what applies to the selected session.
 func TestPeekHints(t *testing.T) {
 	p, v, _, _ := startPeek(t, peekSetup{})

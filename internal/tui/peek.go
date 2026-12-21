@@ -172,6 +172,8 @@ func refusal(action string, r sessionRow) string {
 		switch {
 		case !known:
 			return fmt.Sprintf("%s is still starting; reply once it shows a state", name)
+		case permission && len(r.sd.held) == 0:
+			return fmt.Sprintf("%s waits on a permission prompt that Focus isn't holding: attach with a to answer it", name)
 		case permission:
 			return fmt.Sprintf("%s waits on a permission prompt: y approves it, n denies it, or attach with a to answer it", name)
 		case st.State == rules.Blocked || st.State == rules.ReadyForReview:
