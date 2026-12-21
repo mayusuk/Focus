@@ -357,6 +357,9 @@ func (m *Model) applyRead(r readDone) tea.Cmd {
 	if v := m.Current(); v.ID() == r.view {
 		if r.viewErr != nil {
 			m.Fail(fmt.Sprintf("Couldn't load the %s view: %v", v.Title(), r.viewErr))
+			// As after a failed counts read: load again at the next tick,
+			// or the view keeps its old rows until the store changes.
+			m.read = false
 		} else {
 			v.Show(r.data)
 		}

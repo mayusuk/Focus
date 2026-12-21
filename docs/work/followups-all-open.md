@@ -54,7 +54,7 @@ Group the findings by area and fix each group in its own commit(s):
 - **D12** [gap] decision 32: reading a pane refuses a session on another host, one started outside Focus, or one with no tmux target, the same way steering does (`ErrUnreachable`). (#108 F2)
 - **D13** [gap] decisions 30 and 32: text from outside Focus keeps line breaks, turns tabs into 4 spaces, and shows other control characters as `\xNN` and the marks that reorder text (the embeddings, overrides and isolates, and LRM, RLM and ALM, added by review R6) as `\uNNNN`, so the permission panel shows exactly what `y` approves. (#101 F1, #108 F1)
 - **D14** [gap] decision 28: a view's multi-key binding wins over a shorter key bound in every view; that shorter key can't be reached in that view. (#97 F2)
-- **D15** [gap] decision 28: after a failed read of the counter or the counts, the next tick reads everything again whether or not the counter moved. (#97 F1)
+- **D15** [gap] decision 28: after a failed read of the counter or the counts, or a failed load of the open view, the next tick reads everything again whether or not the counter moved. (#97 F1; the view load since review R8)
 - **D16** [gap] decision 33: `a` is ignored while an attach check runs, and a result attaches only if the Project view still shows the same session in Normal mode with no overlay; otherwise the status line says it didn't attach. (#110 F1)
 - **D17** [gap] decision 31: a dispatched ticket's row stays Starting… until the view's data holds the new session. (#103 F2)
 - **D18** [gap] US4.8: a PR diff fetched for another PR number or head than the store now holds is marked out of date and loses its ahead flag; `R` fetches it again. (#107 F2)
