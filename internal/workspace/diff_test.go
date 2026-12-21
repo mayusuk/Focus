@@ -336,3 +336,63 @@ func TestRemoveIsNotInThisPhase(t *testing.T) {
 		t.Errorf("the worktree is gone: %v", err)
 	}
 }
+
+// TestDiffInASparseWorktree: git worktree add copies the developer's
+// sparse checkout, and a new file outside its definition still shows,
+// where git's add would refuse it without --sparse.
+func TestDiffInASparseWorktree(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "main")
+	w := f.create("pr-#8")
+	writeFile(t, filepath.Join(w.Path, "a", "one.txt"), "one\n")
+	writeFile(t, filepath.Join(w.Path, "b", "two.txt"), "two\n")
+	runGit(t, w.Path, "add", ".")
+	runGit(t, w.Path, "commit", "--quiet", "-m", "a and b")
+	runGit(t, w.Path, "sparse-checkout", "set", "--cone", "a")
+	if _, err := os.Stat(filepath.Join(w.Path, "b", "two.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("b/ is still checked out (%v)", err)
+	}
+	writeFile(t, filepath.Join(w.Path, "a", "new.txt"), "in\n")
+	writeFile(t, filepath.Join(w.Path, "b", "new.txt"), "out\n")
+	writeFile(t, filepath.Join(w.Path, "top", "new.txt"), "out\n")
+	d, err := f.g.Diff(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := fileSummary(d)
+	for _, want := range []string{"added a/new.txt +1 -0", "added b/new.txt +1 -0", "added top/new.txt +1 -0", "added a/one.txt +1 -0"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("files = %q, want %q among them", got, want)
+		}
+	}
+}
+
+// TestDiffListsUntrackedFilesAgainstTheCopy: a file the agent adds to the
+// real index after Diff copied it is still in the diff, because the listing
+// reads the copy, which doesn't have it, rather than the real index, which
+// no longer lists it as untracked.
+func TestDiffListsUntrackedFilesAgainstTheCopy(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "main")
+	w := f.create("pr-#9")
+	writeFile(t, filepath.Join(w.Path, "new.txt"), "new\n")
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mark := filepath.Join(t.TempDir(), "added")
+	bin, _ := wrapGit(t, fmt.Sprintf(`case " $* " in *" ls-files "*)
+	[ -e '%s' ] || { touch '%s'; env -u GIT_INDEX_FILE '%s' -C '%s' add new.txt; } ;;
+esac`, mark, mark, real, w.Path))
+	f.g.Bin = bin
+	d, err := f.g.Diff(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(mark); err != nil {
+		t.Fatal("the agent's add never ran")
+	}
+	if got, want := fileSummary(d), []string{"added new.txt +1 -0"}; !slices.Equal(got, want) {
+		t.Errorf("files = %q, want %q", got, want)
+	}
+}

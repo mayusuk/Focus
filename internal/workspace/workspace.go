@@ -2,7 +2,8 @@
 // its repository's base branch, and reads back what the session did there:
 // its branch heads and its diff against the merge base (plan.md, Interfaces,
 // Workspaces; K8 and K15). It drives the git CLI, 2.30 or later for
-// `git diff --merge-base`.
+// `git diff --merge-base`, and 2.34 or later for `git add --sparse` when a
+// worktree is a sparse checkout.
 //
 // Nothing here writes to the developer's checkout (SC-006). Worktrees live in
 // the data directory, never inside a repository, and the developer's branch,
