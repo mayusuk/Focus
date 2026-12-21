@@ -40,10 +40,29 @@ func TestBranchName(t *testing.T) {
 		{"a branch under pr-#42/ takes pr-#42", func(f *fixture) {
 			runGit(f.t, f.dev, "branch", "pr-#42/spike")
 		}, "pr-#42-2"},
+		{"a branch under pr-#42/ only on the remote takes pr-#42", func(f *fixture) {
+			f.pushOther("pr-#42/spike", "a.txt", "a\n")
+		}, "pr-#42-2"},
+		{"a branch under pr-#42-2/ takes pr-#42-2", func(f *fixture) {
+			runGit(f.t, f.dev, "branch", "pr-#42")
+			runGit(f.t, f.dev, "branch", "pr-#42-2/spike")
+		}, "pr-#42-3"},
+		{"a branch under pr-#42-2/ only on the remote takes pr-#42-2", func(f *fixture) {
+			runGit(f.t, f.dev, "branch", "pr-#42")
+			f.pushOther("pr-#42-2/spike", "a.txt", "a\n")
+		}, "pr-#42-3"},
+		{"only a remote-tracking ref under pr-#42-2/ left", func(f *fixture) {
+			runGit(f.t, f.dev, "branch", "pr-#42")
+			f.pushOther("pr-#42-2/spike", "a.txt", "a\n")
+			runGit(f.t, f.dev, "fetch", "--quiet", "origin")
+			runGit(f.t, f.other, "push", "--quiet", "origin", "--delete", "pr-#42-2/spike")
+		}, "pr-#42-3"},
 		{"another issue's branches don't count", func(f *fixture) {
 			runGit(f.t, f.dev, "branch", "pr-#4")
 			runGit(f.t, f.dev, "branch", "pr-#420")
+			runGit(f.t, f.dev, "branch", "pr-#422/spike")
 			f.pushOther("pr-#421", "a.txt", "a\n")
+			f.pushOther("pr-#423/spike", "b.txt", "b\n")
 		}, "pr-#42"},
 	}
 	for _, tt := range tests {
