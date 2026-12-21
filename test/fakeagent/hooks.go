@@ -73,13 +73,22 @@ func matches(matcher, value string) bool {
 	return err == nil && re.MatchString(value)
 }
 
+// noMatcher are the events the fake agent fires that take no matcher.
+// Claude Code ignores a group's matcher on these and runs its hooks every
+// time.
+var noMatcher = map[string]bool{
+	"UserPromptSubmit": true,
+	"Stop":             true,
+}
+
 // commands are the command hooks that run for an event whose matcher value
-// is value, each command once even when several groups name it.
+// is value, each command once even when several groups name it. On an
+// event that takes no matcher, every group runs whatever its matcher says.
 func (c hookConfig) commands(event, value string) []handler {
 	var out []handler
 	seen := map[string]bool{}
 	for _, g := range c[event] {
-		if !matches(g.Matcher, value) {
+		if !noMatcher[event] && !matches(g.Matcher, value) {
 			continue
 		}
 		for _, h := range g.Hooks {
