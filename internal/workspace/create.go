@@ -26,16 +26,17 @@ func (g *Git) BranchName(repo Repo, issue int) (string, error) {
 	taken := map[string]bool{}
 	var stale error
 
+	// A ref under pr-#42/ takes pr-#42 too, since git can't have both, and
+	// one under pr-#42-2/ takes pr-#42-2. for-each-ref matches a plain name
+	// with the refs under it, but its '*' stops at a slash, hence the '/**'.
 	out, err := g.runString(repo.Path, "for-each-ref", "--format=%(refname)",
-		"refs/heads/"+first, "refs/heads/"+first+"-*",
-		"refs/remotes/origin/"+first, "refs/remotes/origin/"+first+"-*")
+		"refs/heads/"+first, "refs/heads/"+first+"-*", "refs/heads/"+first+"-*/**",
+		"refs/remotes/origin/"+first, "refs/remotes/origin/"+first+"-*", "refs/remotes/origin/"+first+"-*/**")
 	if err != nil {
 		return "", err
 	}
 	for _, ref := range lines(out) {
-		// A ref under pr-#42/ takes pr-#42 too: git can't have both.
-		name, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(ref, "refs/heads/"), "refs/remotes/origin/"), "/")
-		taken[name] = true
+		taken[branchOf(strings.TrimPrefix(strings.TrimPrefix(ref, "refs/heads/"), "refs/remotes/origin/"))] = true
 	}
 
 	ok, err := g.hasRemote(repo.Path, "origin")
@@ -43,14 +44,17 @@ func (g *Git) BranchName(repo Repo, issue int) (string, error) {
 		return "", err
 	}
 	if ok {
+		// ls-remote matches the tail of a ref and its '*' crosses slashes, so
+		// pr-#42-* already finds pr-#42-2/x, but pr-#42 alone doesn't find
+		// pr-#42/spike.
 		raw, err := g.run(repo.Path, g.fetchTimeout(), "ls-remote", "--heads", "origin",
-			"refs/heads/"+first, "refs/heads/"+first+"-*")
+			"refs/heads/"+first, "refs/heads/"+first+"/*", "refs/heads/"+first+"-*")
 		if err != nil {
 			stale = fmt.Errorf("%w: %v", ErrStale, err)
 		}
 		for _, line := range lines(string(raw)) {
 			if _, ref, ok := strings.Cut(line, "\t"); ok {
-				taken[strings.TrimPrefix(ref, "refs/heads/")] = true
+				taken[branchOf(strings.TrimPrefix(ref, "refs/heads/"))] = true
 			}
 		}
 	}
@@ -60,6 +64,13 @@ func (g *Git) BranchName(repo Repo, issue int) (string, error) {
 		name = fmt.Sprintf("%s-%d", first, n)
 	}
 	return name, stale
+}
+
+// branchOf is the branch name a ref under refs/heads/ uses up: its first
+// path element, since a branch pr-#42/spike leaves no room for pr-#42.
+func branchOf(name string) string {
+	first, _, _ := strings.Cut(name, "/")
+	return first
 }
 
 // Create first fetches the base branch from origin, then adds a worktree on
