@@ -4,6 +4,7 @@
 **Branch:** `followups/all-open`
 **Base:** `main @ 953a5fe` (`scripts/check.sh --unit` green before branching; tmux is not installed locally, so the integration tier runs in CI)
 **Status:** Done
+**Spec follow-up:** #131 (lists D1 to D26; asks the owner to rule on D7 and confirm D1, D2, D3, D8, D9)
 
 ## Summary
 
@@ -72,7 +73,7 @@ Group the findings by area and fix each group in its own commit(s):
 
 ## Risks and open questions
 
-- #123 F2 asks the owner to choose between keeping the prompt hook off the network and a bounded fetch.
+- #123 F2 asks the owner to choose between keeping the prompt hook off the network and a bounded fetch (D7, asked in #131).
 - #112 F3 asks to edit the description of a PR that has already been squash-merged.
 
 ## Outcome
@@ -81,4 +82,6 @@ Every one of the 42 findings was handled: 37 fixed with tests or doc corrections
 
 Deviation: the findings were split across three parallel coding agents by area (core; cmd/focus, workspace and agent; tui) and merged here. #108 F2 needed `tui.ProjectOptions.Capture` to take a session instead of a tmux target.
 
-Not filed, for the owner: the default workflow prompt says `Fixes #{{ticket.number}}` (`internal/config/workflow.go`), which names the wrong issue when a ticket is dispatched into another repo (D4). It is plan.md's own example, so it was left alone.
+Filed as #132: the default workflow prompt says `Fixes #{{ticket.number}}` (`internal/config/workflow.go`), which names the wrong issue when a ticket is dispatched into another repo (D4). It is plan.md's own example, so it was left alone here.
+
+Review round 1 (R1 to R7): every finding led to a change, none was pushed back. R1: plan decisions 21, 22 and 27 now say what the code does, D1, D2, D3, D8 and D9 are `[open]` changes for the owner to confirm, and the status test's 400 ms bound applies only where `CI` is set (100 ms otherwise). R2: spec follow-up #131 lists D1 to D26 and asks the owner to rule on D7. R3: the note on decision numbers moved to Context. R4: D21 to D26, with decisions 16, 18 and 31 updated. R5: `TestPollTicketsRateLimitKeepsAnOpenTicketOffTheList`. R6: LRM, RLM and ALM show as `\uNNNN`. R7: filed #132.
