@@ -1,7 +1,9 @@
 package workspace
 
 import (
+	"bytes"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -206,5 +208,37 @@ func TestAheadRejectsABadPRHead(t *testing.T) {
 		if _, err := f.g.Ahead(w, head); err == nil {
 			t.Errorf("Ahead(%q) gave no error", head)
 		}
+	}
+}
+
+// TestAheadLeavesTheIndexAlone: Ahead reads a live agent's worktree, so its
+// git status must not refresh and rewrite the index, which takes the
+// worktree's index.lock and fails a git add or commit the agent runs at
+// the same moment.
+func TestAheadLeavesTheIndexAlone(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "main")
+	w := f.create("pr-#42")
+	commit(t, w.Path, "a.go", "package a\n")
+	// The same content with a new time: git status would refresh the
+	// index's stat data for it, and write the index.
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(w.Path, "a.go"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	index := strings.TrimSpace(runGit(t, w.Path, "rev-parse", "--path-format=absolute", "--git-path", "index"))
+	before, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.g.Ahead(w, ""); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Error("Ahead rewrote the worktree's index")
 	}
 }
