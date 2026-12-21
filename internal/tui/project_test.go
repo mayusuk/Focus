@@ -33,6 +33,9 @@ type seeded struct {
 	closed bool
 	// target is the session's tmux target, whose pane the peek panel reads.
 	target string
+	// ticketRepo is the ticket's "owner/name" when it is not the
+	// session's repo, acme/api.
+	ticketRepo string
 }
 
 // seedSessions stores sessions of project api, in repo acme/api, each
@@ -45,7 +48,7 @@ func seedSessions(t *testing.T, st *store.Store, sessions ...seeded) {
 			Agent: "claude", Model: "opus", Branch: fmt.Sprintf("pr-#%d", s.ticket), Origin: store.OriginFocus,
 			State: core.StateName(s.status.State), Reason: core.ReasonName(s.status.Reason),
 			StateSince: tNow.Add(-s.since), Created: tNow.Add(-s.since - time.Hour),
-			LastOutput: s.output, Summary: s.summary, TmuxTarget: s.target,
+			LastOutput: s.output, Summary: s.summary, TmuxTarget: s.target, TicketRepo: s.ticketRepo,
 		}
 		if s.waiting != nil {
 			b, err := json.Marshal(s.waiting)

@@ -38,6 +38,9 @@ const (
 	// AheadText flags a worktree with work its pull request doesn't have
 	// (US4.8).
 	AheadText = "Worktree is ahead of the PR · w shows the worktree diff"
+	// LogNotReadyText is what S says when GitHub has no log for the failed
+	// check yet, because its workflow run is still going.
+	LogNotReadyText = "Check %s's log isn't ready until its workflow run finishes; S again then"
 	// OpenFileText is the hunk pane's before a file is opened.
 	OpenFileText = "Enter opens the selected file's changes."
 )
@@ -87,9 +90,11 @@ type diffState struct {
 	d       *diff.UnifiedDiff
 	err     error
 	loading bool
-	// at is when d was fetched, and number the pull request it is of.
+	// at is when d was fetched, number the pull request it is of, and
+	// head that pull request's head commit then.
 	at     time.Time
 	number int
+	head   string
 }
 
 // The pages a Tab goes through: the file list, the hunks and, for a pull
@@ -322,7 +327,7 @@ func (v *DiffView) prLoaded(msg prLoaded) {
 	key := v.cacheKey()
 	switch {
 	case msg.d != nil:
-		v.prd = diffState{d: msg.d, at: v.opts.Now(), number: v.prNumber()}
+		v.prd = diffState{d: msg.d, at: v.opts.Now(), number: v.prNumber(), head: v.prHead()}
 		v.cache[key] = v.prd
 	case msg.err != nil:
 		if c, ok := v.cache[key]; ok && c.number == v.prNumber() {
@@ -472,6 +477,23 @@ func fetchPR(ctx context.Context, st *store.Store, refresh func(context.Context,
 		out.ahead, _ = src.Ahead(w, row.HeadSHA)
 	}
 	return out
+}
+
+// prHead is the branch's pull request's head commit as the store has it,
+// empty when it has none.
+func (v *DiffView) prHead() string {
+	if v.pr == nil {
+		return ""
+	}
+	return v.pr.HeadSHA
+}
+
+// outdated reports whether the pull request's diff shown was fetched for
+// another pull request, or another head, than the one the store now has,
+// as after the poller stores a new PR for the branch or a new push. R
+// fetches it again.
+func (v *DiffView) outdated() bool {
+	return v.prd.d != nil && !v.prd.loading && (v.prd.number != v.prNumber() || v.prd.head != v.prHead())
 }
 
 // cacheKey names the session's branch in the cache.
@@ -681,6 +703,12 @@ func (v *DiffView) sendCheck(m *Model) tea.Cmd {
 // Project view, where the session shows Working.
 func (v *DiffView) checkSent(m *Model, msg checkSent) tea.Cmd {
 	v.sending = ""
+	if errors.Is(msg.err, codehost.ErrLogNotReady) {
+		// The whole error repeats its prefix before the advice, so the
+		// status line would cut the advice off.
+		m.Fail(fmt.Sprintf(LogNotReadyText, msg.check))
+		return nil
+	}
 	if msg.err != nil {
 		m.Fail(fmt.Sprintf("Couldn't send check %s: %v", msg.check, msg.err))
 		return nil
@@ -866,8 +894,10 @@ func (v *DiffView) SourceLabel() string {
 	return "Worktree"
 }
 
-// Ahead reports whether the header flags the worktree ahead of the PR.
-func (v *DiffView) Ahead() bool { return v.ahead && v.showing() == prMode }
+// Ahead reports whether the header flags the worktree ahead of the PR. It
+// is worked out against the head the diff was fetched for, so it isn't
+// flagged once that head is out of date.
+func (v *DiffView) Ahead() bool { return v.ahead && v.showing() == prMode && !v.outdated() }
 
 // header is what sits above the hunks: which diff this is, the ahead flag,
 // and why the diff is stale or isn't the PR's.
@@ -889,6 +919,8 @@ func (v *DiffView) header(width, _ int) string {
 	switch {
 	case mode == prMode && v.prd.loading && v.prd.d != nil:
 		add(styles.muted, "Fetching the latest…")
+	case mode == prMode && v.outdated():
+		add(styles.blocked, outdatedText(v.prd, n))
 	case mode == prMode && v.prd.err != nil && v.prd.d != nil:
 		add(styles.blocked, fmt.Sprintf("Stale: this diff is from %s ago, and fetching it again failed: %v. R tries again.",
 			age(now.Sub(v.prd.at)), v.prd.err))
@@ -904,6 +936,15 @@ func (v *DiffView) header(width, _ int) string {
 		add(styles.blocked, fmt.Sprintf("PR details stale %s: %s", age(now.Sub(v.pr.FetchedAt)), v.pr.Error))
 	}
 	return strings.Join(append(lines, ""), "\n")
+}
+
+// outdatedText says which pull request, or head, the diff shown is of,
+// when the store has moved on to another (outdated).
+func outdatedText(d diffState, n int) string {
+	if d.number != n {
+		return fmt.Sprintf("Out of date: these files are PR #%d's, and the branch's pull request is now #%d. R fetches its diff.", d.number, n)
+	}
+	return fmt.Sprintf("Out of date: these files are from the PR's head %s, and it has new commits since. R fetches its diff.", shortSHA(d.head))
 }
 
 // checksHeader is the header, and what S does.
@@ -1129,4 +1170,12 @@ func printable(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// shortSHA is a commit's first seven characters, as git shows it.
+func shortSHA(sha string) string {
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
 }

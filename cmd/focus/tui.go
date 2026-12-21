@@ -74,7 +74,7 @@ func (a *app) openTUI() int {
 	// core.Dispatcher, to the agents the picker checks.
 	poll := a.newPoller(paths, st)
 	bin, _ := a.focusBin()
-	drivers := core.Drivers{claude.Name: a.claudeDriver(bin, nil)}
+	drivers := core.Drivers{claude.Name: a.pickerDriver(bin, cfgs.get)}
 	// The peek panel steers sessions and reads their panes the same way,
 	// and a attaches to them in this window.
 	steer := a.newTUISteer(paths, st, drivers, cfgs.get)
@@ -108,6 +108,15 @@ func (a *app) openTUI() int {
 		return exitError
 	}
 	return exitOK
+}
+
+// pickerDriver is the TUI's Claude Code driver. It is made before the
+// config is read, so its Check offers the models of the config as last
+// read (cfg), as focus doctor's does from the config it reads.
+func (a *app) pickerDriver(bin string, cfg func() *config.Config) *claude.Driver {
+	d := a.claudeDriver(bin, nil)
+	d.ModelsFrom = func() []string { return claudeModels(cfg()) }
+	return d
 }
 
 // ActionLogEnv names a file the TUI appends the name of each action a key

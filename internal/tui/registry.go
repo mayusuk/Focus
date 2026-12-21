@@ -191,14 +191,20 @@ func (r *Registry) Action(name string) (*Action, bool) {
 
 // Lookup finds what the keystrokes typed so far do in view v: the action
 // they are bound to, or more, when they start a longer key, or neither. A
-// binding in the view's scope wins over one in every view.
+// binding in the view's scope wins over one in every view, and that holds
+// for a longer key too: keys that start one of the view's own keys wait for
+// more, even when they are a whole key in every view.
 func (r *Registry) Lookup(v ViewID, keys string) (a *Action, more bool) {
-	for _, scope := range []ViewID{v, global} {
-		if a, ok := r.keys[scope][keys]; ok {
-			return a, false
-		}
+	if a, ok := r.keys[v][keys]; ok {
+		return a, false
 	}
-	return nil, r.prefixes[v][keys] || r.prefixes[global][keys]
+	if r.prefixes[v][keys] {
+		return nil, true
+	}
+	if a, ok := r.keys[global][keys]; ok {
+		return a, false
+	}
+	return nil, r.prefixes[global][keys]
 }
 
 // Key returns the key that reaches the named action in view v, the first of

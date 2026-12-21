@@ -538,6 +538,17 @@ func TestPromptRefusals(t *testing.T) {
 			f.hold(permission("Bash", "req-1"))
 			f.wantStatus(perm)
 		}, "y", ErrPermissionWaiting, "approve or deny"},
+		// A new mark mid-turn would let this turn's finish count for the
+		// new prompt (#104 F1).
+		{"a Working session", func(f *steerFixture) {
+			f.prompt()
+			f.agent(tool("Bash"))
+			f.wantStatus(working)
+		}, "also this", ErrStillWorking, "still working"},
+		{"a session just prompted", func(f *steerFixture) {
+			f.prompt() // in the prompt window, before the agent's first event
+			f.wantStatus(working)
+		}, "second", ErrStillWorking, "still working"},
 	}
 	sends := map[string]func(d *Dispatcher, id, text string) error{
 		"Reply": func(d *Dispatcher, id, text string) error {

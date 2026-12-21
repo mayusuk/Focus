@@ -73,11 +73,15 @@ func TestAttachReleasesHeldRequestsFirst(t *testing.T) {
 			t.Errorf("%s was %q when Attach ran, want released", id, h.seen[id])
 		}
 	}
-	if e := f.lastEvent(); e.Kind != "permission-released" || e.Source != store.SourceFocus {
-		t.Errorf("last event %s %s, want Focus's permission-released", e.Source, e.Kind)
+	if e := f.lastEvent(); e.Kind == "permission-released" {
+		t.Errorf("last event %s %s, want no release event", e.Source, e.Kind)
 	}
 	// Released, the requests no longer hold the session: the agent's own
-	// dialog does, and the panel can't answer them.
+	// dialog does, so it stays Blocked: permission, and the panel can't
+	// answer them.
+	if s, err := f.st.GetSession(ctx, f.id); err != nil || s.State != "blocked" {
+		t.Errorf("session after the attach: %+v, %v; want blocked", s.State, err)
+	}
 	if _, err := f.d.Approve(ctx, "req-1"); !errors.Is(err, ErrNotWaiting) {
 		t.Errorf("Approve after an attach: %v, want ErrNotWaiting", err)
 	}

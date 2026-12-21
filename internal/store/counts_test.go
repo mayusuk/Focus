@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -67,6 +68,49 @@ func TestBacklog(t *testing.T) {
 
 	if got, err := s.Backlog(ctx, "none"); err != nil || len(got.Tickets) != 0 {
 		t.Errorf("Backlog of an unknown project = %+v, %v", got, err)
+	}
+}
+
+// TestBacklogAcrossRepos: a session whose worktree is in another repo than
+// its ticket takes its ticket out of the backlog, not the ticket of that
+// number in its own repo (#93 F1, #95 F1).
+func TestBacklogAcrossRepos(t *testing.T) {
+	s := newStore(t)
+	for _, ss := range []Session{
+		// acme/web#7, worked on in acme/api.
+		{ID: "a", Project: "p", Repo: "acme/api", TicketRepo: "acme/web", TicketNumber: 7},
+		// Stored before ticket_repo: its repo is its ticket's.
+		{ID: "b", Project: "p", Repo: "acme/web", TicketNumber: 8},
+	} {
+		if _, err := s.InsertSession(ctx, ss); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var set []Ticket
+	for _, r := range []string{"acme/web", "acme/api"} {
+		for _, n := range []int{7, 8} {
+			set = append(set, Ticket{Repo: r, Number: n, State: "OPEN"})
+		}
+	}
+	if err := s.ReplaceTickets(ctx, "p", set, t0); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Backlog(ctx, "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for _, tk := range got.Tickets {
+		keys = append(keys, fmt.Sprintf("%s#%d", tk.Repo, tk.Number))
+	}
+	if want := []string{"acme/api#7", "acme/api#8"}; !reflect.DeepEqual(keys, want) {
+		t.Errorf("Backlog = %v, want %v", keys, want)
+	}
+	if n := (Session{Repo: "acme/api"}).TicketRepoName(); n != "acme/api" {
+		t.Errorf("TicketRepoName with no ticket repo = %q, want the repo", n)
+	}
+	if n := (Session{Repo: "acme/api", TicketRepo: "acme/web"}).TicketRepoName(); n != "acme/web" {
+		t.Errorf("TicketRepoName = %q, want the ticket repo", n)
 	}
 }
 

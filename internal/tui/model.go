@@ -343,6 +343,10 @@ func (m *Model) applyRead(r readDone) tea.Cmd {
 			m.Fail("Couldn't read the counts: " + r.countsErr.Error())
 		}
 		m.countsErr = r.countsErr
+		// Read everything again at the next tick, even if the counter has
+		// not moved: the failed read may have been a passing one, and
+		// nothing else would clear it until the store changes.
+		m.read = false
 		return next
 	}
 	if r.unchanged {
@@ -353,6 +357,9 @@ func (m *Model) applyRead(r readDone) tea.Cmd {
 	if v := m.Current(); v.ID() == r.view {
 		if r.viewErr != nil {
 			m.Fail(fmt.Sprintf("Couldn't load the %s view: %v", v.Title(), r.viewErr))
+			// As after a failed counts read: load again at the next tick,
+			// or the view keeps its old rows until the store changes.
+			m.read = false
 		} else {
 			v.Show(r.data)
 		}

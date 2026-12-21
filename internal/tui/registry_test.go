@@ -106,6 +106,10 @@ func TestLookup(t *testing.T) {
 		// the peek panel's n (deny) will.
 		Action{Name: "deny", Views: []ViewID{Project}, Keys: []string{"n"}, Hint: "h", Run: noop},
 		Action{Name: "quit", Keys: []string{"q"}, KeyViews: []ViewID{Projects}, Hint: "h", Run: noop},
+		// A view's longer key wins over a shorter key in every view that
+		// starts it: z z in the Diff view, against z everywhere.
+		Action{Name: "zoom", Keys: []string{"z"}, Hint: "h", Run: noop},
+		Action{Name: "center", Views: []ViewID{Diff}, Keys: []string{"z z"}, Hint: "h", Run: noop},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -126,6 +130,11 @@ func TestLookup(t *testing.T) {
 		{Projects, "q", "quit", false},
 		{Project, "q", "", false},
 		{Diff, "x", "", false},
+		{Projects, "z", "zoom", false},
+		{Diff, "z", "", true},
+		{Diff, "z z", "center", false},
+		{Diff, "z j", "", false},
+		{Projects, "z z", "", false},
 	} {
 		a, more := r.Lookup(tc.view, tc.keys)
 		got := ""
@@ -145,7 +154,13 @@ func TestLookup(t *testing.T) {
 	if key, _ := r.Key(Projects, "quit"); key != "q" {
 		t.Errorf("Key(projects, quit) = %q, want q", key)
 	}
-	if got := strings.Join(r.Names(Projects), " "); got != "down quit search-next top" {
+	if key, ok := r.Key(Diff, "zoom"); ok {
+		t.Errorf("Key(diff, zoom) = %q, want none: z starts center's z z there", key)
+	}
+	if key, _ := r.Key(Projects, "zoom"); key != "z" {
+		t.Errorf("Key(projects, zoom) = %q, want z", key)
+	}
+	if got := strings.Join(r.Names(Projects), " "); got != "down quit search-next top zoom" {
 		t.Errorf("Names(projects) = %s", got)
 	}
 }

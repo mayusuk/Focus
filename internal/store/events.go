@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"time"
@@ -102,4 +103,30 @@ func eventsSince(ctx context.Context, q querier, session string, since time.Time
 		return nil, fmt.Errorf("store: events of session %s: %w", session, err)
 	}
 	return out, nil
+}
+
+// LatestText returns the text value of the JSON field key (a name such as
+// "transcript_path") in the details of session's latest event at or after
+// since that has a non-empty one, or "" when none has. It reads that one
+// event, scanning back from the newest, so its cost doesn't grow with the
+// number of events. A zero since looks at them all.
+func (s *Store) LatestText(ctx context.Context, session string, since time.Time, key string) (string, error) {
+	from := int64(math.MinInt64)
+	if !since.IsZero() {
+		from = since.UnixNano()
+	}
+	path := "$." + key
+	var v string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT json_extract(details, ?) FROM events
+		WHERE session = ? AND time >= ?
+			AND json_type(details, ?) = 'text' AND json_extract(details, ?) <> ''
+		ORDER BY time DESC, id DESC LIMIT 1`, path, session, from, path, path).Scan(&v)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("store: latest %s of session %s: %w", key, session, err)
+	}
+	return v, nil
 }

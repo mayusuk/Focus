@@ -172,6 +172,12 @@ ALTER TABLE tickets ADD COLUMN off_list INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE sessions ADD COLUMN state_since INTEGER;
 ALTER TABLE pull_requests ADD COLUMN draft INTEGER NOT NULL DEFAULT 0;
 `,
+	// 5: the repo of a session's ticket, which differs from repo (where its
+	// worktree and pull request are) when the developer picks another repo
+	// at dispatch. Empty means repo, as for sessions stored before it.
+	`
+ALTER TABLE sessions ADD COLUMN ticket_repo TEXT NOT NULL DEFAULT '';
+`,
 }
 
 // SchemaVersion is the schema version this binary writes.

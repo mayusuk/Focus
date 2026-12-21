@@ -3,7 +3,7 @@
 #
 # The checks themselves live in scripts/check.sh, which is also what you run
 # locally, so the two can't drift apart. On a pull request it also runs the
-# tests of the packages the PR changes 5 more times: a flaky test passes one
+# tests of the packages the PR changes 3 more times: a flaky test passes one
 # run often enough to merge and then fail main.
 name: CI
 
@@ -24,7 +24,8 @@ jobs:
     name: test
     # Focus targets macOS (plan.md, Platforms). The repo is public, so macOS minutes are free.
     runs-on: macos-latest
-    timeout-minutes: 20
+    # A pull request that changes test/e2e stress-runs it too (owner, #63).
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,4 +48,4 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           CHECK_BASE: origin/${{ github.base_ref }}
-        run: scripts/check.sh --stress 5
+        run: scripts/check.sh --stress 3

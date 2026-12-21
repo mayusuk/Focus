@@ -146,7 +146,7 @@ func (v *ProjectView) dispatchAgain(m *Model) tea.Cmd {
 	if t := row.sd.ticket; t != nil && t.Title != "" {
 		title = t.Title
 	}
-	t := dispatchTicket{id: tracker.TicketID{Repo: s.Repo, Number: s.TicketNumber}, title: title}
+	t := dispatchTicket{id: tracker.TicketID{Repo: s.TicketRepoName(), Number: s.TicketNumber}, title: title}
 	return m.StartInput(Prompt{
 		Label: AgainQuestion + " ",
 		OnSubmit: func(m *Model, text string) tea.Cmd {
@@ -210,12 +210,19 @@ func (v *ProjectView) startDispatch(m *Model, req core.DispatchRequest, t dispat
 
 // dispatched takes in what a dispatch did: the new session is selected and
 // said so, or the error shows in the message area. A session that failed
-// to start shows Failed on its row, as the store has it.
+// to start shows Failed on its row, as the store has it. Until the reload
+// brings the new session, its ticket's row stays Starting… (Show).
 func (v *ProjectView) dispatched(m *Model, d dispatchDone) tea.Cmd {
-	delete(v.starting, d.ticket.key())
-	v.setRows()
+	key := d.ticket.key()
 	if id := d.out.Session.ID; id != "" && d.out.Session.Project == v.Project() {
 		v.selectKey = "session:" + id
+		if v.started == nil {
+			v.started = map[string]string{}
+		}
+		v.started[key] = id
+	} else {
+		delete(v.starting, key)
+		v.setRows()
 	}
 	if d.err != nil {
 		m.Fail(fmt.Sprintf("Couldn't dispatch #%d: %v", d.ticket.id.Number, d.err))

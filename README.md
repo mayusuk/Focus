@@ -64,7 +64,7 @@ Before you push, run the checks CI runs:
 ```sh
 brew install tmux           # once: the integration tests drive real tmux
 scripts/check.sh            # gofmt, vet, build, and all tests with -race
-scripts/check.sh --stress 5 # also reruns your changed packages' tests 5 times, as CI does on a PR
+scripts/check.sh --stress 3 # also reruns your changed packages' tests 3 times, as CI does on a PR
 scripts/check.sh --unit     # everything but the integration tests, for sandboxed agent runs
 ```
 

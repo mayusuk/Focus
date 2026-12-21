@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"runtime"
 	"strings"
@@ -26,6 +27,7 @@ type pollTracker struct {
 	listErr  map[string]error
 	tickets  map[tracker.TicketID]tracker.Ticket
 	getErr   error
+	getErrs  map[tracker.TicketID]error // per ticket, after getErr
 	listed   map[string]int
 	got      []tracker.TicketID
 	blocking bool // List waits for its context to end
@@ -55,6 +57,9 @@ func (f *pollTracker) Get(_ context.Context, _ config.Project, id tracker.Ticket
 	f.got = append(f.got, id)
 	if f.getErr != nil {
 		return tracker.Ticket{}, f.getErr
+	}
+	if err := f.getErrs[id]; err != nil {
+		return tracker.Ticket{}, err
 	}
 	t, ok := f.tickets[id]
 	if !ok {
@@ -306,6 +311,161 @@ func TestPollTicketsGetFailureTriesAgain(t *testing.T) {
 	}
 	if tk, err := f.st.Ticket(ctx, "demo", "acme/demo", 2); err != nil || tk.State != "CLOSED" {
 		t.Errorf("ticket 2 = %+v, %v; want CLOSED", tk, err)
+	}
+}
+
+// TestPollTicketsRereadsAnOpenTicketOffTheList: a ticket that left the
+// list while still open (the list is capped) is read again on each pass,
+// so its closing still shows; a failed read keeps what it said (#95 F2).
+func TestPollTicketsRereadsAnOpenTicketOffTheList(t *testing.T) {
+	f := newFixture(t, config.FinishPR)
+	s := session("fs-2", config.FinishPR)
+	s.TicketNumber = 2
+	insert(t, f.st, s)
+	id := tracker.TicketID{Repo: "acme/demo", Number: 2}
+	tr := newTracker()
+	tr.set("demo", openTickets("acme/demo", 1), nil)
+	tr.tickets[id] = tracker.Ticket{Repo: "acme/demo", Number: 2, Title: "old", State: "OPEN"}
+	p := f.poller(tr, "demo")
+	state := func() string {
+		t.Helper()
+		tk, err := f.st.Ticket(ctx, "demo", "acme/demo", 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !tk.OffList {
+			t.Errorf("ticket 2 = %+v, want it off the list", tk)
+		}
+		return tk.State
+	}
+	if err := p.pollTickets(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := state(); got != "OPEN" {
+		t.Fatalf("ticket 2 is %q, want OPEN", got)
+	}
+
+	// A failed read keeps the row.
+	tr.getErr = errors.New("gh: HTTP 502")
+	if err := p.pollTickets(ctx); err == nil {
+		t.Error("a pass with a failed Get returned no error")
+	}
+	if got := state(); got != "OPEN" {
+		t.Errorf("after a failed read ticket 2 is %q, want OPEN kept", got)
+	}
+
+	// Closed by a merged "Fixes #2": the next pass reads it again.
+	tr.getErr = nil
+	tr.tickets[id] = tracker.Ticket{Repo: "acme/demo", Number: 2, Title: "old", State: "CLOSED"}
+	if err := p.pollTickets(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := state(); got != "CLOSED" {
+		t.Errorf("ticket 2 is %q after it closed, want CLOSED", got)
+	}
+	// Closed, it is not asked again.
+	n := len(tr.Got())
+	if err := p.pollTickets(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(tr.Got()); got != n {
+		t.Errorf("a closed off-list ticket was read again (%d reads, was %d)", got, n)
+	}
+}
+
+// TestPollTicketsRateLimitKeepsAnOpenTicketOffTheList: once a Get in the
+// pass is rate limited, the later off-list tickets are not asked, and one
+// read OPEN before keeps its row, open and off the list (#95 F2, D5).
+func TestPollTicketsRateLimitKeepsAnOpenTicketOffTheList(t *testing.T) {
+	f := newFixture(t, config.FinishPR)
+	for _, n := range []int{2, 3} {
+		s := session(fmt.Sprintf("fs-%d", n), config.FinishPR)
+		s.TicketNumber = n
+		insert(t, f.st, s)
+	}
+	two := tracker.TicketID{Repo: "acme/demo", Number: 2}
+	three := tracker.TicketID{Repo: "acme/demo", Number: 3}
+	tr := newTracker()
+	tr.set("demo", openTickets("acme/demo", 1), nil)
+	tr.tickets[two] = tracker.Ticket{Repo: "acme/demo", Number: 2, Title: "two", State: "OPEN"}
+	tr.tickets[three] = tracker.Ticket{Repo: "acme/demo", Number: 3, Title: "three", State: "OPEN"}
+	p := f.poller(tr, "demo")
+	if err := p.pollTickets(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := tr.Got(); !reflect.DeepEqual(got, []tracker.TicketID{two, three}) {
+		t.Fatalf("first pass Get calls %v, want %v", got, []tracker.TicketID{two, three})
+	}
+
+	// #2's read is rate limited: #3 is not asked, and both rows stay.
+	tr.getErrs = map[tracker.TicketID]error{two: rateLimit}
+	before := len(tr.Got())
+	if err := p.pollTickets(ctx); !rateLimited(err) {
+		t.Errorf("pass error %v, want the rate limit", err)
+	}
+	if got := tr.Got()[before:]; !reflect.DeepEqual(got, []tracker.TicketID{two}) {
+		t.Errorf("rate-limited pass Get calls %v, want only %v", got, two)
+	}
+	for _, n := range []int{2, 3} {
+		tk, err := f.st.Ticket(ctx, "demo", "acme/demo", n)
+		if err != nil {
+			t.Fatalf("ticket %d after the rate limit: %v; want its row kept", n, err)
+		}
+		if tk.State != "OPEN" || !tk.OffList {
+			t.Errorf("ticket %d = %+v, want OPEN and off the list", n, tk)
+		}
+	}
+
+	// Negative: a ticket never read before has no row to keep. A third
+	// session on #4 after the limit gets none until a later pass reads it.
+	s := session("fs-4", config.FinishPR)
+	s.TicketNumber = 4
+	insert(t, f.st, s)
+	if err := p.pollTickets(ctx); !rateLimited(err) {
+		t.Errorf("pass error %v, want the rate limit", err)
+	}
+	if tk, err := f.st.Ticket(ctx, "demo", "acme/demo", 4); err == nil {
+		t.Errorf("ticket 4 = %+v, never read; want no row", tk)
+	}
+}
+
+// TestPollTicketsReadsTheTicketsOwnRepo: a session working on acme/web#7 in
+// acme/api is linked to acme/web#7, whatever acme/api#7 is (#95 F1).
+func TestPollTicketsReadsTheTicketsOwnRepo(t *testing.T) {
+	f := newFixture(t, config.FinishPR)
+	s := session("fs-2", config.FinishPR)
+	s.Repo, s.TicketRepo, s.TicketNumber = "acme/api", "acme/web", 7
+	insert(t, f.st, s)
+	tr := newTracker()
+	// On the list: web#7 stays out of the backlog; api#7 stays in it.
+	tr.set("demo", append(openTickets("acme/web", 7), openTickets("acme/api", 7)...), nil)
+	p := f.poller(tr, "demo")
+	if err := p.pollTickets(ctx); err != nil {
+		t.Fatal(err)
+	}
+	backlog, err := f.st.Backlog(ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(backlog.Tickets) != 1 || backlog.Tickets[0].Repo != "acme/api" {
+		t.Errorf("backlog %+v, want acme/api#7 only", backlog.Tickets)
+	}
+	if got := tr.Got(); len(got) != 0 {
+		t.Errorf("Get called for %v; the ticket is on the list", got)
+	}
+
+	// Off the list: Get asks for web#7, not api#7.
+	tr.set("demo", nil, nil)
+	web := tracker.TicketID{Repo: "acme/web", Number: 7}
+	tr.tickets[web] = tracker.Ticket{Repo: "acme/web", Number: 7, State: "CLOSED"}
+	if err := p.pollTickets(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := tr.Got(); !reflect.DeepEqual(got, []tracker.TicketID{web}) {
+		t.Errorf("Get calls %v, want %v", got, web)
+	}
+	if tk, err := f.st.Ticket(ctx, "demo", "acme/web", 7); err != nil || tk.State != "CLOSED" {
+		t.Errorf("acme/web#7 = %+v, %v; want CLOSED", tk, err)
 	}
 }
 

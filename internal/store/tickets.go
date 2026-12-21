@@ -194,10 +194,12 @@ const ticketColumns = `t.project, t.repo, t.number, t.title, t.body, t.author, t
 
 // inBacklog is the condition on a tickets row t that puts it in the
 // backlog: it is on the tracker's list, and no unarchived session of its
-// project works on it.
+// project works on it. A session names its ticket by its ticket repo, or by
+// its repo when that is empty (Session.TicketRepoName).
 const inBacklog = `t.off_list = 0 AND NOT EXISTS (
 	SELECT 1 FROM sessions s
-	WHERE s.project = t.project AND s.archived = 0 AND s.repo = t.repo AND s.ticket_number = t.number)`
+	WHERE s.project = t.project AND s.archived = 0
+		AND COALESCE(NULLIF(s.ticket_repo, ''), s.repo) = t.repo AND s.ticket_number = t.number)`
 
 // ticketSet reads the set's freshness and the tickets query selects, which
 // takes the project as its one parameter. Both reads are in one read

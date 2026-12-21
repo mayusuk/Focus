@@ -640,3 +640,89 @@ func TestStatusLineFitsANarrowTerminal(t *testing.T) {
 		t.Errorf("status line = %q, want the message cut and the counts whole", got)
 	}
 }
+
+// TestAFailedReadIsRetriedWithoutAChange checks that after a failed read
+// the next tick reads the counts and the view again, although the change
+// counter has not moved.
+func TestAFailedReadIsRetriedWithoutAChange(t *testing.T) {
+	st := newStore(t)
+	v := newListView(Projects, 0)
+	m := newModel(t, Options{Store: st, Views: []View{v}})
+	m.width, m.height = 120, 24
+	m.applyRead(m.reload(false)().(readDone))
+	if len(v.shown) != 1 || m.countsErr != nil {
+		t.Fatalf("first read: shown %d, countsErr %v", len(v.shown), m.countsErr)
+	}
+
+	// With no failure, an unchanged counter reads nothing more.
+	if r := m.readStore(false, false)().(readDone); !r.unchanged {
+		t.Errorf("a read with no change and no failure was not marked unchanged")
+	}
+
+	m.applyRead(readDone{countsErr: errors.New("database is locked")})
+	if !strings.HasSuffix(ansi.Strip(m.renderStatus()), core.StatusUnavailable) {
+		t.Fatalf("status line = %q, want it to say the counts are unavailable", ansi.Strip(m.renderStatus()))
+	}
+	r := m.readStore(false, true)().(readDone)
+	if r.unchanged {
+		t.Fatal("the read after a failure was skipped because the counter had not moved")
+	}
+	m.applyRead(r)
+	if m.countsErr != nil || strings.HasSuffix(ansi.Strip(m.renderStatus()), core.StatusUnavailable) {
+		t.Errorf("the failure was not cleared: countsErr %v", m.countsErr)
+	}
+	if len(v.shown) != 2 {
+		t.Errorf("the view was shown %d times, want it loaded again after the failure", len(v.shown))
+	}
+
+	// A failure to read the counter itself is retried the same way.
+	m.applyRead(readDone{countsErr: errors.New("context deadline exceeded")})
+	if r := m.readStore(false, false)().(readDone); r.unchanged {
+		t.Error("the read after a failed counter read was skipped")
+	}
+}
+
+// TestAFailedViewLoadIsRetriedWithoutAChange checks that when the counts
+// read succeeds but the view's Load fails, the next tick loads the view
+// again although the change counter has not moved, and shows it once the
+// load succeeds.
+func TestAFailedViewLoadIsRetriedWithoutAChange(t *testing.T) {
+	st := newStore(t)
+	v := newListView(Projects, 0)
+	fail := true
+	v.load = func(context.Context, *store.Store) (any, error) {
+		if fail {
+			return nil, errors.New("database is locked")
+		}
+		return "fresh", nil
+	}
+	m := newModel(t, Options{Store: st, Views: []View{v}})
+	m.width, m.height = 120, 24
+	m.applyRead(m.reload(false)().(readDone))
+	if msg, failure := m.Message(); !failure || !strings.Contains(msg, "database is locked") {
+		t.Fatalf("message = %q (failure %v), want the failed load shown", msg, failure)
+	}
+	if len(v.shown) != 0 {
+		t.Fatalf("a failed load showed %v", v.shown)
+	}
+
+	// The counter has not moved; the read must not be skipped.
+	r := m.readStore(false, true)().(readDone)
+	if r.unchanged {
+		t.Fatal("the read after a failed view load was skipped because the counter had not moved")
+	}
+	m.applyRead(r)
+	if len(v.shown) != 0 {
+		t.Fatalf("a second failed load showed %v", v.shown)
+	}
+
+	fail = false
+	m.applyRead(m.readStore(false, true)().(readDone))
+	if len(v.shown) != 1 || v.shown[0] != "fresh" {
+		t.Fatalf("shown %v, want the view loaded again once the load succeeds", v.shown)
+	}
+	// Once the load succeeds, an unchanged counter reads nothing more.
+	if r := m.readStore(false, false)().(readDone); !r.unchanged {
+		t.Error("a read with no change after a successful load was not marked unchanged")
+	}
+}

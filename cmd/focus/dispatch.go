@@ -10,7 +10,6 @@ import (
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/ghcli"
-	"github.com/mayusuk/focus/internal/host"
 	"github.com/mayusuk/focus/internal/host/tmux"
 	"github.com/mayusuk/focus/internal/store"
 	trackergh "github.com/mayusuk/focus/internal/tracker/github"
@@ -50,7 +49,7 @@ func (a *app) tuiDispatch(paths config.Paths, st *store.Store, drivers core.Driv
 	return func(ctx context.Context, req core.DispatchRequest) (core.Dispatched, error) {
 		d, err := a.dispatcher(paths, st, drivers, cfg())
 		if err != nil {
-			return core.Dispatched{}, err
+			return core.Dispatched{}, fmt.Errorf("can't dispatch: %w", err)
 		}
 		return d.Dispatch(ctx, req)
 	}
@@ -59,11 +58,13 @@ func (a *app) tuiDispatch(paths config.Paths, st *store.Store, drivers core.Driv
 // dispatcher makes the Dispatcher for the data directory: the tracker
 // through gh, worktrees under the data directory, and Focus's tmux server,
 // whose config takes cfg's [attached] settings, or the defaults when cfg
-// is nil.
+// is nil. Its errors say what is missing and leave out what the caller
+// was doing: the TUI's dispatch, steering, pane reads and check sends all
+// make one.
 func (a *app) dispatcher(paths config.Paths, st *store.Store, drivers core.Drivers, cfg *config.Config) (*core.Dispatcher, error) {
 	bin, err := a.focusBin()
 	if err != nil {
-		return nil, fmt.Errorf("can't dispatch: Focus doesn't know its own path, which the agent needs for focus done: %w", err)
+		return nil, fmt.Errorf("Focus doesn't know its own path, which its tmux server and the agent's focus done need: %w", err)
 	}
 	settings := tmux.Settings{Focus: bin, DetachWindowMS: config.DefaultDetachWindowMS, DetachKey: config.DefaultDetachKey}
 	if cfg != nil {
@@ -71,7 +72,7 @@ func (a *app) dispatcher(paths config.Paths, st *store.Store, drivers core.Drive
 	}
 	server, err := tmux.ForDataDir(paths.Dir, settings)
 	if err != nil {
-		return nil, fmt.Errorf("can't dispatch: set up Focus's tmux server: %w", err)
+		return nil, fmt.Errorf("set up Focus's tmux server: %w", err)
 	}
 	gh := a.ghClient()
 	return &core.Dispatcher{
@@ -88,12 +89,13 @@ func (a *app) dispatcher(paths config.Paths, st *store.Store, drivers core.Drive
 
 // tuiSteer is the peek panel's Steer and pane reader. Each command runs on
 // a core.Dispatcher made as a dispatch's is, from the config as last read;
-// the panel reads panes through the tmux server the first one reached.
+// the panel reads panes through the first one made, whose tmux server is
+// the same.
 type tuiSteer struct {
 	dispatcher func() (*core.Dispatcher, error)
 
-	mu   sync.Mutex
-	host host.SessionHost
+	mu     sync.Mutex
+	reader *core.Dispatcher
 }
 
 // newTUISteer is the panel's steering for the data directory.
@@ -103,15 +105,15 @@ func (a *app) newTUISteer(paths config.Paths, st *store.Store, drivers core.Driv
 	}}
 }
 
-// make makes a Dispatcher, and keeps its host for reading panes.
+// make makes a Dispatcher, and keeps the first for reading panes.
 func (s *tuiSteer) make() (*core.Dispatcher, error) {
 	d, err := s.dispatcher()
 	if err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
-	if s.host == nil {
-		s.host = d.Host
+	if s.reader == nil {
+		s.reader = d
 	}
 	s.mu.Unlock()
 	return d, nil
@@ -161,19 +163,20 @@ func (s *tuiSteer) Attach(ctx context.Context, id string) error {
 	return err
 }
 
-// Capture reads the last lines of a session's pane, for the peek panel.
-func (s *tuiSteer) Capture(target string, lines int) (string, error) {
+// Capture reads the last lines of a session's pane, for the peek panel. It
+// refuses a session Focus can't reach, as steering does (core.Dispatcher's
+// Capture).
+func (s *tuiSteer) Capture(session store.Session, lines int) (string, error) {
 	s.mu.Lock()
-	h := s.host
+	d := s.reader
 	s.mu.Unlock()
-	if h == nil {
-		d, err := s.make()
-		if err != nil {
+	if d == nil {
+		var err error
+		if d, err = s.make(); err != nil {
 			return "", err
 		}
-		h = d.Host
 	}
-	return h.Capture(host.Target(target), lines)
+	return d.Capture(session, lines)
 }
 
 // tuiSendFailedCheck is the Diff view's SendFailedCheck: a core.Dispatcher

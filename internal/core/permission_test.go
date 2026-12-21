@@ -446,23 +446,35 @@ func TestReleaseLetsEveryHeldRequestGo(t *testing.T) {
 			t.Errorf("outcome %+v, want released by Focus", got)
 		}
 	}
-	// The developer attaches and answers in the agent's own dialog.
-	f.wantStatus(working)
-	var released []string
+	// The agent's own dialog now waits on the developer: still Blocked:
+	// permission, but not held, so the panel says to attach (#86 F1).
+	if w := f.wantStatus(perm); w.Held {
+		t.Errorf("waiting %+v after the release, want not held", w)
+	}
 	evs, _ := f.st.EventsSince(ctx, f.id, time.Time{})
 	for _, e := range evs {
 		if e.Kind == "permission-released" {
-			var d Details
-			_ = json.Unmarshal(e.Details, &d)
-			released = append(released, d.RequestID)
+			t.Errorf("Release recorded a %s event", e.Kind)
 		}
-	}
-	if len(released) != 2 || released[0] != "req-a" || released[1] != "req-b" {
-		t.Errorf("released events for %v, want req-a and req-b", released)
 	}
 	if ids, err := Release(ctx, f.st, f.hook.Drivers, f.id, f.clock.Now()); err != nil || len(ids) != 0 {
 		t.Errorf("a second Release = %v, %v; want nothing", ids, err)
 	}
+}
+
+// TestAnsweredInTheAgentsDialog: after a release, the tool event that
+// follows the developer's answer in the agent's own dialog clears the
+// permission.
+func TestAnsweredInTheAgentsDialog(t *testing.T) {
+	f := newFixture(t, config.FinishPR)
+	f.prompt()
+	f.hold(permission("Bash", "req-1"))
+	if _, err := Release(ctx, f.st, f.hook.Drivers, f.id, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	f.wantStatus(perm)
+	f.agent(tool("Bash"))
+	f.wantStatus(working)
 }
 
 // TestAHeldRowOutlivedByTheTurn: a held row whose hook died without
@@ -483,5 +495,38 @@ func TestWaitForARequestThatIsGone(t *testing.T) {
 	got := receive(t, f.waitAsync(ctx, f.newHold(time.Minute), "never-held"))
 	if got != (Outcome{Released: ReleasedByFocus}) {
 		t.Errorf("outcome %+v, want a release", got)
+	}
+}
+
+// A request read that fails is tried again at the next tick, though no
+// write moved the change counter in between (#86 F2).
+func TestWaitRetriesAFailedRead(t *testing.T) {
+	f := newFixture(t, config.FinishPR)
+	f.prompt()
+	f.hold(permission("Bash", "req-1"))
+	if _, err := f.answer("req-1", true, ""); err != nil {
+		t.Fatal(err)
+	}
+	h := f.newHold(time.Hour)
+	var mu sync.Mutex
+	reads := 0
+	h.read = func(c context.Context, id string) (store.Request, error) {
+		mu.Lock()
+		reads++
+		n := reads
+		mu.Unlock()
+		if n == 1 {
+			return store.Request{}, errors.New("database is locked")
+		}
+		return f.st.GetRequest(c, id)
+	}
+	got := receive(t, f.waitAsync(ctx, h, "req-1"))
+	if !got.Answered || !got.Allow {
+		t.Errorf("outcome %+v, want the allow answer after the failed read", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if reads < 2 {
+		t.Errorf("request read %d times, want a second read after the failure", reads)
 	}
 }

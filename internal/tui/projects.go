@@ -276,7 +276,7 @@ func (v *ProjectsView) projects() []config.Project {
 func (v *ProjectsView) setRows() {
 	var rows []Row
 	for _, p := range v.projects() {
-		r := projectRow{name: p.Name, repos: len(p.Repos), count: v.data.totals.Project(p.Name), now: v.opts.Now()}
+		r := projectRow{name: p.Name, repos: len(p.Repos), count: v.data.totals.Project(p.Name), now: v.opts.Now}
 		r.refresh, r.fetched = v.data.refreshes[p.Name]
 		rows = append(rows, r)
 	}
@@ -412,7 +412,13 @@ func (v *ProjectsView) installHooks(m *Model) tea.Cmd {
 // y or yes is a yes; anything else, or Esc, declines.
 func (v *ProjectsView) askHooks(m *Model, p agent.SettingsPatch) tea.Cmd {
 	if p.Err != nil {
-		m.Fail(fmt.Sprintf("%v. Focus left %s as it is.", p.Err, p.File))
+		// With no file, as when Focus can't find its own binary, there is
+		// no file to name.
+		if p.File == "" {
+			m.Fail(fmt.Sprintf("%v. Focus changed nothing.", p.Err))
+		} else {
+			m.Fail(fmt.Sprintf("%v. Focus left %s as it is.", p.Err, p.File))
+		}
 		return nil
 	}
 	if !p.Changed() {
@@ -570,7 +576,9 @@ type projectRow struct {
 	// has been recorded, so the backlog is still loading.
 	refresh store.Refresh
 	fetched bool
-	now     time.Time
+	// now is the clock, read when the row is drawn, so a stale age keeps
+	// moving while the store does not change.
+	now func() time.Time
 }
 
 func (r projectRow) Key() string  { return r.name }
@@ -589,7 +597,7 @@ func (r projectRow) Render(width int, selected bool) string {
 		lines = []string{ansi.Truncate(left, width, "…"), "  " + right}
 	}
 	if r.stale() {
-		text := fmt.Sprintf("Backlog refresh failed %s ago: %s", age(r.now.Sub(r.refresh.FailedAt)), r.refresh.Error)
+		text := fmt.Sprintf("Backlog refresh failed %s ago: %s", age(r.now().Sub(r.refresh.FailedAt)), r.refresh.Error)
 		lines = append(lines, "  "+styles.muted.Render(ansi.Truncate(text, max(width-2, 0), "…")))
 	}
 	return strings.Join(lines, "\n")
@@ -632,7 +640,7 @@ func (r projectRow) backlogText() string {
 			// No fetch has ever worked, so there is no count to show.
 			n = "–"
 		}
-		return styles.blocked.Render(fmt.Sprintf("Backlog %s (stale %s)", n, age(r.now.Sub(r.refresh.FailedAt))))
+		return styles.blocked.Render(fmt.Sprintf("Backlog %s (stale %s)", n, age(r.now().Sub(r.refresh.FailedAt))))
 	}
 	return styles.muted.Render(fmt.Sprintf("Backlog %d", r.count.Backlog))
 }

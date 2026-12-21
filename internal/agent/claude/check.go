@@ -96,11 +96,16 @@ func (d *Driver) Check(ctx context.Context) (agent.AgentStatus, error) {
 	return st, nil
 }
 
-// models is the aliases, then the config's models, each once.
+// models is the aliases, then the config's models (ModelsFrom's, when
+// set), each once.
 func (d *Driver) models() []string {
+	configured := d.Models
+	if d.ModelsFrom != nil {
+		configured = d.ModelsFrom()
+	}
 	seen := map[string]bool{}
 	var ms []string
-	for _, m := range append(append([]string{}, Aliases...), d.Models...) {
+	for _, m := range append(append([]string{}, Aliases...), configured...) {
 		if m != "" && !seen[m] {
 			seen[m] = true
 			ms = append(ms, m)

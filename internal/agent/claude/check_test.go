@@ -82,6 +82,33 @@ func TestCheckInstalledAndReady(t *testing.T) {
 	}
 }
 
+func TestCheckModelsFrom(t *testing.T) {
+	d := checkDriver(t, true, map[string]fakeResult{
+		"claude --version":          {out: "2.1.353 (Claude Code)\n"},
+		"claude auth status --json": {out: loggedIn},
+	})
+	var configured []string
+	d.ModelsFrom = func() []string { return configured }
+	for _, tc := range []struct {
+		name       string
+		configured []string
+		want       []string
+	}{
+		{"no config read yet: the aliases only, not Models", nil, []string{"opus", "sonnet", "haiku"}},
+		{"the config as read now", []string{"claude-sonnet-4-5", "opus"}, []string{"opus", "sonnet", "haiku", "claude-sonnet-4-5"}},
+		{"a later read replaces it", []string{"claude-haiku-4-5"}, []string{"opus", "sonnet", "haiku", "claude-haiku-4-5"}},
+	} {
+		configured = tc.configured
+		st, err := d.Check(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(st.Models, tc.want) {
+			t.Errorf("%s: Models = %q, want %q", tc.name, st.Models, tc.want)
+		}
+	}
+}
+
 func TestCheckMissing(t *testing.T) {
 	d := checkDriver(t, false, map[string]fakeResult{
 		"claude --version": {err: &exec.Error{Name: "claude", Err: exec.ErrNotFound}},

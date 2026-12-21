@@ -162,6 +162,8 @@ type fakeAttach struct {
 	checkErr  error
 	attachErr error
 	during    func()
+	// gate, when set, holds each check until it is closed.
+	gate chan struct{}
 }
 
 func (f *fakeAttach) record(call string) {
@@ -172,6 +174,9 @@ func (f *fakeAttach) record(call string) {
 
 func (f *fakeAttach) CheckAttach(ctx context.Context, id string) (store.Session, error) {
 	f.record("check " + id)
+	if f.gate != nil {
+		<-f.gate
+	}
 	return store.Session{}, f.checkErr
 }
 
@@ -291,4 +296,44 @@ func TestAttachWithoutAnAttacher(t *testing.T) {
 	selectRow(p, v, "session:working")
 	p.keys("a")
 	waitMessage(p, "This Focus can't attach to sessions")
+}
+
+// TestAttachLateCheck: a check that comes back after the developer moved
+// to another session, or started typing a command, attaches nothing; a
+// second a while a check runs starts no second attach.
+func TestAttachLateCheck(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		after func(p *program, v *ProjectView)
+		calls []string
+		says  string
+	}{
+		{"double tap", func(p *program, v *ProjectView) { p.keys("a") },
+			[]string{"check ask", "attach ask"}, "Back from #14. It keeps running."},
+		{"moved on", func(p *program, v *ProjectView) { selectRow(p, v, "session:review") },
+			[]string{"check ask"}, "Didn't attach to #14: you moved on while Focus checked it. a tries again."},
+		{"typing a command", func(p *program, v *ProjectView) {
+			p.keys(":")
+			p.waitFor(5*time.Second, "Insert mode", func(m *Model) bool { return m.Mode() == Insert })
+		}, []string{"check ask"}, "Didn't attach to #14: you moved on while Focus checked it. a tries again."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeAttach{gate: make(chan struct{})}
+			var once sync.Once
+			release := func() { once.Do(func() { close(f.gate) }) }
+			t.Cleanup(release)
+			p, v, _ := startAttach(t, f)
+			selectRow(p, v, "session:ask")
+			p.keys("a")
+			p.waitFor(5*time.Second, "the check to start", func(*Model) bool { return len(f.recorded()) == 1 })
+			tc.after(p, v)
+			release()
+			waitMessage(p, tc.says)
+			// Give a wrongly queued second attach time to run.
+			time.Sleep(100 * time.Millisecond)
+			if got := f.recorded(); !slices.Equal(got, tc.calls) {
+				t.Errorf("calls %v, want %v", got, tc.calls)
+			}
+		})
+	}
 }

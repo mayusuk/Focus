@@ -183,12 +183,16 @@ scripts do:
   default `update-environment` list. After `tmux new` in tab A, a detach and
   a re-attach from tab B (or from Terminal.app), the pane still carries tab
   A's UUID, so a raise would select the wrong tab, or fail if A is closed.
-  This is the normal case once agents run in R2's private `tmux -L` server
-  and the developer re-attaches from whichever tab is at hand. A sounder
-  way, *not built or checked here*, is to ask tmux for the attached client's
-  tty (`tmux display-message -p '#{client_tty}'`) and look that tty up in
-  the terminal (iTerm2's sessions and Terminal.app's tabs both have a `tty`
-  property). Focus's own TUI normally runs outside tmux.
+  This matters only when the stand-in is run inside the developer's own
+  tmux. The window a click raises is Focus's own TUI, not an agent pane, and
+  `specs/001-focus-v1/plan.md` (the Platform row) has the TUI refuse to start
+  when `$TMUX` is set. So the TUI's `ITERM_SESSION_ID` comes from the tab it
+  was started in, and R2's private `tmux -L` server re-attaching agent panes
+  never makes it stale. If that rule were ever dropped, a sounder way, *not
+  built or checked here*, is to ask tmux for the attached client's tty
+  (`tmux display-message -p '#{client_tty}'`) and look that tty up in the
+  terminal (iTerm2's sessions and Terminal.app's tabs both have a `tty`
+  property).
 
 **Opening Focus when it isn't running.** With iTerm2 running, `open` creates a
 new window and types the command into its login shell. *To confirm*, step 5.
@@ -337,10 +341,11 @@ For `internal/terminal` and the `ui` table:
 - Record the pid and the terminal app. For iTerm2 record the session UUID
   (not the `wNtNpN` index); for Terminal.app record the tty. Add a heartbeat,
   so a dead or reused pid never sends a raise to the wrong place.
-- Inside tmux, do not trust `ITERM_SESSION_ID` or the pane's tty: either
-  open a new window, as the spike does, or resolve `#{client_tty}` from tmux
-  and find the tab by tty. The second needs its own live check before Phase 2
-  relies on it.
+- Keep refusing to start the TUI inside tmux (plan.md's Platform row). That
+  is what keeps the recorded `ITERM_SESSION_ID` or tty trustworthy, so no
+  `#{client_tty}` lookup is needed. If a raise is ever made from inside
+  tmux, do not trust `ITERM_SESSION_ID` or the pane's tty there: open a new
+  window, as the spike does.
 - Tell the TUI to switch session only after the raise succeeded, and report
   a failed raise (with its AppleScript error) rather than hiding it.
 - Pass values to AppleScript through `on run argv`, never by pasting them

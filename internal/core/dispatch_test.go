@@ -299,7 +299,7 @@ func TestDispatchStartsTheAgentInANewWorktree(t *testing.T) {
 	}
 
 	want := store.Session{
-		ID: s.ID, Project: "demo", RepoPath: f.dev, Repo: "acme/demo", TicketNumber: 7, TicketTitle: "Add the store",
+		ID: s.ID, Project: "demo", RepoPath: f.dev, Repo: "acme/demo", TicketRepo: "acme/demo", TicketNumber: 7, TicketTitle: "Add the store",
 		Agent: "claude", Model: "sonnet", AgentSessionID: s.AgentSessionID, Origin: "focus", Host: config.Host,
 		TmuxTarget: s.ID, WorktreePath: wantPath, Branch: "pr-#7", BaseBranch: "main",
 		State: "working", Finish: "pr",
@@ -617,6 +617,32 @@ func TestDispatchToAChosenRepo(t *testing.T) {
 	s := f.dispatch(req).Session
 	if s.RepoPath != f.dev || s.Repo != "acme/demo" {
 		t.Errorf("repo %q at %q", s.Repo, s.RepoPath)
+	}
+}
+
+// TestDispatchAcrossRepos: a ticket dispatched into another repo is linked
+// to its own repo's ticket, not to the work repo's ticket of that number
+// (#93 F1, #95 F1).
+func TestDispatchAcrossRepos(t *testing.T) {
+	f := newDispatchFixture(t)
+	f.project.Repos = append(f.project.Repos, config.Repo{Path: "/src/web", Base: "main", GitHub: config.GitHubRepo{Owner: "acme", Name: "web"}})
+	f.tracker.tickets[tracker.TicketID{Repo: "acme/web", Number: 7}] = tracker.Ticket{Repo: "acme/web", Number: 7, Title: "Web's ticket"}
+	req := f.request()
+	req.Ticket = tracker.TicketID{Repo: "acme/web", Number: 7}
+	req.Repo = f.project.Repos[0] // acme/demo
+	s := f.dispatch(req).Session
+	if s.Repo != "acme/demo" || s.TicketRepo != "acme/web" || s.TicketNumber != 7 || s.TicketTitle != "Web's ticket" {
+		t.Errorf("session repo %q, ticket %s#%d %q; want acme/demo, acme/web#7", s.Repo, s.TicketRepo, s.TicketNumber, s.TicketTitle)
+	}
+
+	// acme/web#7 has its session now, so it is refused without Again.
+	if _, err := f.d.Dispatch(ctx, req); !errors.Is(err, ErrHasSession) {
+		t.Errorf("dispatching acme/web#7 again: %v, want ErrHasSession", err)
+	}
+	// acme/demo#7 is another ticket, which has no session yet.
+	other := f.dispatch(f.request()).Session
+	if other.Repo != "acme/demo" || other.TicketRepo != "acme/demo" {
+		t.Errorf("acme/demo#7's session: repo %q, ticket repo %q", other.Repo, other.TicketRepo)
 	}
 }
 

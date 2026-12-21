@@ -160,7 +160,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (Dispatc
 			return Dispatched{}, err
 		}
 		for _, s := range sessions {
-			if s.TicketNumber == req.Ticket.Number && strings.EqualFold(s.Repo, req.Ticket.Repo) {
+			if s.TicketNumber == req.Ticket.Number && strings.EqualFold(s.TicketRepoName(), req.Ticket.Repo) {
 				return Dispatched{}, fmt.Errorf("%w (%s)", ErrHasSession, s.ID)
 			}
 		}
@@ -199,6 +199,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (Dispatc
 		Project:        p.Name,
 		RepoPath:       repo.Path,
 		Repo:           sessionRepo(repo, t),
+		TicketRepo:     t.Repo,
 		TicketNumber:   t.Number,
 		TicketTitle:    t.Title,
 		Agent:          agentName,

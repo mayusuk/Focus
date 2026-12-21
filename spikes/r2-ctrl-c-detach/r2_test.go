@@ -16,7 +16,7 @@ import (
 )
 
 // detachWindow is the detach window the tests use, like detach_window_ms.
-// Override with: go test ./spikes/r2-ctrl-c-detach -args -detach-window=300ms
+// Override with: go test -tags integration ./spikes/r2-ctrl-c-detach -args -detach-window=300ms
 var detachWindow = flag.Duration("detach-window", 500*time.Millisecond, "detach window for the tmux tests")
 
 const (

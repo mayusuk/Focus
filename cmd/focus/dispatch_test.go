@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -73,8 +74,8 @@ func TestDispatcherForTheTUI(t *testing.T) {
 		b.focusBin = func() (string, error) { return "", errors.New("no executable") }
 		_, err := b.tuiDispatch(paths, st, drivers, func() *config.Config { return nil })(context.Background(),
 			core.DispatchRequest{Project: config.Project{Name: "demo"}})
-		if err == nil || !strings.Contains(err.Error(), "Focus doesn't know its own path") {
-			t.Errorf("err = %v", err)
+		if err == nil || !strings.HasPrefix(err.Error(), "can't dispatch: Focus doesn't know its own path") {
+			t.Errorf("err = %v, want it to say it can't dispatch, and why", err)
 		}
 		_, err = b.tuiSendFailedCheck(paths, st, drivers, func() *config.Config { return nil })(context.Background(), "s1", "test")
 		if err == nil || !strings.Contains(err.Error(), "Focus doesn't know its own path") {
@@ -150,9 +151,21 @@ func TestSteerForTheTUI(t *testing.T) {
 	if !out.Done || out.State != "done" {
 		t.Errorf("MarkDone gave %+v, want the session done", out)
 	}
-	srv, ok := s.host.(*tmux.Server)
+	srv, ok := s.reader.Host.(*tmux.Server)
 	if !ok || srv.Socket() != tmux.SocketName(paths.Dir) {
-		t.Errorf("pane reads go to %#v, want Focus's tmux server for %s", s.host, paths.Dir)
+		t.Errorf("pane reads go to %#v, want Focus's tmux server for %s", s.reader.Host, paths.Dir)
+	}
+	// A session Focus can't reach is refused before its target is read on
+	// Focus's own tmux server, where it could name another pane.
+	for name, change := range map[string]func(*store.Session){
+		"another host":          func(s *store.Session) { s.Host = "build-box" },
+		"started outside Focus": func(s *store.Session) { s.Origin = "outside" },
+	} {
+		far := store.Session{ID: "s9", Host: config.Host, Origin: store.OriginFocus, TmuxTarget: "focus-s1"}
+		change(&far)
+		if _, err := s.Capture(far, 40); !errors.Is(err, core.ErrUnreachable) {
+			t.Errorf("Capture of a session %s: %v, want ErrUnreachable", name, err)
+		}
 	}
 	if _, err := s.Approve(ctx, "no-such-request"); !errors.Is(err, core.ErrNotWaiting) {
 		t.Errorf("Approve of a request never held: %v, want ErrNotWaiting", err)
@@ -161,10 +174,35 @@ func TestSteerForTheTUI(t *testing.T) {
 	b, _, _ := testApp("")
 	b.focusBin = func() (string, error) { return "", errors.New("no executable") }
 	none := b.newTUISteer(paths, st, nil, func() *config.Config { return nil })
-	if _, err := none.Capture("focus-s1", 40); err == nil || !strings.Contains(err.Error(), "Focus doesn't know its own path") {
-		t.Errorf("Capture: %v", err)
+	near := store.Session{ID: "s1", Host: config.Host, Origin: store.OriginFocus, TmuxTarget: "focus-s1"}
+	_, captureErr := none.Capture(near, 40)
+	_, stopErr := none.Stop(ctx, "s1")
+	for name, err := range map[string]error{"Capture": captureErr, "Stop": stopErr} {
+		// Neither is a dispatch, so neither says it is.
+		if err == nil || !strings.Contains(err.Error(), "Focus doesn't know its own path") || strings.Contains(err.Error(), "dispatch") {
+			t.Errorf("%s: %v, want the missing path, without \"dispatch\"", name, err)
+		}
 	}
-	if _, err := none.Stop(ctx, "s1"); err == nil || !strings.Contains(err.Error(), "Focus doesn't know its own path") {
-		t.Errorf("Stop: %v", err)
+}
+
+// TestPickerDriverOffersTheConfigsModels checks the TUI's Claude Code
+// driver offers the models of the config as last read, which it gets only
+// after the driver is made.
+func TestPickerDriverOffersTheConfigsModels(t *testing.T) {
+	a, _, _ := testApp("")
+	var cfg *config.Config
+	d := a.pickerDriver("/bin/focus", func() *config.Config { return cfg })
+	if got := d.ModelsFrom(); len(got) != 0 {
+		t.Errorf("models before a config is read = %q, want none", got)
+	}
+	cfg = &config.Config{
+		Defaults: config.Defaults{Agent: claude.Name, Model: "claude-opus-5-5"},
+		Projects: []config.Project{
+			{Name: "b", Agent: claude.Name, Model: "claude-sonnet-4-5"},
+			{Name: "c", Agent: "other", Model: "gpt-x"},
+		},
+	}
+	if got, want := d.ModelsFrom(), []string{"claude-opus-5-5", "claude-sonnet-4-5"}; !slices.Equal(got, want) {
+		t.Errorf("models from the config = %q, want %q", got, want)
 	}
 }

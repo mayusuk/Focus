@@ -23,7 +23,9 @@ const (
 	// permission from the panel.
 	KindPermissionAnswered
 	// KindPermissionReleased: Focus released a held permission request,
-	// such as on attach, so the agent's own dialog took over.
+	// so the agent's own dialog took over. Focus no longer records it, as
+	// that dialog still waits on the developer (rule 5); stores written by
+	// an earlier Focus may still hold such events.
 	KindPermissionReleased
 	// KindFinishSignal: focus hook checked the workflow's finish signal and
 	// it was given. It counts only since the latest prompt.

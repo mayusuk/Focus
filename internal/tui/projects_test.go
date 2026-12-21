@@ -225,9 +225,35 @@ func TestProjectRowsFollowTheConfigAndCounts(t *testing.T) {
 	})
 }
 
+// TestStaleAgeMovesWithTheClock checks that a stale backlog's age is
+// worked out when the row is drawn, so it keeps moving while nothing writes
+// to the store.
+func TestStaleAgeMovesWithTheClock(t *testing.T) {
+	st := newStore(t)
+	seedCounts(t, st)
+	var mu sync.Mutex
+	now := tNow
+	clock := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+	p, _ := startProjects(t, st, ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("web", 1), Now: clock}, 160, 30)
+	if screen := p.screen(); !strings.Contains(screen, "Backlog 2 (stale 12m)") {
+		t.Fatalf("the screen doesn't show the stale age:\n%s", screen)
+	}
+	mu.Lock()
+	now = tNow.Add(48 * time.Minute)
+	mu.Unlock()
+	p.waitFor(5*time.Second, "the age to move on with no store change", func(m *Model) bool {
+		out := stripRender(m)
+		return strings.Contains(out, "Backlog 2 (stale 1h)") && strings.Contains(out, "Backlog refresh failed 1h ago")
+	})
+}
+
 func TestBacklogText(t *testing.T) {
 	row := func(r store.Refresh, fetched bool, backlog int) projectRow {
-		return projectRow{name: "p", count: core.ProjectCount{Backlog: backlog}, refresh: r, fetched: fetched, now: tNow}
+		return projectRow{name: "p", count: core.ProjectCount{Backlog: backlog}, refresh: r, fetched: fetched, now: func() time.Time { return tNow }}
 	}
 	for _, tc := range []struct {
 		row  projectRow
@@ -412,6 +438,20 @@ func TestHooksInstallBadSettings(t *testing.T) {
 		if m.Mode() != Normal {
 			t.Error("Focus asked about a patch it couldn't work out")
 		}
+	})
+}
+
+// TestHooksInstallErrorWithNoFile checks the message when the patch could
+// not be worked out before a settings file was chosen, as when Focus can't
+// find its own binary: it names no empty file.
+func TestHooksInstallErrorWithNoFile(t *testing.T) {
+	patch := agent.SettingsPatch{Err: errors.New("can't tell where this focus binary is")}
+	p, _ := startProjects(t, newStore(t), ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1),
+		HooksPatch: func() agent.SettingsPatch { return patch }})
+	p.keys("H")
+	p.waitFor(5*time.Second, "the error", func(m *Model) bool {
+		msg, failure := m.Message()
+		return failure && msg == "can't tell where this focus binary is. Focus changed nothing."
 	})
 }
 

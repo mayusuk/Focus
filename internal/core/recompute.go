@@ -327,12 +327,10 @@ func readSummary(ctx context.Context, st *store.Store, drivers Drivers, id strin
 	if d == nil {
 		return transcriptSummary{}
 	}
-	stored, err := st.EventsSince(ctx, id, s.PromptMark.At)
-	if err != nil {
-		return transcriptSummary{}
-	}
-	p := latestTranscript(decode(stored))
-	if p == "" {
+	// Only the newest event to name a transcript is read, so a long turn's
+	// events aren't read and decoded here as well as in the recompute.
+	p, err := st.LatestText(ctx, id, s.PromptMark.At, "transcript_path")
+	if err != nil || p == "" {
 		return transcriptSummary{}
 	}
 	text, err := d.Summary(p)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -144,9 +145,154 @@ func TestStatusUnreadableDatabase(t *testing.T) {
 	}
 }
 
-// statusBudget is the most focus status may take: tmux runs it every second
-// while a session is attached.
-const statusBudget = 100 * time.Millisecond
+// notADatabase makes the home's database unreadable.
+func notADatabase(t *testing.T, h *home) {
+	t.Helper()
+	if err := os.MkdirAll(h.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.db(), []byte(strings.Repeat("not a database\n", 512)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// statusAt runs focus status in-process with the clock at now, and returns
+// its exit code and stderr.
+func statusAt(t *testing.T, now time.Time) (int, string) {
+	t.Helper()
+	a, _, stderr := testApp("")
+	a.now = func() time.Time { return now }
+	return a.run([]string{"status"}), stderr.String()
+}
+
+// logLines counts the home's log lines, zero when there is no log.
+func logLines(t *testing.T, h *home) int {
+	t.Helper()
+	b, err := os.ReadFile(h.log())
+	if os.IsNotExist(err) {
+		return 0
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Count(string(b), "\n")
+}
+
+func TestStatusLogsALastingFailureOnce(t *testing.T) {
+	h := newHome(t)
+	notADatabase(t, h)
+	t0 := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
+	for _, step := range []struct {
+		name  string
+		at    time.Duration
+		lines int
+	}{
+		{"first failure is logged", 0, 1},
+		{"the same failure a second later is not", time.Second, 1},
+		{"nor just under a minute after the first", statusRelog - time.Millisecond, 1},
+		{"a minute after the first, it is again", statusRelog, 2},
+		{"and then not a second later", statusRelog + time.Second, 2},
+		{"a clock that went back logs it", -time.Hour, 3},
+	} {
+		if code, errOut := statusAt(t, t0.Add(step.at)); code != exitError || errOut != "" {
+			t.Fatalf("%s: focus status = %d, stderr %q; want 1, no stderr", step.name, code, errOut)
+		}
+		if got := logLines(t, h); got != step.lines {
+			t.Errorf("%s: %d log lines, want %d", step.name, got, step.lines)
+		}
+	}
+}
+
+func TestStatusLogsAChangedFailure(t *testing.T) {
+	h := newHome(t)
+	notADatabase(t, h)
+	t0 := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
+	statusAt(t, t0)
+	// Another failure: the database becomes a directory.
+	if err := os.Remove(h.db()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(h.db(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	statusAt(t, t0.Add(time.Second))
+	if got := logLines(t, h); got != 2 {
+		t.Errorf("%d log lines after a different failure, want 2", got)
+	}
+}
+
+func TestStatusLogsAFailureAgainAfterASuccess(t *testing.T) {
+	h := newHome(t)
+	notADatabase(t, h)
+	t0 := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
+	statusAt(t, t0)
+	if err := os.Remove(h.db()); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := statusAt(t, t0.Add(time.Second)); code != exitOK {
+		t.Fatalf("focus status with no database = %d, want 0", code)
+	}
+	if _, err := os.Stat(filepath.Join(h.dir, "status-error")); !os.IsNotExist(err) {
+		t.Errorf("a success kept the last failure (%v)", err)
+	}
+	notADatabase(t, h)
+	statusAt(t, t0.Add(2*time.Second))
+	if got := logLines(t, h); got != 2 {
+		t.Errorf("%d log lines, want 2: a failure after a success is logged again", got)
+	}
+}
+
+func TestStatusUnwritableLogSaysNothingOnStderr(t *testing.T) {
+	h := newHome(t)
+	notADatabase(t, h)
+	// A directory where the log should be: opening it to append fails.
+	if err := os.Mkdir(h.log(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := runStatus(t)
+	if code != exitError || out != core.StatusUnavailable+"\n" || errOut != "" {
+		t.Errorf("focus status = %d, %q, stderr %q; want 1, %q, no stderr", code, out, errOut, core.StatusUnavailable)
+	}
+}
+
+// statusBudget is the most a median run of focus status may take: tmux
+// runs it every second while a session is attached. A run is a process
+// start, a SQLite open and one query, about 17 ms on the owner's Mac, so a
+// developer's machine is held to the status-command task's 100 ms. CI (any
+// non-empty CI variable, as GitHub Actions sets) gets 400 ms, still well
+// under tmux's second: the test times whole process launches on a shared
+// runner while go test runs other packages' race-instrumented tests, and a
+// tighter bound there fails with no change to the code (D9). The median is
+// logged, so a slowdown shows before it reaches the bound.
+func statusBudget() time.Duration {
+	if os.Getenv("CI") != "" {
+		return ciStatusBudget
+	}
+	return localStatusBudget
+}
+
+const (
+	localStatusBudget = 100 * time.Millisecond
+	ciStatusBudget    = 400 * time.Millisecond
+)
+
+// TestStatusBudget: 100 ms on a developer's machine, 400 ms only where the
+// CI variable is set.
+func TestStatusBudget(t *testing.T) {
+	for _, tc := range []struct {
+		ci   string
+		want time.Duration
+	}{
+		{"", 100 * time.Millisecond},
+		{"true", 400 * time.Millisecond},
+		{"1", 400 * time.Millisecond},
+	} {
+		t.Setenv("CI", tc.ci)
+		if got := statusBudget(); got != tc.want {
+			t.Errorf("CI=%q: statusBudget() = %v, want %v", tc.ci, got, tc.want)
+		}
+	}
+}
 
 // TestStatusBinaryWith500Sessions runs the built binary, as tmux does,
 // against a store of 500 sessions and a backlog, and checks the median run
@@ -209,8 +355,8 @@ func TestStatusBinaryWith500Sessions(t *testing.T) {
 	sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
 	took := times[len(times)/2]
 	t.Logf("median run %v", took)
-	if took > statusBudget {
-		t.Errorf("median run took %v, want under %v", took, statusBudget)
+	if budget := statusBudget(); took > budget {
+		t.Errorf("median run took %v, want under %v", took, budget)
 	}
 }
 

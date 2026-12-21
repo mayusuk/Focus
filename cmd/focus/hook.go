@@ -60,6 +60,9 @@ type run struct {
 	// became of it: held, allow, deny, or released and why.
 	request string
 	outcome string
+	// quiet keeps a failure to write the log off stderr, for focus status,
+	// whose stderr tmux shows nowhere and which must print nothing there.
+	quiet bool
 }
 
 // session opens the store for the session id names, and reports false when
@@ -313,7 +316,9 @@ func (r *run) log(res core.Result, err error) {
 	b.WriteByte('\n')
 	f, ferr := os.OpenFile(r.logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if ferr != nil {
-		fmt.Fprintf(r.a.stderr, "focus %s: write the log: %v\n", r.command, ferr)
+		if !r.quiet {
+			fmt.Fprintf(r.a.stderr, "focus %s: write the log: %v\n", r.command, ferr)
+		}
 		return
 	}
 	defer f.Close()

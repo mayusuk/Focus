@@ -197,6 +197,11 @@ func (s Store) ListPending() ([]Pending, error) {
 // nothing is held, so an answer that comes after a release or a timeout is
 // never kept around: if the request is withdrawn while the answer is being
 // written and the hook did not claim it, the answer is removed again.
+//
+// The promise holds for one answer per request. A second Answer for the same
+// request overwrites the first before the hook polls, and both succeed while
+// the hook takes only the later one; Phase 1's store refuses the second
+// answer instead (FINDINGS.md, answer).
 func (s Store) Answer(target string, d Decision, note string, now time.Time) (Pending, error) {
 	p, err := s.Find(target)
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mayusuk/focus/internal/agent"
 	"github.com/mayusuk/focus/internal/agent/claude"
@@ -542,5 +543,60 @@ func TestParseAuthStatus(t *testing.T) {
 	}
 	if got := ParseAuthStatus(""); got.LoggedIn || got.Failed || got.NotLoggedIn {
 		t.Errorf("ParseAuthStatus(\"\") = %+v, want nothing known", got)
+	}
+}
+
+// TestDoctorAgentCheckStalls: an agent command that never returns, such as
+// claude auth status waiting on a keychain prompt, is cut off by the
+// timeout and shows as a warning row; the other rows still come (#91 F1).
+func TestDoctorAgentCheckStalls(t *testing.T) {
+	for _, stalls := range []string{"claude --version", "claude auth status --json"} {
+		t.Run(stalls, func(t *testing.T) {
+			f := healthyFake(t)
+			run := func(c context.Context, name string, args ...string) ([]byte, error) {
+				if strings.Join(append([]string{name}, args...), " ") == stalls {
+					<-c.Done()
+					return nil, c.Err()
+				}
+				return f.run(c, name, args...)
+			}
+			drv := &claude.Driver{SettingsFile: filepath.Join(t.TempDir(), "settings.json"), FocusBin: doctorFocusBin, Run: claude.Runner(run)}
+			start := time.Now()
+			checks, err := Doctor(context.Background(), DoctorConfig{
+				Config: f.cfg, Agents: []agent.AgentDriver{drv},
+				Run: f.run, GH: ghcli.RunnerFunc(f.runGH), Timeout: 100 * time.Millisecond,
+			})
+			if err != nil {
+				t.Fatalf("Doctor: %v", err)
+			}
+			if took := time.Since(start); took > 5*time.Second {
+				t.Errorf("Doctor took %v with a 100ms timeout", took)
+			}
+			wantRow(t, row(t, checks, "Claude Code"), CheckWarning, "didn't finish within 100ms", FixDoctorAgain)
+			if slices.Contains(names(checks), "Claude Code login") {
+				t.Error("a login row from a check that didn't finish")
+			}
+			wantRow(t, row(t, checks, "Config"), CheckOK, "loads", "")
+		})
+	}
+}
+
+// TestDoctorCancelledDuringTheAgentCheck: the caller's context ending is
+// still an error, not a warning row.
+func TestDoctorCancelledDuringTheAgentCheck(t *testing.T) {
+	f := healthyFake(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	run := func(c context.Context, name string, args ...string) ([]byte, error) {
+		if name == "claude" {
+			cancel()
+			<-c.Done()
+			return nil, c.Err()
+		}
+		return f.run(c, name, args...)
+	}
+	drv := &claude.Driver{SettingsFile: filepath.Join(t.TempDir(), "settings.json"), FocusBin: doctorFocusBin, Run: claude.Runner(run)}
+	_, err := Doctor(ctx, DoctorConfig{Config: f.cfg, Agents: []agent.AgentDriver{drv}, Run: f.run, GH: ghcli.RunnerFunc(f.runGH)})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("Doctor = %v, want context.Canceled", err)
 	}
 }
