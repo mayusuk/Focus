@@ -513,9 +513,10 @@ func TestDispatchStarting(t *testing.T) {
 	waitMessage(p, "#3 is already starting")
 	once.Do(func() { close(release) })
 	waitMessage(p, "Started Claude Code")
-	if s := p.screen(); strings.Contains(s, "Starting…") {
-		t.Errorf("still starting:\n%s", s)
-	}
+	// The row says Starting… until the reload brings the session.
+	p.waitFor(5*time.Second, "the new session's row", func(m *Model) bool {
+		return !strings.Contains(stripped(m), "Starting…") && len(v.starting) == 0
+	})
 }
 
 // TestDispatchStaysStartingUntilTheSessionShows: once a dispatch is done,

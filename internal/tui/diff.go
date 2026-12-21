@@ -38,6 +38,9 @@ const (
 	// AheadText flags a worktree with work its pull request doesn't have
 	// (US4.8).
 	AheadText = "Worktree is ahead of the PR · w shows the worktree diff"
+	// LogNotReadyText is what S says when GitHub has no log for the failed
+	// check yet, because its workflow run is still going.
+	LogNotReadyText = "Check %s's log isn't ready until its workflow run finishes; S again then"
 	// OpenFileText is the hunk pane's before a file is opened.
 	OpenFileText = "Enter opens the selected file's changes."
 )
@@ -700,6 +703,12 @@ func (v *DiffView) sendCheck(m *Model) tea.Cmd {
 // Project view, where the session shows Working.
 func (v *DiffView) checkSent(m *Model, msg checkSent) tea.Cmd {
 	v.sending = ""
+	if errors.Is(msg.err, codehost.ErrLogNotReady) {
+		// The whole error repeats its prefix before the advice, so the
+		// status line would cut the advice off.
+		m.Fail(fmt.Sprintf(LogNotReadyText, msg.check))
+		return nil
+	}
 	if msg.err != nil {
 		m.Fail(fmt.Sprintf("Couldn't send check %s: %v", msg.check, msg.err))
 		return nil

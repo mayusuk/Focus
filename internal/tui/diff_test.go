@@ -818,6 +818,31 @@ func TestDiffSendCheckFails(t *testing.T) {
 	})
 }
 
+// TestDiffSendCheckLogNotReady: when the check's log isn't ready yet, S
+// says so in a short line that fits a 120-column status line whole, with
+// the advice to try again, rather than the error's long chain.
+func TestDiffSendCheckLogNotReady(t *testing.T) {
+	f := newDiffFixture(t, reviewPR())
+	opts := f.options()
+	opts.SendFailedCheck = func(context.Context, string, string) (store.Session, error) {
+		return store.Session{}, fmt.Errorf(`read the log of check "test": read the log of check "test" on acme/api#31: %w: `+
+			"run 123 is still in progress; try again then, or open the check's page: https://github.com/acme/api/actions/runs/123",
+			codehost.ErrLogNotReady)
+	}
+	f.start(opts, 120, 30)
+	f.open(3)
+	f.waitIdle()
+	f.p.keys("tab", "tab", "j", "S")
+	want := "Check test's log isn't ready until its workflow run finishes; S again then"
+	f.p.waitFor(5*time.Second, "the short message", func(m *Model) bool {
+		text, failure := m.Message()
+		return failure && text == want
+	})
+	if line := f.p.statusLine(); !strings.Contains(line, want) {
+		t.Errorf("status line %q cuts the message short", line)
+	}
+}
+
 // TestDiffGolden snapshots the Diff view's hunks, at 80 and 160 columns:
 // a modified file with additions and deletions, an added and a deleted
 // file, a rename with a change, a binary file, and the PR's checks. Run
