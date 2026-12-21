@@ -16,5 +16,6 @@ Recorded `gh` failures, for `../ghcli_test.go`. Each `.json` file is what `gh ap
 | `rate_limited_rest.stderr` | 1 | A REST call over the rate limit (HTTP 403). |
 | `network.stderr` | 1 | `gh` with no network. |
 | `network_dns.stderr` | 1 | A DNS failure as Go's network stack reports it. |
+| `issues_disabled.stderr` | 1 | `gh issue list` or `gh issue view` for a repo with GitHub Issues turned off. |
 
 The first five came from the R5 spike (`spikes/r5-board-order/testdata/`). Like those, every file here is hand-written from `gh`'s source and GitHub's documented shapes, not captured from a live call; the owner's R5 manual check is where real ones come from (`spikes/FINDINGS.md`, Testing strategy).
