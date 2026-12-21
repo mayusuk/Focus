@@ -18,8 +18,12 @@ type Session struct {
 	ID      string
 	Project string
 	// RepoPath is the main checkout's path; Repo is its "owner/name".
-	RepoPath     string
-	Repo         string
+	RepoPath string
+	Repo     string
+	// TicketRepo is the "owner/name" of the session's ticket, which is not
+	// Repo when the developer picked another repo at dispatch. Empty means
+	// Repo; TicketRepoName says which.
+	TicketRepo   string
 	TicketNumber int
 	TicketTitle  string
 	// GroupID links the sessions working one ticket together. Empty until
@@ -73,13 +77,23 @@ type PromptMark struct {
 	LocalHead  string
 }
 
+// TicketRepoName is the "owner/name" of the session's ticket: TicketRepo,
+// or Repo when it is empty. Session and ticket together name the ticket
+// (FR-010); Repo alone may name another repo's ticket of that number.
+func (ss Session) TicketRepoName() string {
+	if ss.TicketRepo != "" {
+		return ss.TicketRepo
+	}
+	return ss.Repo
+}
+
 // OriginFocus is the origin of a session Focus started.
 const OriginFocus = "focus"
 
 const sessionColumns = `id, project, repo_path, repo, ticket_number, ticket_title, group_id,
 	agent, model, agent_session_id, origin, host, tmux_target, worktree_path, branch, base_branch,
 	state, reason, waiting, last_output, summary, finish, prompt_at, prompt_pushed_head, prompt_local_head,
-	pr_number, pr_url, stopped, done, archived, created, updated, state_since`
+	pr_number, pr_url, stopped, done, archived, created, updated, state_since, ticket_repo`
 
 // values returns the session's fields in sessionColumns order.
 func (ss *Session) values() []any {
@@ -88,6 +102,7 @@ func (ss *Session) values() []any {
 		ss.Agent, ss.Model, ss.AgentSessionID, ss.Origin, ss.Host, ss.TmuxTarget, ss.WorktreePath, ss.Branch, ss.BaseBranch,
 		ss.State, ss.Reason, string(ss.Waiting), ss.LastOutput, ss.Summary, ss.Finish, stamp(ss.PromptMark.At), ss.PromptMark.PushedHead, ss.PromptMark.LocalHead,
 		ss.PRNumber, ss.PRURL, ss.Stopped, ss.Done, ss.Archived, stamp(ss.Created), stamp(ss.Updated), stamp(ss.StateSince),
+		ss.TicketRepo,
 	}
 }
 
@@ -106,6 +121,7 @@ func scanSession(row scanner) (Session, error) {
 		&ss.Agent, &ss.Model, &ss.AgentSessionID, &ss.Origin, &ss.Host, &ss.TmuxTarget, &ss.WorktreePath, &ss.Branch, &ss.BaseBranch,
 		&ss.State, &ss.Reason, &waiting, &ss.LastOutput, &ss.Summary, &ss.Finish, &promptAt, &ss.PromptMark.PushedHead, &ss.PromptMark.LocalHead,
 		&ss.PRNumber, &ss.PRURL, &ss.Stopped, &ss.Done, &ss.Archived, &created, &updat, &since,
+		&ss.TicketRepo,
 	)
 	if err != nil {
 		return Session{}, err
@@ -143,7 +159,7 @@ func (s *Store) InsertSession(ctx context.Context, ss Session) (Session, error) 
 	}
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			`INSERT INTO sessions (`+sessionColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO sessions (`+sessionColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			ss.values()...)
 		return err
 	})
@@ -194,7 +210,8 @@ func updateRow(ctx context.Context, tx *sql.Tx, ss Session) error {
 		project = ?, repo_path = ?, repo = ?, ticket_number = ?, ticket_title = ?, group_id = ?,
 		agent = ?, model = ?, agent_session_id = ?, origin = ?, host = ?, tmux_target = ?, worktree_path = ?, branch = ?, base_branch = ?,
 		state = ?, reason = ?, waiting = ?, last_output = ?, summary = ?, finish = ?, prompt_at = ?, prompt_pushed_head = ?, prompt_local_head = ?,
-		pr_number = ?, pr_url = ?, stopped = ?, done = ?, archived = ?, created = ?, updated = ?, state_since = ?
+		pr_number = ?, pr_url = ?, stopped = ?, done = ?, archived = ?, created = ?, updated = ?, state_since = ?,
+		ticket_repo = ?
 		WHERE id = ?`, append(vals[1:], ss.ID)...)
 	return err
 }

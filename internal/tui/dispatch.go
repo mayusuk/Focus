@@ -146,7 +146,7 @@ func (v *ProjectView) dispatchAgain(m *Model) tea.Cmd {
 	if t := row.sd.ticket; t != nil && t.Title != "" {
 		title = t.Title
 	}
-	t := dispatchTicket{id: tracker.TicketID{Repo: s.Repo, Number: s.TicketNumber}, title: title}
+	t := dispatchTicket{id: tracker.TicketID{Repo: s.TicketRepoName(), Number: s.TicketNumber}, title: title}
 	return m.StartInput(Prompt{
 		Label: AgainQuestion + " ",
 		OnSubmit: func(m *Model, text string) tea.Cmd {

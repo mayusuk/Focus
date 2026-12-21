@@ -322,29 +322,42 @@ func (p *Poller) refreshTickets(ctx context.Context, proj config.Project, sessio
 	var errs []error
 	limited := false
 	for _, s := range sessions {
-		k := keyOf(s.Repo, s.TicketNumber)
-		if s.Project != proj.Name || s.Repo == "" || s.TicketNumber <= 0 || have[k] {
+		// The session's ticket, which may be in another repo than its
+		// worktree.
+		repo := s.TicketRepoName()
+		k := keyOf(repo, s.TicketNumber)
+		if s.Project != proj.Name || repo == "" || s.TicketNumber <= 0 || have[k] {
 			continue
 		}
 		have[k] = true
-		// A ticket read once since it left the list keeps what it said: a
-		// closed ticket stays closed, and one reopened is back on the list.
-		if t, ok := kept[k]; ok {
-			set = append(set, t)
+		// A ticket read as closed since it left the list keeps what it
+		// said: one reopened is back on the list. One read as open can
+		// still close off the list (it may have left it only because the
+		// list is capped), so it is read again on each pass.
+		prev, ok := kept[k]
+		if ok && !strings.EqualFold(prev.State, ticketOpen) {
+			set = append(set, prev)
 			continue
 		}
 		if limited {
+			if ok {
+				set = append(set, prev)
+			}
 			continue // read on a later pass
 		}
 		cctx, cancel := context.WithTimeout(ctx, p.every().Timeout)
-		t, err := p.Tracker.Get(cctx, proj, tracker.TicketID{Repo: s.Repo, Number: s.TicketNumber})
+		t, err := p.Tracker.Get(cctx, proj, tracker.TicketID{Repo: repo, Number: s.TicketNumber})
 		cancel()
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			// Read again on the next pass; the row shows no state till then.
-			errs = append(errs, fmt.Errorf("read ticket %s#%d of %s: %w", s.Repo, s.TicketNumber, proj.Name, err))
+			// Read again on the next pass. A row read before keeps what it
+			// said; one never read shows no state till then.
+			if ok {
+				set = append(set, prev)
+			}
+			errs = append(errs, fmt.Errorf("read ticket %s#%d of %s: %w", repo, s.TicketNumber, proj.Name, err))
 			limited = rateLimited(err)
 			continue
 		}
@@ -357,6 +370,9 @@ func (p *Poller) refreshTickets(ctx context.Context, proj config.Project, sessio
 	}
 	return errors.Join(errs...)
 }
+
+// ticketOpen is an open ticket's state, as the tracker writes it.
+const ticketOpen = "OPEN"
 
 func storeTicket(project string, t tracker.Ticket) store.Ticket {
 	return store.Ticket{

@@ -14,7 +14,7 @@ var ctx = context.Background()
 
 func fullSession() Session {
 	return Session{
-		ID: "f-1", Project: "focus", RepoPath: "/src/focus", Repo: "mayusuk/focus",
+		ID: "f-1", Project: "focus", RepoPath: "/src/focus", Repo: "mayusuk/focus", TicketRepo: "mayusuk/specs",
 		TicketNumber: 40, TicketTitle: "SQLite store", GroupID: "g-1",
 		Agent: "claude", Model: "opus", AgentSessionID: "a-1", Origin: OriginFocus,
 		Host: "tmux", TmuxTarget: "focus:1", WorktreePath: "/wt/focus/pr-40", Branch: "pr-40", BaseBranch: "main",

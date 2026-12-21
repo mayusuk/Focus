@@ -228,7 +228,7 @@ func (v *ProjectView) Load(ctx context.Context, st *store.Store) (any, error) {
 	for _, s := range sessions {
 		sd := sessionData{session: s}
 		if s.TicketNumber != 0 {
-			t, err := st.Ticket(ctx, name, s.Repo, s.TicketNumber)
+			t, err := st.Ticket(ctx, name, s.TicketRepoName(), s.TicketNumber)
 			switch {
 			case err == nil:
 				sd.ticket = &t
