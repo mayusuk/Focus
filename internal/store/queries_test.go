@@ -699,7 +699,8 @@ func TestUI(t *testing.T) {
 	if err := s.PutUI(ctx, UI{PID: 100, Front: true}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.GetUI(ctx); err != nil || !reflect.DeepEqual(got, UI{PID: 100, Heartbeat: t0, Front: true}) {
+	if got, err := s.GetUI(ctx); err != nil || !reflect.DeepEqual(got,
+		UI{PID: 100, Heartbeat: t0, FocusReporting: FocusReportingUnknown, Front: true, FrontSince: t0}) {
 		t.Errorf("GetUI = %+v, %v", got, err)
 	}
 	if err := s.PutUI(ctx, UI{PID: 200, Heartbeat: t0.Add(time.Second)}); err != nil {
@@ -719,6 +720,187 @@ func TestUI(t *testing.T) {
 	}
 	if err := s.PutUI(ctx, UI{}); err == nil {
 		t.Error("PutUI without a pid succeeded")
+	}
+}
+
+// fullUI is a TUI record with every field set.
+func fullUI() UI {
+	return UI{
+		PID:            4242,
+		Heartbeat:      t0.Add(-time.Second),
+		TermProgram:    "iTerm.app",
+		TermBundleID:   "com.googlecode.iterm2",
+		TTY:            "/dev/ttys003",
+		ITermSession:   "6E2B7C1A-0D7F-4F7B-9E61-2B8D8C1C6A11",
+		FocusReporting: FocusReportingYes,
+		Front:          true,
+		FrontSource:    FrontFocusEvent,
+		FrontSince:     t0.Add(-time.Minute),
+	}
+}
+
+func TestUIRoundTrip(t *testing.T) {
+	s := newStore(t)
+	want := fullUI()
+	if err := s.PutUI(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetUI(ctx); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("GetUI = %+v, %v\nwant %+v", got, err, want)
+	}
+	// A fresh start, with nothing reported yet.
+	start := UI{PID: 7, TTY: "/dev/ttys009"}
+	if err := s.PutUI(ctx, start); err != nil {
+		t.Fatal(err)
+	}
+	want = UI{PID: 7, Heartbeat: t0, TTY: "/dev/ttys009", FocusReporting: FocusReportingUnknown}
+	if got, err := s.GetUI(ctx); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("GetUI after a fresh start = %+v, %v\nwant %+v", got, err, want)
+	}
+}
+
+// TestBeat: a heartbeat renews only the time, and only on pid's record.
+func TestBeat(t *testing.T) {
+	s := newStore(t)
+	if ok, err := s.Beat(ctx, 4242, t0); err != nil || ok {
+		t.Errorf("Beat with no record = %v, %v; want false", ok, err)
+	}
+	u := fullUI()
+	if err := s.PutUI(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	later := t0.Add(5 * time.Second)
+	if ok, err := s.Beat(ctx, 4242, later); err != nil || !ok {
+		t.Fatalf("Beat = %v, %v; want true", ok, err)
+	}
+	u.Heartbeat = later
+	if got, _ := s.GetUI(ctx); !reflect.DeepEqual(got, u) {
+		t.Errorf("after Beat, GetUI = %+v\nwant %+v", got, u)
+	}
+	if ok, err := s.Beat(ctx, 1, t0.Add(time.Hour)); err != nil || ok {
+		t.Errorf("Beat of another pid = %v, %v; want false", ok, err)
+	}
+	if got, _ := s.GetUI(ctx); !got.Heartbeat.Equal(later) {
+		t.Errorf("another pid's Beat moved the heartbeat to %v", got.Heartbeat)
+	}
+}
+
+// TestSetFront: SetFront changes only the front fields, only on pid's
+// record, and writes only a change.
+func TestSetFront(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.SetFront(ctx, 4242, true, FrontFocusEvent); !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetFront with no record: err = %v, want ErrNotFound", err)
+	}
+	u := fullUI()
+	if err := s.PutUI(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+
+	// Blur, at the store's clock.
+	before := changes(t, s)
+	if ok, err := s.SetFront(ctx, 4242, false, FrontFocusEvent); err != nil || !ok {
+		t.Fatalf("SetFront(false) = %v, %v; want true", ok, err)
+	}
+	u.Front, u.FrontSince = false, t0
+	if got, _ := s.GetUI(ctx); !reflect.DeepEqual(got, u) {
+		t.Errorf("after SetFront, GetUI = %+v\nwant %+v", got, u)
+	}
+	if n := changes(t, s) - before; n != 1 {
+		t.Errorf("SetFront bumped the counter by %d, want 1", n)
+	}
+
+	// The same state again changes nothing, not even the time.
+	s.now = func() time.Time { return t0.Add(time.Hour) }
+	before = changes(t, s)
+	if ok, err := s.SetFront(ctx, 4242, false, FrontFocusEvent); err != nil || ok {
+		t.Errorf("SetFront to the same state = %v, %v; want false", ok, err)
+	}
+	if n := changes(t, s) - before; n != 0 {
+		t.Errorf("SetFront to the same state bumped the counter by %d", n)
+	}
+	if got, _ := s.GetUI(ctx); !reflect.DeepEqual(got, u) {
+		t.Errorf("SetFront to the same state changed the record: %+v", got)
+	}
+
+	// The same flag from another source is a change.
+	if ok, err := s.SetFront(ctx, 4242, false, FrontEditor); err != nil || !ok {
+		t.Errorf("SetFront from the editor = %v, %v; want true", ok, err)
+	}
+	u.FrontSource, u.FrontSince = FrontEditor, t0.Add(time.Hour)
+	if got, _ := s.GetUI(ctx); !reflect.DeepEqual(got, u) {
+		t.Errorf("after the editor's SetFront, GetUI = %+v\nwant %+v", got, u)
+	}
+
+	// Another pid's call is refused and changes nothing.
+	before = changes(t, s)
+	if _, err := s.SetFront(ctx, 1, true, FrontTmux); !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetFront of another pid: err = %v, want ErrNotFound", err)
+	}
+	if got, _ := s.GetUI(ctx); !reflect.DeepEqual(got, u) {
+		t.Errorf("another pid's SetFront changed the record: %+v", got)
+	}
+	if n := changes(t, s) - before; n != 0 {
+		t.Errorf("a refused SetFront bumped the counter by %d", n)
+	}
+
+	if _, err := s.SetFront(ctx, 4242, true, "mouse"); err == nil {
+		t.Error("SetFront with an unknown source succeeded")
+	}
+}
+
+func TestSetFocusReporting(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.SetFocusReporting(ctx, 4242, FocusReportingNo); !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetFocusReporting with no record: err = %v, want ErrNotFound", err)
+	}
+	u := fullUI()
+	if err := s.PutUI(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.SetFocusReporting(ctx, 4242, FocusReportingNo); err != nil || !ok {
+		t.Fatalf("SetFocusReporting = %v, %v; want true", ok, err)
+	}
+	u.FocusReporting = FocusReportingNo
+	if got, _ := s.GetUI(ctx); !reflect.DeepEqual(got, u) {
+		t.Errorf("after SetFocusReporting, GetUI = %+v\nwant %+v", got, u)
+	}
+	if ok, err := s.SetFocusReporting(ctx, 4242, FocusReportingNo); err != nil || ok {
+		t.Errorf("SetFocusReporting to the same = %v, %v; want false", ok, err)
+	}
+	if _, err := s.SetFocusReporting(ctx, 1, FocusReportingYes); !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetFocusReporting of another pid: err = %v, want ErrNotFound", err)
+	}
+	if _, err := s.SetFocusReporting(ctx, 4242, "maybe"); err == nil {
+		t.Error("SetFocusReporting with an unknown value succeeded")
+	}
+}
+
+func TestUIInFront(t *testing.T) {
+	const every = 5 * time.Second
+	now := t0
+	fresh, stale := now.Add(-2*every), now.Add(-2*every-time.Millisecond)
+	for _, tc := range []struct {
+		name             string
+		u                UI
+		running, inFront bool
+	}{
+		{"fresh, in front", UI{PID: 1, Heartbeat: fresh, Front: true, FrontSource: FrontFocusEvent}, true, true},
+		{"fresh, in front through tmux", UI{PID: 1, Heartbeat: now, Front: true, FrontSource: FrontTmux}, true, true},
+		{"fresh, behind", UI{PID: 1, Heartbeat: now, Front: false, FrontSource: FrontFocusEvent}, true, false},
+		{"fresh, editor open", UI{PID: 1, Heartbeat: now, Front: false, FrontSource: FrontEditor}, true, false},
+		{"fresh, nothing reported yet", UI{PID: 1, Heartbeat: now, Front: true}, true, false},
+		{"stale, in front", UI{PID: 1, Heartbeat: stale, Front: true, FrontSource: FrontFocusEvent}, false, false},
+		{"stale, behind", UI{PID: 1, Heartbeat: stale, FrontSource: FrontFocusEvent}, false, false},
+		{"no heartbeat", UI{PID: 1, Front: true, FrontSource: FrontFocusEvent}, false, false},
+		{"no record", UI{}, false, false},
+	} {
+		if got := tc.u.Running(now, every); got != tc.running {
+			t.Errorf("%s: Running = %v, want %v", tc.name, got, tc.running)
+		}
+		if got := tc.u.InFront(now, every); got != tc.inFront {
+			t.Errorf("%s: InFront = %v, want %v", tc.name, got, tc.inFront)
+		}
 	}
 }
 

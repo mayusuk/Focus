@@ -178,6 +178,19 @@ ALTER TABLE pull_requests ADD COLUMN draft INTEGER NOT NULL DEFAULT 0;
 	`
 ALTER TABLE sessions ADD COLUMN ticket_repo TEXT NOT NULL DEFAULT '';
 `,
+	// 6: the running TUI's terminal, and where its front state came from
+	// (FINDINGS change 3): the terminal app and its bundle ID, the TUI's
+	// tty, iTerm2's session UUID, whether the terminal reports focus, and
+	// the source and time of the last change to front.
+	`
+ALTER TABLE ui ADD COLUMN term_program TEXT NOT NULL DEFAULT '';
+ALTER TABLE ui ADD COLUMN term_bundle_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE ui ADD COLUMN tty TEXT NOT NULL DEFAULT '';
+ALTER TABLE ui ADD COLUMN iterm_session TEXT NOT NULL DEFAULT '';
+ALTER TABLE ui ADD COLUMN focus_reporting TEXT NOT NULL DEFAULT 'unknown';
+ALTER TABLE ui ADD COLUMN front_source TEXT NOT NULL DEFAULT '';
+ALTER TABLE ui ADD COLUMN front_since INTEGER;
+`,
 }
 
 // SchemaVersion is the schema version this binary writes.
