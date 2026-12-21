@@ -68,7 +68,7 @@ The integration tests (`r2_test.go`) each start their own server on a unique soc
 
 To fill this in, take the figures from either source and replace this paragraph with them (tmux version, the single Ctrl-C latency, the three slow-press latencies, the quick-double gap and the 200 ms test's gap, and the list of passing tests):
 
-- **CI job summary.** In GitHub Actions the tests append each measurement to `$GITHUB_STEP_SUMMARY` (`evidence` in `r2_test.go`), so the summary page of any passing run lists lines of the form `R2 spike: TestTmuxSingleCtrlCReachesAgent: Ctrl-C reached the agent in <duration>`.
+- **CI job summary.** In GitHub Actions the tests append each measurement to `$GITHUB_STEP_SUMMARY` (`evidence` in `r2_test.go`), so the summary page of any passing run lists lines of the form `R2 spike: TestTmuxSingleCtrlCReachesAgent: Ctrl-C reached the agent in <duration>`. Prefer a run from a push to `main`, which runs each test once. A pull request run that changes this spike runs its tests 5 more times (`scripts/check.sh --stress 5`), so it lists six of each timing, and the tmux version twice (once per `go test` run); from such a run, record the range of each timing.
 - **Locally**, on a Mac with tmux: `go test -v -count=1 -run 'TestTmux' ./spikes/r2-ctrl-c-detach/`.
 
 **What the agent receives.** `send-keys C-c` writes 0x03 into the pane. The fake agent keeps its terminal's signal mode on, so 0x03 arrives as a SIGINT, which is what the tests count. Claude Code and Codex put their terminal in raw mode and read 0x03 as a byte. That is the same byte, so the bindings behave the same for them.

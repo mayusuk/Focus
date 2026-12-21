@@ -177,6 +177,33 @@ func TestEvidenceGoesToStepSummary(t *testing.T) {
 	}
 }
 
+// TestEvidenceOnceWritesTheSummaryOnce checks that a value logged in every
+// run of a test reaches the job summary only once (review finding F1 on #35:
+// with -count=5 the tmux version was listed six times on a PR's summary).
+func TestEvidenceOnceWritesTheSummaryOnce(t *testing.T) {
+	summary := filepath.Join(t.TempDir(), "summary.md")
+	t.Setenv("GITHUB_STEP_SUMMARY", summary)
+	var once sync.Once
+	evidenceOnce(t, &once, "tmux: %s", "tmux 3.5a (/opt/homebrew/bin/tmux)")
+	evidenceOnce(t, &once, "tmux: %s", "tmux 3.5a (/opt/homebrew/bin/tmux)")
+	got, err := os.ReadFile(summary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "- R4 spike: TestEvidenceOnceWritesTheSummaryOnce: tmux: tmux 3.5a (/opt/homebrew/bin/tmux)\n"
+	if string(got) != want {
+		t.Errorf("summary = %q, want %q", got, want)
+	}
+
+	// With the summary unset, a once's first use writes nothing.
+	var other sync.Once
+	t.Setenv("GITHUB_STEP_SUMMARY", "")
+	evidenceOnce(t, &other, "not written anywhere") // must not panic
+	if got2, _ := os.ReadFile(summary); string(got2) != want {
+		t.Errorf("summary changed with GITHUB_STEP_SUMMARY empty: %q", got2)
+	}
+}
+
 func TestProgramCommandLeavesOutEmptyValues(t *testing.T) {
 	got := strings.Join(programCommand("/bin/r4", "/l", "", "iTerm.app", "", time.Second, true), " ")
 	want := "env FOCUS_R4_AS_MAIN=1 /bin/r4 program -log /l -label tmux -term-program iTerm.app -probe-every 1s -ask-tab"
@@ -305,7 +332,7 @@ func TestTmuxPassesFocusEvents(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	in := mustReadLog(t, logPath)[before:]
 
-	evidence(t, "tmux: %s", tmuxVersion(tmuxPath))
+	evidenceOnce(t, &versionOnce, "tmux: %s", tmuxVersion(tmuxPath))
 	t.Logf("after the terminal sent focus-out:\n%s", formatRecords(out))
 	t.Logf("after the terminal sent focus-in:\n%s", formatRecords(in))
 	// Which hooks fire is what the spike wants to find out, so the test
@@ -338,6 +365,22 @@ func evidence(t *testing.T, format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	t.Log(msg)
 	appendSummary(t.Name() + ": " + msg)
+}
+
+// versionOnce keeps the tmux version to one summary line per test binary.
+// The version can't change between runs, and with -count=N (check.sh
+// --stress, on every pull request) the test runs N times in one binary.
+// R2 does the same (versionOnce in spikes/r2-ctrl-c-detach/r2_test.go).
+var versionOnce sync.Once
+
+// evidenceOnce is evidence for a value that is the same in every run: it logs
+// msg each time, but writes it to the job summary only the first time once
+// is used.
+func evidenceOnce(t *testing.T, once *sync.Once, format string, args ...any) {
+	t.Helper()
+	msg := fmt.Sprintf(format, args...)
+	t.Log(msg)
+	once.Do(func() { appendSummary(t.Name() + ": " + msg) })
 }
 
 // appendSummary adds a line to $GITHUB_STEP_SUMMARY when it is set.
