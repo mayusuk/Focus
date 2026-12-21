@@ -341,14 +341,15 @@ func (v *ProjectsView) openProject(m *Model) tea.Cmd {
 
 // editConfig opens config.toml in the developer's editor, writing the
 // commented example first when there is no file (US12.3). Bubble Tea is
-// suspended while the editor runs; the config is read again when it exits.
+// suspended while the editor runs, and Focus doesn't count as in front
+// (Model.RunEditor); the config is read again when it exits.
 func (v *ProjectsView) editConfig(m *Model) tea.Cmd {
 	file := v.ConfigFile()
 	if err := ensureConfig(file); err != nil {
 		m.Fail("Couldn't create " + file + ": " + err.Error())
 		return nil
 	}
-	return tea.ExecProcess(v.editor().Cmd(file, 0, false), func(err error) tea.Msg {
+	return m.RunEditor(v.editor().Cmd(file, 0, false), func(err error) tea.Msg {
 		return editorDone{err: err}
 	})
 }

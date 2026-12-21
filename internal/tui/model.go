@@ -71,6 +71,12 @@ type Options struct {
 	// it runs: the end-to-end suite checks that every action is reached by
 	// its key (SC-004). Actions run from the command line are not told.
 	KeyAction func(name string)
+	// PID is the TUI's pid, whose ui row the model keeps the front state
+	// and focus reporting in. Run sets it; zero keeps neither, for tests
+	// of keys alone.
+	PID int
+	// FocusReportWait overrides FocusReportWait; zero takes the default.
+	FocusReportWait time.Duration
 }
 
 // Model is the TUI's Bubble Tea model.
@@ -110,6 +116,17 @@ type Model struct {
 	width, height int
 	now           func() time.Time
 	every, msgFor time.Duration
+
+	// pid is Options.PID. front is the TUI's front state as its own
+	// focus reports last said, and reporting whether its terminal reports
+	// focus. focusAnswered is whether the terminal answered DECRQM.
+	// frontW and reportW write them to the ui row in order.
+	pid             int
+	front           frontState
+	reporting       store.FocusReporting
+	focusAnswered   bool
+	focusWait       time.Duration
+	frontW, reportW *uiWriter
 }
 
 // message is the status line's message: a confirmation, or an error.
@@ -138,6 +155,14 @@ func New(opts Options) (*Model, error) {
 		now:       opts.Now,
 		every:     opts.WatchEvery,
 		msgFor:    opts.MessageFor,
+		pid:       opts.PID,
+		reporting: store.FocusReportingUnknown,
+		focusWait: opts.FocusReportWait,
+		frontW:    &uiWriter{},
+		reportW:   &uiWriter{},
+	}
+	if m.focusWait <= 0 {
+		m.focusWait = FocusReportWait
 	}
 	if m.now == nil {
 		m.now = time.Now
@@ -251,10 +276,10 @@ func (m *Model) FocusedList() *List {
 // Zoomed reports whether the current view's focused pane is zoomed.
 func (m *Model) Zoomed() bool { return m.zoom[m.Current().ID()] }
 
-// Init starts watching the store, with a first read at once, and starts
-// each view's own work.
+// Init starts watching the store, with a first read at once, asks the
+// terminal whether it reports focus, and starts each view's own work.
 func (m *Model) Init() tea.Cmd {
-	cmds := []tea.Cmd{m.reload(true)}
+	cmds := []tea.Cmd{m.reload(true), m.startFrontState()}
 	for _, id := range m.order {
 		if s, ok := m.views[id].(Starter); ok {
 			cmds = append(cmds, s.Start(m))
@@ -369,6 +394,9 @@ func (m *Model) applyRead(r readDone) tea.Cmd {
 
 // Update handles a message.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if cmd, ok := m.frontMsg(msg); ok {
+		return m, cmd
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -394,8 +422,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.wheel(msg.Mouse())
 	default:
 		// The views take what the shell doesn't, such as what their own
-		// commands found. Anything else, such as the focus reports Phase 2
-		// reads, is left alone.
+		// commands found. Anything else is left alone.
 		var cmds []tea.Cmd
 		for _, id := range m.order {
 			if r, ok := m.views[id].(Receiver); ok {
@@ -623,6 +650,9 @@ func (m *Model) View() tea.View {
 	v := tea.NewView(m.Render())
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
+	// The terminal's focus reports say whether Focus is in front, for the
+	// ui row (plan decision 2).
+	v.ReportFocus = true
 	v.WindowTitle = "Focus"
 	if m.input != nil && m.height >= 2 {
 		if c := m.input.ti.Cursor(); c != nil {
