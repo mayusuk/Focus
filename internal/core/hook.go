@@ -28,8 +28,18 @@ type Hook struct {
 	// Capture returns the last lines of a tmux target's pane, for a crashed
 	// agent's last output. Nil leaves the output out.
 	Capture func(target string, lines int) (string, error)
+	// Heads reads a worktree's heads without asking the remote, for the
+	// prompt mark of a prompt the developer typed while attached. Nil takes
+	// no such mark.
+	Heads LocalHeads
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
+}
+
+// LocalHeads reads a worktree's HEAD and its pushed head from local refs
+// only; workspace.Git does.
+type LocalHeads interface {
+	LocalHeads(w workspace.Worktree) (local, pushed string, err error)
 }
 
 // Result is what a hook call did: the session as stored after it, and the
@@ -51,11 +61,21 @@ func (h *Hook) now() time.Time {
 // parsed it. A turn that ended, or an agent that exited cleanly, gets its
 // finish signal checked before the recompute. A PermissionRequest to be held
 // for the panel goes through Permission, which calls Agent.
+//
+// A turn that starts on a prompt the developer typed while attached, not on
+// one Focus sent, takes a new prompt mark first, as Prompted does for
+// Focus's own, so the finish signal must come again (FR-041, US2.5).
 func (h *Hook) Agent(ctx context.Context, id string, e agent.Event) (Result, error) {
-	if _, err := h.Store.AppendEvent(ctx, AgentEvent(id, e, h.now())); err != nil {
-		return Result{}, err
-	}
+	at := h.now()
 	var res Result
+	if e.Kind == rules.KindTurnStarted {
+		if err := h.markTyped(ctx, id, at, &res); err != nil {
+			return res, err
+		}
+	}
+	if _, err := h.Store.AppendEvent(ctx, AgentEvent(id, e, at)); err != nil {
+		return res, err
+	}
 	if e.Kind == rules.KindTurnEnded || (e.Kind == rules.KindExit && e.Exit.Clean()) {
 		if err := h.checkFinish(ctx, id, &res); err != nil {
 			return res, err
@@ -219,6 +239,66 @@ type Heads interface {
 // records nothing.
 func Prompted(ctx context.Context, st *store.Store, drivers Drivers, heads Heads, id string, at time.Time) (store.Session, error) {
 	return prompted(ctx, st, drivers, heads, id, "", at)
+}
+
+// markTyped takes a new prompt mark at at for session id when the turn
+// starting now was not started by a prompt from Focus: the developer typed
+// it while attached (FR-041). A finish signal given before it must then come
+// again, compared with the heads now (K15). The heads come from local refs
+// only, as for the push signal, so the hook never waits on the network.
+//
+// When the heads can't be read, the old mark stays and the problem is
+// noted; only store errors are returned. A mark Focus took meanwhile is
+// kept, since its prompt is the one this turn started on.
+func (h *Hook) markTyped(ctx context.Context, id string, at time.Time, res *Result) error {
+	if h.Heads == nil {
+		return nil
+	}
+	s, err := h.Store.GetSession(ctx, id)
+	if err != nil {
+		return err
+	}
+	stored, err := h.Store.EventsSince(ctx, id, s.PromptMark.At)
+	if err != nil {
+		return err
+	}
+	if focusPromptWaiting(decode(stored)) {
+		return nil
+	}
+	var local, pushed string
+	if s.WorktreePath != "" {
+		if local, pushed, err = h.Heads.LocalHeads(WorktreeOf(s)); err != nil {
+			res.Problems = append(res.Problems, "take the prompt mark for a prompt typed in the session: "+err.Error())
+			return nil
+		}
+	}
+	_, err = h.Store.UpdateSession(ctx, id, func(ss *store.Session) error {
+		if ss.PromptMark.At.Equal(s.PromptMark.At) {
+			ss.PromptMark = store.PromptMark{At: at, PushedHead: pushed, LocalHead: local}
+		}
+		return nil
+	})
+	return err
+}
+
+// focusPromptWaiting reports whether a prompt Focus sent has not yet started
+// a turn: the latest prompt or turn start among evs is Focus's prompt. Focus
+// records its prompt before it sends it, so the agent's next turn start is
+// that prompt's; any other turn start is a prompt the developer typed.
+func focusPromptWaiting(evs []decoded) bool {
+	waiting := false
+	for _, e := range evs {
+		if !e.Read {
+			continue
+		}
+		switch e.Rules.Kind {
+		case rules.KindPrompt:
+			waiting = true
+		case rules.KindTurnStarted:
+			waiting = false
+		}
+	}
+	return waiting
 }
 
 // prompted is Prompted, with the prompt's text kept in its event.

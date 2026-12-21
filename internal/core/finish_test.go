@@ -44,14 +44,111 @@ func TestPRSignalWithAPROpenedAfterTheMark(t *testing.T) {
 		t.Errorf("cached PR %+v", pr)
 	}
 
-	// The signal counts once: a later turn's end asks the host no more.
+	// The signal counts until the next prompt: the agent ending after the
+	// turn asks the host no more.
 	calls := f.host.Calls()
-	f.agent(turnStarted("tidy up"))
-	f.agent(stop("Tidied."))
+	f.agent(sessionEnd())
 	f.wantStatus(ready)
 	if f.host.Calls() != calls {
 		t.Errorf("the host was asked again after the signal was given")
 	}
+}
+
+// FR-041 and US2.5: a follow-up the developer types while attached reaches
+// Focus only as the agent's UserPromptSubmit, with no prompt from Focus.
+// focus hook takes a new prompt mark for it, so the open PR counts only once
+// new commits reach it (finding F1 on #69).
+func TestPRSignalAfterAFollowUpTypedWhileAttached(t *testing.T) {
+	f := newFixture(t, config.FinishPR)
+	first := f.prompt().PromptMark
+	f.agent(turnStarted("go"))
+	if got := f.session().PromptMark; !got.At.Equal(first.At) {
+		t.Fatalf("the turn Focus's prompt started moved the mark: %+v, want %+v", got, first)
+	}
+	f.heads.set("c1", "c1") // the agent pushed and opened the PR
+	f.host.pr = func(context.Context) (*codehost.PullRequest, error) { return openPR("c1"), nil }
+	f.agent(stop("Opened the PR."))
+	f.wantStatus(ready)
+
+	// The developer attaches and types a follow-up.
+	f.agent(turnStarted("also rename Foo to Bar"))
+	typed := f.session().PromptMark
+	if !typed.At.After(first.At) || typed.PushedHead != "c1" || typed.LocalHead != "c1" {
+		t.Errorf("mark after a typed prompt %+v, want a later one at c1", typed)
+	}
+	f.wantStatus(working)
+
+	// The agent commits, doesn't push, and asks.
+	f.heads.set("c2", "c1")
+	calls := f.host.Calls()
+	f.agent(stop("Should I push this?"))
+	if w := f.wantStatus(question); w.Question != "Should I push this?" {
+		t.Errorf("question %q", w.Question)
+	}
+	if f.host.Calls() != calls+1 {
+		t.Errorf("host asked %d times for the typed follow-up's turn, want once", f.host.Calls()-calls)
+	}
+
+	// The developer types the answer; the push reaches the PR.
+	f.agent(turnStarted("yes"))
+	f.heads.set("c2", "c2")
+	f.host.pr = func(context.Context) (*codehost.PullRequest, error) { return openPR("c2"), nil }
+	f.agent(stop("Pushed."))
+	f.wantStatus(ready)
+}
+
+func TestTypedPromptMark(t *testing.T) {
+	t.Run("a turn Focus's prompt started keeps its mark", func(t *testing.T) {
+		f := newFixture(t, config.FinishPR)
+		f.prompt()
+		f.agent(turnStarted("go"))
+		f.agent(stop("Which one?"))
+		f.heads.set("c1", "c1")
+		mark := f.prompt().PromptMark // a reply from the panel
+		f.agent(turnStarted("the first"))
+		if got := f.session().PromptMark; !got.At.Equal(mark.At) || got.PushedHead != mark.PushedHead {
+			t.Errorf("mark %+v, want Focus's %+v", got, mark)
+		}
+	})
+	t.Run("heads that can't be read keep the old mark", func(t *testing.T) {
+		f := newFixture(t, config.FinishPR)
+		mark := f.prompt().PromptMark
+		f.agent(turnStarted("go"))
+		f.agent(stop("Which one?"))
+		f.heads.err = errors.New("not a git repository")
+		res := f.agent(turnStarted("the first"))
+		if len(res.Problems) != 1 || !strings.Contains(res.Problems[0], "not a git repository") {
+			t.Errorf("problems %v, want the failed read", res.Problems)
+		}
+		if got := f.session().PromptMark; !got.At.Equal(mark.At) {
+			t.Errorf("mark %+v, want the old %+v", got, mark)
+		}
+		f.wantStatus(working)
+	})
+	t.Run("no heads reader takes no mark", func(t *testing.T) {
+		f := newFixture(t, config.FinishPR)
+		f.hook.Heads = nil
+		mark := f.prompt().PromptMark
+		f.agent(turnStarted("go"))
+		f.agent(turnStarted("and this"))
+		if got := f.session().PromptMark; !got.At.Equal(mark.At) {
+			t.Errorf("mark %+v, want the old %+v", got, mark)
+		}
+	})
+	t.Run("a session with no worktree marks no heads", func(t *testing.T) {
+		f := newFixture(t, config.FinishPR)
+		if _, err := f.st.UpdateSession(ctx, f.id, func(s *store.Session) error { s.WorktreePath = ""; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		f.heads.set("c1", "c1")
+		mark := f.prompt().PromptMark
+		f.agent(turnStarted("go"))
+		f.agent(turnStarted("and this"))
+		got := f.session().PromptMark
+		if !got.At.After(mark.At) || got.PushedHead != "" || got.LocalHead != "" {
+			t.Errorf("mark %+v, want a later one with no heads", got)
+		}
+	})
 }
 
 func TestPRSignalAfterAFollowUpNeedsNewCommits(t *testing.T) {
@@ -190,8 +287,8 @@ func TestPushSignal(t *testing.T) {
 	if w := f.wantStatus(question); w.Question != "Should the tests cover the CLI too?" {
 		t.Errorf("question %q", w.Question)
 	}
-	f.heads.set("c2", "c2")
 	f.agent(turnStarted("yes"))
+	f.heads.set("c2", "c2") // the agent pushes in the turn
 	f.agent(stop("Pushed the tests."))
 	f.wantStatus(ready)
 }
@@ -222,6 +319,11 @@ func TestDoneSignal(t *testing.T) {
 	}
 	f.agent(stop("Done."))
 	f.wantStatus(ready)
+
+	// focus done before a prompt typed while attached doesn't count for it.
+	f.agent(turnStarted("and the changelog?"))
+	f.agent(stop("Which section?"))
+	f.wantStatus(question)
 
 	// focus done before the follow-up's mark doesn't count for it.
 	f.prompt()
@@ -262,10 +364,15 @@ func TestFinishIsCheckedAgainAfterActivity(t *testing.T) {
 	f.agent(turnStarted("no"))
 	f.agent(stop("Bye."))
 	f.wantStatus(ready)
+	f.agent(sessionEnd())
+	if n := sig.Calls(); n != 3 {
+		t.Errorf("checked %d times; once given, the signal needs no more checks in the idle spell", n)
+	}
+	// A new prompt, even one typed while attached, needs the signal again.
 	f.agent(turnStarted("wait"))
 	f.agent(stop("Yes?"))
-	if n := sig.Calls(); n != 3 {
-		t.Errorf("checked %d times; once given, the signal needs no more checks", n)
+	if n := sig.Calls(); n != 4 {
+		t.Errorf("checked %d times; a new turn needs a new check", n)
 	}
 	f.wantStatus(ready)
 }

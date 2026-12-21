@@ -236,6 +236,43 @@ func TestHookStopWhenThePRCheckFails(t *testing.T) {
 	}
 }
 
+// A prompt the developer typed while attached reaches focus hook only as
+// UserPromptSubmit. It takes a new prompt mark from the worktree's local
+// refs (FR-041, US2.5).
+func TestHookTypedPromptTakesAMark(t *testing.T) {
+	wt := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", wt, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "--quiet", "--initial-branch=pr-#7")
+	git("commit", "--quiet", "--allow-empty", "-m", "first")
+	head := git("rev-parse", "HEAD")
+
+	s := focusSession("fs-1", config.FinishPR)
+	s.WorktreePath = wt
+	old := time.Now().Add(-time.Hour).Truncate(time.Second)
+	s.PromptMark = store.PromptMark{At: old, PushedHead: "earlier", LocalHead: "earlier"}
+	h := newHome(t, s)
+	t.Setenv(SessionEnv, "fs-1")
+	a, _, stderr := testApp(payload(t, "user-prompt-submit.json"))
+	if code := a.run([]string{"hook", "claude"}); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	got := h.session("fs-1")
+	if !got.PromptMark.At.After(old) || got.PromptMark.LocalHead != head || got.PromptMark.PushedHead != "" {
+		t.Errorf("mark %+v, want a new one at %s with nothing pushed", got.PromptMark, head)
+	}
+	wantStatus(t, got, rules.Status{State: rules.Working})
+	if lines := h.logLines(); len(lines) != 1 || strings.Contains(lines[0], "problem=") {
+		t.Errorf("log %q, want one line with no problem", lines)
+	}
+}
+
 func TestHookLogLine(t *testing.T) {
 	h := newHome(t, focusSession("fs-1", config.FinishDone))
 	t.Setenv(SessionEnv, "fs-1")
