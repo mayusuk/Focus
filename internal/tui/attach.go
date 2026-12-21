@@ -42,6 +42,7 @@ type Attacher interface {
 type (
 	// attachChecked is what the check before an attach found.
 	attachChecked struct {
+		gen      int
 		id, name string
 		err      error
 	}
@@ -69,7 +70,8 @@ func (v *ProjectView) attachActions() []Action {
 }
 
 // attach checks the selected session can be attached to, off the UI
-// goroutine; receiveAttach attaches once it can.
+// goroutine; receiveAttach attaches once it can. While a check runs, a
+// second a is ignored, so a double tap attaches once.
 func (v *ProjectView) attach(m *Model) tea.Cmd {
 	r, ok := v.target(m, "attach to")
 	if !ok || refuse(m, "attach", r) {
@@ -80,13 +82,31 @@ func (v *ProjectView) attach(m *Model) tea.Cmd {
 		m.Fail("This Focus can't attach to sessions")
 		return nil
 	}
+	if v.attaching != "" {
+		return nil
+	}
 	id, name := r.sd.session.ID, label(r.sd.session)
+	v.attachGen++
+	v.attaching = id
+	gen := v.attachGen
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), AttachCheckTimeout)
 		defer cancel()
 		_, err := a.CheckAttach(ctx, id)
-		return attachChecked{id: id, name: name, err: err}
+		return attachChecked{gen: gen, id: id, name: name, err: err}
 	}
+}
+
+// stillWantsAttach reports whether the attach a check was for is still
+// what the developer wants: the Project view shows, in Normal mode with no
+// overlay, with that session selected. A check that comes back late, after
+// the developer moved on or started typing, must not take the terminal.
+func (v *ProjectView) stillWantsAttach(m *Model, id string) bool {
+	if m.Current().ID() != Project || m.Mode() != Normal || m.Overlay() != nil {
+		return false
+	}
+	r, ok := v.selectedSession()
+	return ok && r.sd.session.ID == id
 }
 
 // attachExec runs an attach while Bubble Tea has stepped aside. The host's
@@ -103,6 +123,14 @@ func (attachExec) SetStderr(io.Writer) {}
 func (v *ProjectView) receiveAttach(m *Model, msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case attachChecked:
+		if msg.gen != v.attachGen || v.attaching != msg.id {
+			return nil
+		}
+		v.attaching = ""
+		if msg.err == nil && !v.stillWantsAttach(m, msg.id) {
+			m.Inform(fmt.Sprintf("Didn't attach to %s: you moved on while Focus checked it. a tries again.", msg.name))
+			return nil
+		}
 		if msg.err != nil {
 			m.Fail(fmt.Sprintf("Can't attach to %s: %v", msg.name, msg.err))
 			return nil

@@ -99,6 +99,11 @@ type ProjectView struct {
 	// keep showing Starting… until it arrives, so they don't flash back
 	// into the backlog.
 	started map[string]string
+	// attaching is the session whose check before an attach is running,
+	// empty when none is, and attachGen counts the checks started, so a
+	// late one that isn't the latest is dropped.
+	attaching string
+	attachGen int
 
 	// peek is the peek panel's state.
 	peek peekState
