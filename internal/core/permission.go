@@ -130,6 +130,9 @@ type Hold struct {
 	ParentGone func() bool
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
+
+	// read reads a request; Store.GetRequest when nil. Tests make it fail.
+	read func(ctx context.Context, id string) (store.Request, error)
 }
 
 // Outcome is how a held request ended.
@@ -180,7 +183,11 @@ func (h *Hold) Wait(ctx context.Context, id string) (Outcome, error) {
 	for {
 		if n, err := h.Store.Changes(ctx); err == nil && n != seen {
 			seen = n
-			r, err := h.Store.GetRequest(ctx, id)
+			read := h.read
+			if read == nil {
+				read = h.Store.GetRequest
+			}
+			r, err := read(ctx, id)
 			switch {
 			case errors.Is(err, store.ErrNotFound):
 				// Gone with its session: nothing can answer it now.
@@ -190,8 +197,12 @@ func (h *Hold) Wait(ctx context.Context, id string) (Outcome, error) {
 					return out, nil
 				}
 			}
-			// Another read error: try again at the next tick; the deadline
-			// bounds how long.
+			if err != nil {
+				// Another read error: read again at the next tick, even
+				// if the counter has not moved by then; the deadline
+				// bounds how long.
+				seen = -1
+			}
 		}
 		select {
 		case <-ctx.Done():

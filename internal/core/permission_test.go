@@ -485,3 +485,36 @@ func TestWaitForARequestThatIsGone(t *testing.T) {
 		t.Errorf("outcome %+v, want a release", got)
 	}
 }
+
+// A request read that fails is tried again at the next tick, though no
+// write moved the change counter in between (#86 F2).
+func TestWaitRetriesAFailedRead(t *testing.T) {
+	f := newFixture(t, config.FinishPR)
+	f.prompt()
+	f.hold(permission("Bash", "req-1"))
+	if _, err := f.answer("req-1", true, ""); err != nil {
+		t.Fatal(err)
+	}
+	h := f.newHold(time.Hour)
+	var mu sync.Mutex
+	reads := 0
+	h.read = func(c context.Context, id string) (store.Request, error) {
+		mu.Lock()
+		reads++
+		n := reads
+		mu.Unlock()
+		if n == 1 {
+			return store.Request{}, errors.New("database is locked")
+		}
+		return f.st.GetRequest(c, id)
+	}
+	got := receive(t, f.waitAsync(ctx, h, "req-1"))
+	if !got.Answered || !got.Allow {
+		t.Errorf("outcome %+v, want the allow answer after the failed read", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if reads < 2 {
+		t.Errorf("request read %d times, want a second read after the failure", reads)
+	}
+}
