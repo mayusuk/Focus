@@ -67,6 +67,10 @@ type Options struct {
 	// WatchEvery and MessageFor override the timings; zero takes the
 	// defaults.
 	WatchEvery, MessageFor time.Duration
+	// KeyAction, when set, is told the name of each action a key runs, as
+	// it runs: the end-to-end suite checks that every action is reached by
+	// its key (SC-004). Actions run from the command line are not told.
+	KeyAction func(name string)
 }
 
 // Model is the TUI's Bubble Tea model.
@@ -74,6 +78,8 @@ type Model struct {
 	reg   *Registry
 	st    *store.Store
 	views map[ViewID]View
+	// keyAction is Options.KeyAction.
+	keyAction func(name string)
 	// order is the views in the order they were given.
 	order []ViewID
 	// stack is the router's history: the view shown is the last one.
@@ -124,13 +130,14 @@ func New(opts Options) (*Model, error) {
 		return nil, errors.New("tui: no views")
 	}
 	m := &Model{
-		st:     opts.Store,
-		views:  map[ViewID]View{},
-		focus:  map[ViewID]int{},
-		zoom:   map[ViewID]bool{},
-		now:    opts.Now,
-		every:  opts.WatchEvery,
-		msgFor: opts.MessageFor,
+		st:        opts.Store,
+		keyAction: opts.KeyAction,
+		views:     map[ViewID]View{},
+		focus:     map[ViewID]int{},
+		zoom:      map[ViewID]bool{},
+		now:       opts.Now,
+		every:     opts.WatchEvery,
+		msgFor:    opts.MessageFor,
 	}
 	if m.now == nil {
 		m.now = time.Now
@@ -416,6 +423,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	switch {
 	case a != nil:
 		m.pending = nil
+		if m.keyAction != nil {
+			m.keyAction(a.Name)
+		}
 		return a.Run(m)
 	case more:
 		m.pending = append(m.pending, k)

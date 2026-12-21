@@ -98,7 +98,8 @@ func (a *app) openTUI() int {
 		SendFailedCheck: a.tuiSendFailedCheck(paths, st, drivers, cfgs.get),
 	})
 	err = a.runTUI(ctx, tui.RunOptions{
-		Options:    tui.Options{Store: st, Views: tui.Views(projects, project, diffView)},
+		Options: tui.Options{Store: st, Views: tui.Views(projects, project, diffView),
+			KeyAction: actionLog(a.getenv(ActionLogEnv))},
 		Background: poll,
 		PID:        os.Getpid(),
 	})
@@ -107,4 +108,26 @@ func (a *app) openTUI() int {
 		return exitError
 	}
 	return exitOK
+}
+
+// ActionLogEnv names a file the TUI appends the name of each action a key
+// runs to, one per line. The end-to-end suite sets it to check that every
+// action is reached by its key (SC-004); unset, nothing is written.
+const ActionLogEnv = "FOCUS_ACTION_LOG"
+
+// actionLog returns what appends an action's name to the file at path, or
+// nil when path is empty. A write that fails is dropped: the log is the
+// suite's, and must never get in the developer's way.
+func actionLog(path string) func(name string) {
+	if path == "" {
+		return nil
+	}
+	return func(name string) {
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			return
+		}
+		defer f.Close()
+		_, _ = f.WriteString(name + "\n")
+	}
 }

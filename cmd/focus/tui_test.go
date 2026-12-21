@@ -104,6 +104,45 @@ func TestTUIOpensOnProjects(t *testing.T) {
 	}
 }
 
+// TestTUIActionLog: with FOCUS_ACTION_LOG set, the TUI appends the name of
+// each action a key runs to that file; unset, it is told of none.
+func TestTUIActionLog(t *testing.T) {
+	a, fake, _ := tuiApp(t, "")
+	if code := a.run(nil); code != exitOK {
+		t.Fatalf("exit code = %d, want 0; stderr %q", code, a.stderr)
+	}
+	if fake.opts.KeyAction != nil {
+		t.Error("without FOCUS_ACTION_LOG the TUI got a KeyAction")
+	}
+
+	log := filepath.Join(t.TempDir(), "actions.log")
+	t.Setenv(ActionLogEnv, log)
+	a, fake, _ = tuiApp(t, "")
+	if code := a.run(nil); code != exitOK {
+		t.Fatalf("exit code = %d, want 0; stderr %q", code, a.stderr)
+	}
+	if fake.opts.KeyAction == nil {
+		t.Fatal("with FOCUS_ACTION_LOG the TUI got no KeyAction")
+	}
+	fake.opts.KeyAction("down")
+	fake.opts.KeyAction("jump-next-blocked")
+	b, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(b), "down\njump-next-blocked\n"; got != want {
+		t.Errorf("the action log holds %q, want %q", got, want)
+	}
+}
+
+// actionLog drops a write it can't make rather than fail the key press.
+func TestActionLogIgnoresAFileItCannotWrite(t *testing.T) {
+	if actionLog("") != nil {
+		t.Error("actionLog(\"\") is not nil")
+	}
+	actionLog(filepath.Join(t.TempDir(), "no-such-dir", "actions.log"))("down")
+}
+
 // TestTUIHooksPatch: the TUI's hooks offer is focus hooks install's
 // change, and says so when Focus can't find its own path.
 func TestTUIHooksPatch(t *testing.T) {

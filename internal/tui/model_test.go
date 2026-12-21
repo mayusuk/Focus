@@ -181,6 +181,34 @@ func TestCommandLineRunsAnAction(t *testing.T) {
 	})
 }
 
+// KeyAction hears of each action a key runs, a key of two strokes once it
+// is finished, and not of keys typed in Insert mode or of an action the
+// command line runs.
+func TestKeyActionNamesWhatKeysRun(t *testing.T) {
+	var mu sync.Mutex
+	var heard []string
+	v := newListView(Projects, 10)
+	p := start(t, Options{Views: []View{v}, KeyAction: func(name string) {
+		mu.Lock()
+		defer mu.Unlock()
+		heard = append(heard, name)
+	}})
+	p.keys("j", "g", "g", "G", "/")
+	p.typeText("jk")
+	p.keys("enter", ":")
+	p.typeText("top")
+	p.keys("enter")
+	if got := selected(p, v.list); got != 0 {
+		t.Fatalf(":top: selected row %d, want 0", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{"down", "top", "bottom", "search", "command-line"}
+	if strings.Join(heard, " ") != strings.Join(want, " ") {
+		t.Errorf("KeyAction heard %q, want %q", heard, want)
+	}
+}
+
 func TestCommandLineErrors(t *testing.T) {
 	for _, tc := range []struct {
 		command, says string
