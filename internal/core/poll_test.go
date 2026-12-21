@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"runtime"
 	"strings"
@@ -26,6 +27,7 @@ type pollTracker struct {
 	listErr  map[string]error
 	tickets  map[tracker.TicketID]tracker.Ticket
 	getErr   error
+	getErrs  map[tracker.TicketID]error // per ticket, after getErr
 	listed   map[string]int
 	got      []tracker.TicketID
 	blocking bool // List waits for its context to end
@@ -55,6 +57,9 @@ func (f *pollTracker) Get(_ context.Context, _ config.Project, id tracker.Ticket
 	f.got = append(f.got, id)
 	if f.getErr != nil {
 		return tracker.Ticket{}, f.getErr
+	}
+	if err := f.getErrs[id]; err != nil {
+		return tracker.Ticket{}, err
 	}
 	t, ok := f.tickets[id]
 	if !ok {
@@ -365,6 +370,62 @@ func TestPollTicketsRereadsAnOpenTicketOffTheList(t *testing.T) {
 	}
 	if got := len(tr.Got()); got != n {
 		t.Errorf("a closed off-list ticket was read again (%d reads, was %d)", got, n)
+	}
+}
+
+// TestPollTicketsRateLimitKeepsAnOpenTicketOffTheList: once a Get in the
+// pass is rate limited, the later off-list tickets are not asked, and one
+// read OPEN before keeps its row, open and off the list (#95 F2, D5).
+func TestPollTicketsRateLimitKeepsAnOpenTicketOffTheList(t *testing.T) {
+	f := newFixture(t, config.FinishPR)
+	for _, n := range []int{2, 3} {
+		s := session(fmt.Sprintf("fs-%d", n), config.FinishPR)
+		s.TicketNumber = n
+		insert(t, f.st, s)
+	}
+	two := tracker.TicketID{Repo: "acme/demo", Number: 2}
+	three := tracker.TicketID{Repo: "acme/demo", Number: 3}
+	tr := newTracker()
+	tr.set("demo", openTickets("acme/demo", 1), nil)
+	tr.tickets[two] = tracker.Ticket{Repo: "acme/demo", Number: 2, Title: "two", State: "OPEN"}
+	tr.tickets[three] = tracker.Ticket{Repo: "acme/demo", Number: 3, Title: "three", State: "OPEN"}
+	p := f.poller(tr, "demo")
+	if err := p.pollTickets(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := tr.Got(); !reflect.DeepEqual(got, []tracker.TicketID{two, three}) {
+		t.Fatalf("first pass Get calls %v, want %v", got, []tracker.TicketID{two, three})
+	}
+
+	// #2's read is rate limited: #3 is not asked, and both rows stay.
+	tr.getErrs = map[tracker.TicketID]error{two: rateLimit}
+	before := len(tr.Got())
+	if err := p.pollTickets(ctx); !rateLimited(err) {
+		t.Errorf("pass error %v, want the rate limit", err)
+	}
+	if got := tr.Got()[before:]; !reflect.DeepEqual(got, []tracker.TicketID{two}) {
+		t.Errorf("rate-limited pass Get calls %v, want only %v", got, two)
+	}
+	for _, n := range []int{2, 3} {
+		tk, err := f.st.Ticket(ctx, "demo", "acme/demo", n)
+		if err != nil {
+			t.Fatalf("ticket %d after the rate limit: %v; want its row kept", n, err)
+		}
+		if tk.State != "OPEN" || !tk.OffList {
+			t.Errorf("ticket %d = %+v, want OPEN and off the list", n, tk)
+		}
+	}
+
+	// Negative: a ticket never read before has no row to keep. A third
+	// session on #4 after the limit gets none until a later pass reads it.
+	s := session("fs-4", config.FinishPR)
+	s.TicketNumber = 4
+	insert(t, f.st, s)
+	if err := p.pollTickets(ctx); !rateLimited(err) {
+		t.Errorf("pass error %v, want the rate limit", err)
+	}
+	if tk, err := f.st.Ticket(ctx, "demo", "acme/demo", 4); err == nil {
+		t.Errorf("ticket 4 = %+v, never read; want no row", tk)
 	}
 }
 
