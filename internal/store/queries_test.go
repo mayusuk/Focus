@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -403,6 +404,90 @@ func TestFailedFirstTicketRefreshIsRecorded(t *testing.T) {
 	}
 	if set, err := s.Tickets(ctx, "never"); err != nil || len(set.Tickets) != 0 || set.Error != "" {
 		t.Errorf("Tickets of an unknown project = %+v, %v", set, err)
+	}
+}
+
+// TestTicketSetReadsOneSnapshot commits a refresh, from another Store on the
+// same file, between a reader's read of the set's freshness and its read of
+// the tickets. The reader must see the set as it was before that write, not
+// the old error over the new tickets or the reverse. Its next read sees the
+// write.
+func TestTicketSetReadsOneSnapshot(t *testing.T) {
+	readers := []struct {
+		name string
+		read func(*Store) (TicketSet, error)
+	}{
+		{"Tickets", func(s *Store) (TicketSet, error) { return s.Tickets(ctx, "p") }},
+		{"Backlog", func(s *Store) (TicketSet, error) { return s.Backlog(ctx, "p") }},
+	}
+	writes := []struct {
+		name string
+		// setup leaves the project's set as the reader first sees it.
+		setup func(*Store) error
+		// write is the refresh that commits between the reader's reads.
+		write func(*Store) error
+	}{
+		{
+			name: "a good refresh after a failed one",
+			setup: func(s *Store) error {
+				if err := s.ReplaceTickets(ctx, "p", tickets(1, 2), t0.Add(-time.Hour)); err != nil {
+					return err
+				}
+				return s.RecordTicketError(ctx, "p", "rate limited", t0.Add(-time.Minute))
+			},
+			write: func(s *Store) error { return s.ReplaceTickets(ctx, "p", tickets(3), t0) },
+		},
+		{
+			name:  "a failed refresh after a good one",
+			setup: func(s *Store) error { return s.ReplaceTickets(ctx, "p", tickets(1, 2), t0.Add(-time.Hour)) },
+			write: func(s *Store) error { return s.RecordTicketError(ctx, "p", "rate limited", t0) },
+		},
+	}
+	for _, r := range readers {
+		for _, w := range writes {
+			t.Run(r.name+"/"+w.name, func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "focus.db")
+				reader, writer := open(t, path), open(t, path)
+				if err := w.setup(writer); err != nil {
+					t.Fatal(err)
+				}
+				before, err := r.read(reader)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				calls := 0
+				var writeErr error
+				reader.betweenReads = func() {
+					calls++
+					writeErr = w.write(writer)
+				}
+				during, err := r.read(reader)
+				reader.betweenReads = nil
+				if err != nil {
+					t.Fatal(err)
+				}
+				if calls != 1 || writeErr != nil {
+					t.Fatalf("the write between the reads ran %d times, error %v; want once, no error", calls, writeErr)
+				}
+				if !reflect.DeepEqual(during, before) {
+					t.Errorf("a write between the reads showed in the result:\n got %+v\nwant %+v (the set before it)", during, before)
+				}
+
+				after, err := r.read(reader)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if reflect.DeepEqual(after, before) {
+					t.Errorf("the next read missed the write: %+v", after)
+				}
+				for _, tk := range after.Tickets {
+					if tk.Error != after.Error {
+						t.Errorf("after the write, ticket %d's error %q differs from the set's %q", tk.Number, tk.Error, after.Error)
+					}
+				}
+			})
+		}
 	}
 }
 

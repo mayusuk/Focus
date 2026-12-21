@@ -118,8 +118,9 @@ func (s *Store) RecordTicketError(ctx context.Context, project, msg string, at t
 }
 
 // Tickets returns a project's cached tickets in board order, with when they
-// were fetched and the latest refresh error. It includes the tickets kept
-// for sessions' rows (OffList) and dispatched ones; Backlog leaves both out.
+// were fetched and the latest refresh error, all from one snapshot. It
+// includes the tickets kept for sessions' rows (OffList) and dispatched ones;
+// Backlog leaves both out.
 func (s *Store) Tickets(ctx context.Context, project string) (TicketSet, error) {
 	return s.ticketSet(ctx, project, `SELECT `+ticketColumns+` FROM tickets t WHERE t.project = ? ORDER BY t.position`)
 }
@@ -199,31 +200,41 @@ const inBacklog = `t.off_list = 0 AND NOT EXISTS (
 	WHERE s.project = t.project AND s.archived = 0 AND s.repo = t.repo AND s.ticket_number = t.number)`
 
 // ticketSet reads the set's freshness and the tickets query selects, which
-// takes the project as its one parameter.
+// takes the project as its one parameter. Both reads are in one read
+// transaction, so they see one snapshot. Otherwise a ReplaceTickets or
+// RecordTicketError that committed between them could give a set whose
+// Error disagrees with its tickets' (a stale error over a fresh set, say).
 func (s *Store) ticketSet(ctx context.Context, project, query string) (TicketSet, error) {
 	var set TicketSet
-	var fetched, failed sql.NullInt64
-	err := s.db.QueryRowContext(ctx,
-		`SELECT fetched_at, failed_at, error FROM ticket_refreshes WHERE project = ?`, project).
-		Scan(&fetched, &failed, &set.Error)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return TicketSet{}, fmt.Errorf("store: tickets of %s: %w", project, err)
-	}
-	set.FetchedAt, set.FailedAt = unstamp(fetched), unstamp(failed)
-
-	rows, err := s.db.QueryContext(ctx, query, project)
-	if err != nil {
-		return TicketSet{}, fmt.Errorf("store: tickets of %s: %w", project, err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		t, err := scanTicket(rows)
-		if err != nil {
-			return TicketSet{}, fmt.Errorf("store: tickets of %s: %w", project, err)
+	err := s.read(ctx, func(tx *sql.Tx) error {
+		var fetched, failed sql.NullInt64
+		err := tx.QueryRowContext(ctx,
+			`SELECT fetched_at, failed_at, error FROM ticket_refreshes WHERE project = ?`, project).
+			Scan(&fetched, &failed, &set.Error)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
 		}
-		set.Tickets = append(set.Tickets, t)
-	}
-	if err := rows.Err(); err != nil {
+		set.FetchedAt, set.FailedAt = unstamp(fetched), unstamp(failed)
+
+		if s.betweenReads != nil {
+			s.betweenReads()
+		}
+
+		rows, err := tx.QueryContext(ctx, query, project)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			t, err := scanTicket(rows)
+			if err != nil {
+				return err
+			}
+			set.Tickets = append(set.Tickets, t)
+		}
+		return rows.Err()
+	})
+	if err != nil {
 		return TicketSet{}, fmt.Errorf("store: tickets of %s: %w", project, err)
 	}
 	return set, nil
