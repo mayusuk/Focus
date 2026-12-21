@@ -39,6 +39,12 @@ var ErrSettingsChanged = errors.New("the settings file changed since Focus read 
 // Write applies the patch: it writes After to File, through a temporary file
 // and a rename, so the file is never half written. It refuses when the file
 // no longer matches Before. A patch with no change writes nothing.
+//
+// When File is a symbolic link, as a dotfiles manager such as GNU Stow,
+// chezmoi or home-manager leaves it, Write replaces the file the link points
+// to and keeps the link, so the change lands where the developer keeps their
+// settings. A link whose file Focus can't write, such as one into a
+// read-only Nix store, is left as it is, and the error says so.
 func (p SettingsPatch) Write() error {
 	if p.Err != nil {
 		return p.Err
@@ -58,7 +64,51 @@ func (p SettingsPatch) Write() error {
 		return fmt.Errorf("%s: %w", p.File, ErrSettingsChanged)
 	}
 
-	return writeAtomic(p.File, p.After, p.mode())
+	target, err := linkTarget(p.File)
+	if err != nil {
+		return err
+	}
+	if err := writeAtomic(target, p.After, p.mode()); err != nil {
+		if target != p.File {
+			return fmt.Errorf("%w. %s is a link to %s, which Focus couldn't replace, so it left both as they are: make the change where that file comes from", err, p.File, target)
+		}
+		return err
+	}
+	return nil
+}
+
+// maxLinks is how many symbolic links linkTarget follows before it gives up
+// on a loop, as macOS does (MAXSYMLINKS).
+const maxLinks = 32
+
+// linkTarget follows file through symbolic links to the path they end at,
+// which may not exist yet, as for a dangling link. A file that is not a link
+// is its own target. Only the last part of the path is followed: a rename
+// already goes through links among the directories above it, but replaces a
+// link that is the last part instead of the file it points to.
+func linkTarget(file string) (string, error) {
+	path := file
+	for range maxLinks {
+		info, err := os.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return path, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if info.Mode()&fs.ModeSymlink == 0 {
+			return path, nil
+		}
+		dest, err := os.Readlink(path)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(dest) {
+			dest = filepath.Join(filepath.Dir(path), dest)
+		}
+		path = dest
+	}
+	return "", fmt.Errorf("%s: too many levels of symbolic links", file)
 }
 
 // BackupSuffix ends the name of the copy Backup saves beside the settings
@@ -70,7 +120,9 @@ func (p SettingsPatch) BackupFile() string { return p.File + BackupSuffix }
 
 // Backup saves the file as the patch read it (Before) beside it, in
 // BackupFile, through a temporary file and a rename, replacing any earlier
-// backup. It returns the backup's path, or "" when there is nothing to save:
+// backup. When File is a symbolic link, the backup is a plain file beside
+// the link, not beside the file it points to, so a dotfiles repository never
+// gets Focus's backups. It returns the backup's path, or "" when there is nothing to save:
 // the file did not exist, or the patch changes nothing.
 func (p SettingsPatch) Backup() (string, error) {
 	if p.Err != nil {
