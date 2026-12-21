@@ -109,6 +109,207 @@ func TestSettingsPatchWrite(t *testing.T) {
 	}
 }
 
+// symlink makes link point at dest, as a dotfiles manager does.
+func symlink(t *testing.T, dest, link string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dest, link); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// assertLink fails unless link is still a symbolic link to dest.
+func assertLink(t *testing.T, link, dest string) {
+	t.Helper()
+	info, err := os.Lstat(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("%s is no longer a symbolic link (mode %v)", link, info.Mode())
+	}
+	if got, err := os.Readlink(link); err != nil || got != dest {
+		t.Errorf("%s links to %q, %v; want %q", link, got, err, dest)
+	}
+}
+
+// assertEntries fails unless dir holds exactly the named entries, so no
+// temporary file is left behind.
+func assertEntries(t *testing.T, dir string, want ...string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range entries {
+		got = append(got, e.Name())
+	}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("%s holds %q, want %q", dir, got, want)
+	}
+}
+
+// A settings file that a dotfiles manager links to its repository keeps its
+// link: Write replaces the file the link points to (F1 on change 73).
+func TestSettingsPatchWriteThroughSymlink(t *testing.T) {
+	home := t.TempDir()
+	dotfiles := filepath.Join(home, "dotfiles", "claude")
+	if err := os.MkdirAll(dotfiles, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(dotfiles, "settings.json")
+	writeFile(t, real, []byte(`{"a":1}`), 0o640)
+
+	for name, dest := range map[string]string{
+		"absolute link": real,
+		"relative link": filepath.Join("..", "dotfiles", "claude", "settings.json"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			writeFile(t, real, []byte(`{"a":1}`), 0o640)
+			claudeDir := filepath.Join(home, name, ".claude")
+			file := filepath.Join(claudeDir, "settings.json")
+			// The relative link is written from home/<name>/.claude.
+			if !filepath.IsAbs(dest) {
+				dest = filepath.Join("..", dest)
+			}
+			symlink(t, dest, file)
+
+			p := SettingsPatch{File: file, Before: []byte(`{"a":1}`), After: []byte(`{"a":1,"b":2}`)}
+			backup, err := p.Backup()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := p.Write(); err != nil {
+				t.Fatal(err)
+			}
+
+			assertLink(t, file, dest)
+			if got, _ := os.ReadFile(real); string(got) != `{"a":1,"b":2}` {
+				t.Errorf("the linked file = %s, want the change", got)
+			}
+			if got, _ := os.ReadFile(file); string(got) != `{"a":1,"b":2}` {
+				t.Errorf("read through the link = %s, want the change", got)
+			}
+			if info, err := os.Stat(real); err != nil || info.Mode().Perm() != 0o640 {
+				t.Errorf("the linked file's mode = %v, %v; want its own 0640", info.Mode().Perm(), err)
+			}
+			// The backup is a plain file beside the link, holding the file as
+			// it was, and the dotfiles directory gets nothing but its file.
+			if backup != file+BackupSuffix {
+				t.Errorf("Backup = %q, want %q", backup, file+BackupSuffix)
+			}
+			if info, err := os.Lstat(backup); err != nil || !info.Mode().IsRegular() {
+				t.Errorf("backup is not a plain file: %v, %v", info, err)
+			}
+			if b, _ := os.ReadFile(backup); string(b) != `{"a":1}` {
+				t.Errorf("backup = %s, want the file as read", b)
+			}
+			assertEntries(t, claudeDir, "settings.json", "settings.json"+BackupSuffix)
+			assertEntries(t, dotfiles, "settings.json")
+		})
+	}
+}
+
+// A link to a link is followed to the end, and a dangling link (its file
+// not made yet) gets its file made where it points.
+func TestSettingsPatchWriteThroughLinkChains(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "store", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(real), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, real, []byte(`{}`), 0o600)
+	middle := filepath.Join(dir, "middle.json")
+	symlink(t, filepath.Join("store", "settings.json"), middle)
+	file := filepath.Join(dir, ".claude", "settings.json")
+	symlink(t, middle, file)
+
+	p := SettingsPatch{File: file, Before: []byte(`{}`), After: []byte(`{"hooks":{}}`)}
+	if err := p.Write(); err != nil {
+		t.Fatal(err)
+	}
+	assertLink(t, file, middle)
+	assertLink(t, middle, filepath.Join("store", "settings.json"))
+	if got, _ := os.ReadFile(real); string(got) != `{"hooks":{}}` {
+		t.Errorf("the file at the end of the links = %s", got)
+	}
+
+	dangling := filepath.Join(dir, "dangling", "settings.json")
+	missing := filepath.Join(dir, "not-yet", "settings.json")
+	symlink(t, missing, dangling)
+	p = SettingsPatch{File: dangling, After: []byte("{}\n")}
+	if err := p.Write(); err != nil {
+		t.Fatal(err)
+	}
+	assertLink(t, dangling, missing)
+	if got, _ := os.ReadFile(missing); string(got) != "{}\n" {
+		t.Errorf("the dangling link's file = %q", got)
+	}
+}
+
+// A link Focus can't write through, as into a read-only Nix store, is left
+// as it is, and the error names the link and its file.
+func TestSettingsPatchWriteReadOnlyLinkTarget(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into read-only directories")
+	}
+	dir := t.TempDir()
+	store := filepath.Join(dir, "nix", "store")
+	if err := os.MkdirAll(store, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(store, "settings.json")
+	writeFile(t, real, []byte(`{}`), 0o444)
+	if err := os.Chmod(store, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(store, 0o700) })
+	claudeDir := filepath.Join(dir, ".claude")
+	file := filepath.Join(claudeDir, "settings.json")
+	symlink(t, real, file)
+
+	p := SettingsPatch{File: file, Before: []byte(`{}`), After: []byte(`{"hooks":{}}`)}
+	err := p.Write()
+	if err == nil {
+		t.Fatal("Write through a link into a read-only directory succeeded")
+	}
+	if !errors.Is(err, os.ErrPermission) {
+		t.Errorf("Write = %v, want the permission error kept", err)
+	}
+	for _, want := range []string{file, real, "is a link to", "left both as they are"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q doesn't say %q", err, want)
+		}
+	}
+	assertLink(t, file, real)
+	if got, _ := os.ReadFile(real); string(got) != `{}` {
+		t.Errorf("the linked file = %s", got)
+	}
+	assertEntries(t, claudeDir, "settings.json")
+	assertEntries(t, store, "settings.json")
+}
+
+func TestSettingsPatchWriteLinkLoop(t *testing.T) {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a.json"), filepath.Join(dir, "b.json")
+	symlink(t, b, a)
+	symlink(t, a, b)
+	if _, err := linkTarget(a); err == nil || !strings.Contains(err.Error(), "too many levels of symbolic links") {
+		t.Errorf("linkTarget = %v, want a loop error", err)
+	}
+	// Write reads the file first, so a loop fails there and writes nothing.
+	p := SettingsPatch{File: a, After: []byte(`{}`)}
+	if err := p.Write(); err == nil {
+		t.Error("Write through a loop of links succeeded")
+	}
+	assertLink(t, a, b)
+	assertLink(t, b, a)
+}
+
 func TestSettingsPatchWriteNewFile(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "new", ".claude", "settings.json")
 	p := SettingsPatch{File: file, After: []byte("{}\n")}
