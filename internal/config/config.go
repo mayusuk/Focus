@@ -422,13 +422,18 @@ func git(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(out.String()), nil
 }
 
-// samePath compares two paths after resolving symbolic links, since a
-// temporary folder on macOS lives under /var, a link to /private/var.
+// samePath reports whether two paths name the same file or folder on disk.
+// It compares the files themselves, not the strings, so it sees through
+// symbolic links (a temporary folder on macOS lives under /var, a link to
+// /private/var) and through letter case on a case-insensitive filesystem,
+// such as macOS's default APFS, where git reports the folder's case on disk
+// rather than the case the user typed. When either path can't be read, it
+// compares the cleaned paths.
 func samePath(a, b string) bool {
-	ra, errA := filepath.EvalSymlinks(a)
-	rb, errB := filepath.EvalSymlinks(b)
+	ia, errA := os.Stat(a)
+	ib, errB := os.Stat(b)
 	if errA != nil || errB != nil {
 		return filepath.Clean(a) == filepath.Clean(b)
 	}
-	return ra == rb
+	return os.SameFile(ia, ib)
 }
