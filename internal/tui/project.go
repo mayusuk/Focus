@@ -94,6 +94,11 @@ type ProjectView struct {
 	// session a dispatch made.
 	starting  map[string]bool
 	selectKey string
+	// started holds the tickets whose dispatch made a session that the
+	// view's data doesn't have yet, with that session's ID. Their rows
+	// keep showing Starting… until it arrives, so they don't flash back
+	// into the backlog.
+	started map[string]string
 
 	// peek is the peek panel's state.
 	peek peekState
@@ -268,6 +273,15 @@ func (v *ProjectView) Show(data any) {
 		return
 	}
 	v.data, v.loaded = d, true
+	for key, id := range v.started {
+		for _, s := range d.sessions {
+			if s.session.ID == id {
+				delete(v.started, key)
+				delete(v.starting, key)
+				break
+			}
+		}
+	}
 	v.setRows()
 }
 

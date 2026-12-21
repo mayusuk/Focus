@@ -494,7 +494,8 @@ func TestDispatchStarting(t *testing.T) {
 	p, v, f := startDispatch(t, dispatchSetup{status: readyClaude,
 		do: func(ctx context.Context, st *store.Store, n int, req core.DispatchRequest) (core.Dispatched, error) {
 			<-release
-			return core.Dispatched{Session: dispatchedSession(n, req, "working")}, nil
+			stored, err := st.InsertSession(ctx, dispatchedSession(n, req, "working"))
+			return core.Dispatched{Session: stored}, err
 		}})
 	selectRow(p, v, "ticket:acme/api#3")
 	p.keys("d", "enter")
@@ -515,6 +516,47 @@ func TestDispatchStarting(t *testing.T) {
 	if s := p.screen(); strings.Contains(s, "Starting…") {
 		t.Errorf("still starting:\n%s", s)
 	}
+}
+
+// TestDispatchStaysStartingUntilTheSessionShows: once a dispatch is done,
+// its ticket's row keeps saying Starting… until the view's data has the new
+// session, so it doesn't flash back into the backlog in between.
+func TestDispatchStaysStartingUntilTheSessionShows(t *testing.T) {
+	p, v, _ := startDispatch(t, dispatchSetup{status: readyClaude})
+	p.look(func(m *Model) {
+		t3 := dispatchTicket{id: tracker.TicketID{Repo: "acme/api", Number: 3}}
+		v.starting = map[string]bool{t3.key(): true}
+		before := v.data
+		starting := func() bool {
+			for _, r := range v.list.Rows() {
+				if tr, ok := r.(ticketRow); ok && tr.t.Number == 3 {
+					return tr.starting
+				}
+			}
+			return false
+		}
+		v.setRows()
+		if !starting() {
+			t.Fatal("#3 isn't a Starting… row in the backlog to begin with")
+		}
+		v.dispatched(m, dispatchDone{ticket: t3, agent: "claude",
+			out: core.Dispatched{Session: store.Session{ID: "fs-9", Project: v.Project(), Agent: "claude", Branch: "pr-#3"}}})
+		if !starting() {
+			t.Error("the row went back to the backlog before the reload")
+		}
+		// Data read before the session was stored still has it starting.
+		v.Show(before)
+		if !starting() {
+			t.Error("data without the new session cleared Starting…")
+		}
+		after := before
+		after.sessions = append(append([]sessionData(nil), before.sessions...),
+			sessionData{session: store.Session{ID: "fs-9", Project: v.Project(), State: "working"}})
+		v.Show(after)
+		if len(v.starting) != 0 || len(v.started) != 0 {
+			t.Errorf("starting %v, started %v after the session showed", v.starting, v.started)
+		}
+	})
 }
 
 // TestDispatchWithoutConfigOrDispatcher: d says why it can't open the
