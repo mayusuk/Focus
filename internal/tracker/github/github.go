@@ -230,9 +230,9 @@ type viewedIssue struct {
 }
 
 // readRepos lists each repo's open issues and merges them newest first. A
-// repo with GitHub Issues turned off adds none. Two names for one repo (an old name GitHub redirects to the new one)
-// return the same issues; each is listed once, matched by URL, under the
-// first name that returned it.
+// repo with GitHub Issues turned off adds none. Two names for one repo (an
+// old name GitHub redirects to the new one) return the same issues; each is
+// listed once, matched by URL, under the first name that returned it.
 func (t *Tracker) readRepos(ctx context.Context, repos []string) ([]tracker.Ticket, error) {
 	limit := t.Limit
 	if limit <= 0 {
