@@ -1,0 +1,142 @@
+[
+  {
+    "file": "user-prompt-submit.json",
+    "source": "hand-built",
+    "from": "Codex 0.179's user-prompt-submit.command.input schema, every required field",
+    "want": {"hook": "UserPromptSubmit", "kind": "TurnStarted", "message": "Work on acme/api#24: the login page redirects forever."}
+  },
+  {
+    "file": "pre-tool-use.json",
+    "source": "hand-built",
+    "from": "Codex 0.179's pre-tool-use.command.input schema, for its Bash tool, with the optional workspace_roots",
+    "want": {"hook": "PreToolUse", "kind": "ToolStarted", "tool": "Bash", "request_id": "call_6f1d2e8a4c77"}
+  },
+  {
+    "file": "post-tool-use.json",
+    "source": "hand-built",
+    "from": "Codex 0.179's post-tool-use.command.input schema, for its apply_patch tool",
+    "want": {"hook": "PostToolUse", "kind": "ToolEnded", "tool": "apply_patch", "request_id": "call_7c229b3e5f1d"}
+  },
+  {
+    "file": "stop.json",
+    "source": "hand-built",
+    "from": "Codex 0.179's stop.command.input schema",
+    "want": {"hook": "Stop", "kind": "TurnEnded", "message": "Opened PR #24: the redirect now checks the session first.\nTests pass."}
+  },
+  {
+    "file": "stop-no-message.json",
+    "source": "hand-built",
+    "from": "Codex 0.179's stop.command.input schema, with last_assistant_message null, as the schema allows",
+    "want": {"hook": "Stop", "kind": "TurnEnded"}
+  },
+  {
+    "file": "interrupt.json",
+    "source": "hand-built",
+    "from": "Codex 0.179's interrupt.command.input schema: the developer stopped the turn",
+    "want": {"hook": "Interrupt", "kind": "TurnEnded"}
+  },
+  {
+    "file": "permission-request-bash.json",
+    "source": "hand-built",
+    "from": "The R1 spike's codex-permission-request.json, brought up to Codex 0.179's permission-request.command.input schema (permission_mode added)",
+    "want": {"hook": "PermissionRequest", "kind": "PermissionRequest", "tool": "Bash", "request_id": "generated"}
+  },
+  {
+    "file": "permission-request-bash.json",
+    "source": "hand-built",
+    "from": "The same payload, with the event name given by the caller as well",
+    "event": "PermissionRequest",
+    "want": {"hook": "PermissionRequest", "kind": "PermissionRequest", "tool": "Bash", "request_id": "generated"}
+  },
+  {
+    "file": "permission-request-apply-patch.json",
+    "source": "hand-built",
+    "from": "Codex 0.179's permission-request.command.input schema for its apply_patch tool, asked by a subagent (agent_id, agent_type)",
+    "want": {"hook": "PermissionRequest", "kind": "PermissionRequest", "tool": "apply_patch", "request_id": "generated"}
+  },
+  {
+    "file": "post-model-request-usage-limit.json",
+    "source": "hand-built",
+    "from": "Codex 0.179's model-request.command.input schema, failed with UsageLimitReachedError's message for a Pro plan (codex-rs/protocol/src/error.rs)",
+    "want": {"hook": "PostModelRequest", "kind": "LimitOrLogin", "limit": "usage limit", "message": "You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at 3:00 PM."}
+  },
+  {
+    "file": "post-model-request-login-expired.json",
+    "source": "hand-built",
+    "from": "Codex 0.179's model-request.command.input schema, failed with the expired refresh token message (codex-rs/login/src/auth/manager.rs)",
+    "want": {"hook": "PostModelRequest", "kind": "LimitOrLogin", "limit": "login expired", "message": "Your access token could not be refreshed because your refresh token has expired. Please log out and sign in again."}
+  },
+  {
+    "file": "post-model-request-spend-cap.json",
+    "source": "hand-built",
+    "from": "Codex 0.179's model-request.command.input schema, failed with the workspace spend cap message (codex-rs/protocol/src/error.rs)",
+    "want": {"hook": "PostModelRequest", "kind": "LimitOrLogin", "limit": "billing", "message": "You hit your spend cap set in your workspace. Increase your spend cap to continue."}
+  },
+  {
+    "file": "post-model-request-rate-limit.json",
+    "source": "hand-built",
+    "from": "Codex 0.179's model-request.command.input schema, failed with a rate limit Codex retries on its own (CodexErr::RateLimitExceeded), which is no limit or login",
+    "want": {"hook": "PostModelRequest", "kind": "", "message": "rate limit exceeded: Rate limit reached for gpt-6.3-astra. Please try again in 2s."}
+  },
+  {
+    "file": "post-model-request-completed.json",
+    "source": "hand-built",
+    "from": "Codex 0.179's model-request.command.input schema, a completed request with token usage, which the rules don't read",
+    "want": {"hook": "PostModelRequest", "kind": ""}
+  },
+  {
+    "file": "session-end.json",
+    "source": "hand-built",
+    "from": "Codex 0.179's session-end.command.input schema, whose only reason is \"other\"",
+    "want": {"hook": "SessionEnd", "kind": "Exit", "exit": "clean"}
+  },
+  {
+    "file": "unknown-event.json",
+    "source": "hand-built",
+    "from": "PostCompact, an event Focus doesn't hook, whose fields reuse known names with other types; it is kept as a raw event",
+    "want": {"hook": "PostCompact", "kind": ""}
+  },
+  {
+    "file": "malformed-truncated.json",
+    "source": "hand-built",
+    "from": "A payload cut off mid-string",
+    "error": true
+  },
+  {
+    "file": "malformed-wrong-event.json",
+    "source": "hand-built",
+    "from": "A PreToolUse payload given to the PermissionRequest event",
+    "event": "PermissionRequest",
+    "error": true
+  },
+  {
+    "file": "malformed-no-session.json",
+    "source": "hand-built",
+    "from": "A Stop payload without session_id",
+    "error": true
+  },
+  {
+    "file": "malformed-no-tool-name.json",
+    "source": "hand-built",
+    "from": "A PermissionRequest payload without tool_name",
+    "error": true
+  },
+  {
+    "file": "malformed-wrong-type.json",
+    "source": "hand-built",
+    "from": "A PreToolUse payload whose tool_name is a number",
+    "error": true
+  },
+  {
+    "file": "malformed-trailing-data.json",
+    "source": "hand-built",
+    "from": "Two JSON objects where one is expected",
+    "error": true
+  },
+  {
+    "file": "malformed-not-object.json",
+    "source": "hand-built",
+    "from": "A JSON array where an object is expected",
+    "error": true
+  }
+]
