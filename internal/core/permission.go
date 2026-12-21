@@ -296,18 +296,17 @@ func Answer(ctx context.Context, st *store.Store, drivers Drivers, requestID str
 }
 
 // Release releases every permission request session id holds, as Focus
-// does before it attaches, so the agent shows its own dialog for each. Each
-// gets a permission-released event, and the session is recomputed. It
-// returns the request IDs it released; none means nothing was held.
+// does before it attaches, so the agent shows its own dialog for each. It
+// records no event: the agent's dialog still waits on the developer, so the
+// session stays Blocked: permission (rule 5), as after a release the hook
+// makes itself, until the tool event that follows the developer's answer in
+// the dialog. The recompute marks the requests no longer held, so the panel
+// says to attach. It returns the request IDs it released; none means
+// nothing was held.
 func Release(ctx context.Context, st *store.Store, drivers Drivers, id string, at time.Time) ([]string, error) {
 	ids, err := st.ReleaseHeld(ctx, id, store.RequestKindPermission, at)
 	if err != nil || len(ids) == 0 {
 		return nil, err
-	}
-	for _, rid := range ids {
-		if _, err := st.AppendEvent(ctx, FocusEvent(id, rules.KindPermissionReleased, Details{RequestID: rid}, at)); err != nil {
-			return ids, err
-		}
 	}
 	_, err = Recompute(ctx, st, drivers, id, at)
 	return ids, err

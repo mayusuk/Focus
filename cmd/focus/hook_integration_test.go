@@ -524,7 +524,8 @@ wait
 		t.Fatalf("Release = %v, %v; want %s", ids, err, w.RequestID)
 	}
 	r.waitOutput("Allow Bash? (y/n)", 1)
-	r.expect(itWorking, nil)
+	// The agent's own dialog waits: still Blocked: permission, not held.
+	r.expect(itPerm, func(_ store.Session, w core.Waiting, _ []store.Event) bool { return w.Tool == "Bash" && !w.Held })
 	if _, err := core.Answer(context.Background(), r.st, nil, w.RequestID, true, "", time.Now()); err == nil {
 		t.Error("an answer after the release succeeded")
 	}

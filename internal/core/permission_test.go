@@ -446,23 +446,35 @@ func TestReleaseLetsEveryHeldRequestGo(t *testing.T) {
 			t.Errorf("outcome %+v, want released by Focus", got)
 		}
 	}
-	// The developer attaches and answers in the agent's own dialog.
-	f.wantStatus(working)
-	var released []string
+	// The agent's own dialog now waits on the developer: still Blocked:
+	// permission, but not held, so the panel says to attach (#86 F1).
+	if w := f.wantStatus(perm); w.Held {
+		t.Errorf("waiting %+v after the release, want not held", w)
+	}
 	evs, _ := f.st.EventsSince(ctx, f.id, time.Time{})
 	for _, e := range evs {
 		if e.Kind == "permission-released" {
-			var d Details
-			_ = json.Unmarshal(e.Details, &d)
-			released = append(released, d.RequestID)
+			t.Errorf("Release recorded a %s event", e.Kind)
 		}
-	}
-	if len(released) != 2 || released[0] != "req-a" || released[1] != "req-b" {
-		t.Errorf("released events for %v, want req-a and req-b", released)
 	}
 	if ids, err := Release(ctx, f.st, f.hook.Drivers, f.id, f.clock.Now()); err != nil || len(ids) != 0 {
 		t.Errorf("a second Release = %v, %v; want nothing", ids, err)
 	}
+}
+
+// TestAnsweredInTheAgentsDialog: after a release, the tool event that
+// follows the developer's answer in the agent's own dialog clears the
+// permission.
+func TestAnsweredInTheAgentsDialog(t *testing.T) {
+	f := newFixture(t, config.FinishPR)
+	f.prompt()
+	f.hold(permission("Bash", "req-1"))
+	if _, err := Release(ctx, f.st, f.hook.Drivers, f.id, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	f.wantStatus(perm)
+	f.agent(tool("Bash"))
+	f.wantStatus(working)
 }
 
 // TestAHeldRowOutlivedByTheTurn: a held row whose hook died without
