@@ -194,7 +194,9 @@ func checkPR(pr codehost.PullRequest) error {
 // named check. For a GitHub Actions check it is the failed steps' log from
 // gh run view --log-failed, cut to its last LogLines lines; for any other
 // check, a line saying its log isn't available from Focus. Either way it
-// starts with the check's name, conclusion and URL.
+// starts with the check's name, conclusion and URL. A job that failed in a
+// run still in progress has no log yet, since gh gives a run's logs only
+// once it is complete: that is an error wrapping codehost.ErrLogNotReady.
 func (h *Host) FailedCheckLog(ctx context.Context, pr codehost.PullRequest, check string) (string, error) {
 	what := fmt.Sprintf("read the log of check %q on %s#%d", check, pr.Repo, pr.Number)
 	c, err := findCheck(pr, check)
@@ -216,6 +218,11 @@ func (h *Host) FailedCheckLog(ctx context.Context, pr codehost.PullRequest, chec
 	}
 	args = append(args, "--log-failed", "--repo", run.Repo)
 	out, err := h.run(ctx, what, "the run's logs may have expired; open the check's page", args...)
+	if stillRunning(err) {
+		return "", fmt.Errorf("%s: %w: its workflow run is still in progress, and GitHub gives the run's logs "+
+			"once every job in it has finished; try again then, or open the check's page: %s",
+			what, codehost.ErrLogNotReady, c.URL)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -237,6 +244,19 @@ func (h *Host) FailedCheckLog(ctx context.Context, pr codehost.PullRequest, chec
 		b.WriteByte('\n')
 	}
 	return b.String(), nil
+}
+
+// stillRunning reports whether err is gh run view refusing --log-failed
+// because the job, or the run it is in, hasn't finished. gh 2.86.0 says
+// "run N is still in progress; logs will be available when it is
+// complete", or the same of "job N", and exits 1.
+func stillRunning(err error) bool {
+	var ge *ghcli.Error
+	if !errors.As(err, &ge) {
+		return false
+	}
+	low := strings.ToLower(ge.Detail)
+	return strings.Contains(low, "is still in progress") && strings.Contains(low, "logs will be available")
 }
 
 // findCheck finds pr's check named name. When several share the name (the
