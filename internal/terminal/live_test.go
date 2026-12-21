@@ -17,7 +17,14 @@ import (
 //	FOCUS_LIVE=1 go test -run Live -v ./internal/terminal/
 //
 // The first run may show macOS's Automation prompt for the app that ran the
-// test; allow it. Switch to another app within the pause to see the raise.
+// test; allow it. During the pause, set up what the raise must undo, and run
+// it once for each case, in each terminal:
+//
+//   - with two windows of two or more tabs each: select another tab in this
+//     window, then bring the other window to the front;
+//   - the same, then minimise this window.
+//
+// The raise must show this tab, and leave the other window's tab as it was.
 func TestLiveRaise(t *testing.T) {
 	if os.Getenv("FOCUS_LIVE") != "1" {
 		t.Skip("set FOCUS_LIVE=1 to raise the terminal running the test")
@@ -43,8 +50,8 @@ func TestLiveRaise(t *testing.T) {
 	t.Logf("this test runs in %+v", w)
 
 	m := New(ConfigITerm2)
-	t.Log("switch to another app now; the terminal comes back in 3 seconds")
-	time.Sleep(3 * time.Second)
+	t.Log("switch tab, window or app now; this tab comes back in 10 seconds")
+	time.Sleep(10 * time.Second)
 	if err := m.Raise(w); err != nil {
 		t.Fatalf("Raise: %v", err)
 	}

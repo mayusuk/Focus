@@ -6,6 +6,11 @@ package terminal
 // They name each terminal by its bundle ID. A script that tells iTerm2
 // anything compiles only where iTerm2 is installed, so callers check first.
 
+// The raise scripts walk the windows, but act on the match only through
+// `window id wid` and positions inside that window. A loop variable such as w
+// is a reference by position ("item 2 of windows"), looked up again on each
+// use, and unminimising or selecting a window changes the windows' order.
+
 // The replies of the raise scripts.
 const (
 	replyRaised     = "raised"
@@ -22,15 +27,20 @@ var raiseITermScript = []string{
 	`if not (application id "com.googlecode.iterm2" is running) then return "not running"`,
 	`tell application id "com.googlecode.iterm2"`,
 	`repeat with w in windows`,
-	`repeat with t in tabs of w`,
+	`set wid to id of w`,
+	`set tabNo to 0`,
+	`repeat with t in tabs of window id wid`,
+	`set tabNo to tabNo + 1`,
+	`set sessionNo to 0`,
 	`repeat with s in sessions of t`,
+	`set sessionNo to sessionNo + 1`,
 	`if (id of s as text) is sid then`,
 	`try`,
-	`if miniaturized of w then set miniaturized of w to false`,
+	`if miniaturized of window id wid then set miniaturized of window id wid to false`,
 	`end try`,
-	`select w`,
-	`tell t to select`,
-	`tell s to select`,
+	`select window id wid`,
+	`tell tab tabNo of window id wid to select`,
+	`tell session sessionNo of tab tabNo of window id wid to select`,
 	`activate`,
 	`return "raised"`,
 	`end if`,
@@ -51,13 +61,16 @@ var raiseTerminalScript = []string{
 	`if not (application id "com.apple.Terminal" is running) then return "not running"`,
 	`tell application id "com.apple.Terminal"`,
 	`repeat with w in windows`,
-	`repeat with t in tabs of w`,
+	`set wid to id of w`,
+	`set tabNo to 0`,
+	`repeat with t in tabs of window id wid`,
+	`set tabNo to tabNo + 1`,
 	`if (tty of t) is ttyPath then`,
 	`try`,
-	`if miniaturized of w then set miniaturized of w to false`,
+	`if miniaturized of window id wid then set miniaturized of window id wid to false`,
 	`end try`,
-	`set selected tab of w to t`,
-	`set index of w to 1`,
+	`set selected tab of window id wid to tab tabNo of window id wid`,
+	`set index of window id wid to 1`,
 	`activate`,
 	`return "raised"`,
 	`end if`,

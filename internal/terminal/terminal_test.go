@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -41,6 +42,33 @@ func TestRaiseTerminalTTYIsOnlyInArgv(t *testing.T) {
 			t.Fatalf("calls = %+v, want one", f.calls)
 		}
 		assertValuesOnlyInArgv(t, f.calls[0], raiseTerminalScript, []string{tty}, tty)
+	}
+}
+
+// Unminimising or selecting a window reorders the windows, and the loop
+// variables are references by position, so once the match is found a raise
+// script may use only the window's ID and positions inside that window.
+func TestRaiseScriptsPinTheWindow(t *testing.T) {
+	loopVar := regexp.MustCompile(`\b[wts]\b`)
+	for _, tt := range []struct {
+		name   string
+		script []string
+		match  string
+	}{
+		{"iTerm2", raiseITermScript, `if (id of s as text) is sid then`},
+		{"Terminal.app", raiseTerminalScript, `if (tty of t) is ttyPath then`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pin, match := slices.Index(tt.script, `set wid to id of w`), slices.Index(tt.script, tt.match)
+			if pin < 0 || match < pin {
+				t.Fatalf("the window's ID is read at line %d and the match is at line %d, want the ID first", pin, match)
+			}
+			for _, l := range tt.script[match+1:] {
+				if loopVar.MatchString(l) {
+					t.Errorf("%q uses a loop variable after the match", l)
+				}
+			}
+		})
 	}
 }
 
@@ -244,6 +272,30 @@ func TestOpenFocusInTerminal(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Variables go through env, so a value with a space still reaches Focus.
+func TestOpenFocusEnvironmentThroughEnv(t *testing.T) {
+	const home = "/Users/dev/My Focus"
+	f := &fakeRun{}
+	args := []string{"env", "FOCUS_HOME=" + home, "/bin/sh", "-c", `printf '%s|%s' "$FOCUS_HOME" "$1"`, "focus", "s 1"}
+	if err := mac(f, ConfigITerm2, true).OpenFocus(args); err != nil {
+		t.Fatalf("OpenFocus: %v", err)
+	}
+	if len(f.calls) != 1 {
+		t.Fatalf("calls = %+v, want one", f.calls)
+	}
+	_, argv := f.calls[0].script()
+	if len(argv) != 1 {
+		t.Fatalf("argv = %q, want one command line", argv)
+	}
+	out, err := exec.Command("/bin/sh", "-c", argv[0]).CombinedOutput()
+	if err != nil {
+		t.Fatalf("sh -c %q: %v\n%s", argv[0], err, out)
+	}
+	if got, want := string(out), home+"|s 1"; got != want {
+		t.Errorf("the command printed %q, want %q", got, want)
 	}
 }
 

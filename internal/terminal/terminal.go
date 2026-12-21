@@ -233,6 +233,11 @@ func (m *Mac) Raise(w WindowRef) error {
 // OpenFocus opens a new window in OpenApp that runs args, the command line
 // that starts Focus, shell-quoted into one line. In iTerm2 the window that
 // iTerm2 opens at launch is reused when it wasn't running.
+//
+// args[0] is the program. Pass environment variables through env, as in
+// {"env", "FOCUS_HOME=...", "<focus>", "--open", "<session>"}: each argument
+// is quoted as a whole word, so a leading FOCUS_HOME=... whose value needs
+// quotes would be read as the name of the command.
 func (m *Mac) OpenFocus(args []string) error {
 	if len(args) == 0 {
 		return errors.New("terminal: open Focus: no command")
