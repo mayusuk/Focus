@@ -128,6 +128,11 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	u.press("D")
 	u.waitStatus("shop › Diff #7")
 	u.waitText("PR #31 · open")
+	// The header shows from the store at once; the PR's diff, and so its
+	// file list, comes in its own command. Enter before it does selects
+	// nothing.
+	u.waitText("README.md")
+	u.waitText("fakeagent.txt")
 	u.press("enter")
 	u.waitText("# api, with a store")
 	u.press("]")
