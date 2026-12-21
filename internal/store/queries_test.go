@@ -721,3 +721,50 @@ func TestUI(t *testing.T) {
 		t.Error("PutUI without a pid succeeded")
 	}
 }
+
+func TestLatestText(t *testing.T) {
+	s := newStore(t)
+	for _, id := range []string{"s", "other"} {
+		if _, err := s.InsertSession(ctx, Session{ID: id, Project: "p"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add := func(session string, at time.Time, details string) {
+		t.Helper()
+		if _, err := s.AppendEvent(ctx, Event{Session: session, Time: at, Source: SourceAgent, Kind: "x", Details: json.RawMessage(details)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	latest := func(since time.Time) string {
+		t.Helper()
+		v, err := s.LatestText(ctx, "s", since, "transcript_path")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if got := latest(time.Time{}); got != "" {
+		t.Errorf("with no events: %q, want empty", got)
+	}
+	add("s", t0, `{"transcript_path":"/a.jsonl"}`)
+	add("s", t0.Add(time.Second), `{"transcript_path":"/b.jsonl"}`)
+	add("s", t0.Add(2*time.Second), `{"tool":"Bash"}`)              // names none
+	add("s", t0.Add(3*time.Second), `{"transcript_path":""}`)       // empty
+	add("s", t0.Add(4*time.Second), `{"transcript_path":7}`)        // not text
+	add("other", t0.Add(5*time.Second), `{"transcript_path":"/o"}`) // another session
+	if got := latest(time.Time{}); got != "/b.jsonl" {
+		t.Errorf("latest = %q, want /b.jsonl", got)
+	}
+	if got := latest(t0.Add(time.Second)); got != "/b.jsonl" {
+		t.Errorf("since the second event = %q, want /b.jsonl (at or after since)", got)
+	}
+	if got := latest(t0.Add(time.Second + time.Nanosecond)); got != "" {
+		t.Errorf("since after the last path = %q, want empty", got)
+	}
+	// Two events at the same time: the later one wins.
+	add("s", t0.Add(6*time.Second), `{"transcript_path":"/c.jsonl"}`)
+	add("s", t0.Add(6*time.Second), `{"transcript_path":"/d.jsonl"}`)
+	if got := latest(time.Time{}); got != "/d.jsonl" {
+		t.Errorf("latest of two at one time = %q, want /d.jsonl", got)
+	}
+}
