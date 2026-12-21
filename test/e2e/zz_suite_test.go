@@ -167,15 +167,18 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	u.press("esc")
 	u.waitGone("Diff #7")
 
-	// s stops the session, m marks it done, and Ctrl-D asks before a
-	// second session; Esc cancels the picker.
+	// s asks before it stops the session, and anything but y stops nothing;
+	// m marks it done, and Ctrl-D asks before a second session; Esc cancels
+	// the picker. The tour doesn't stop the session for real: stop works on
+	// anything but Stopped and Done, and a session the developer stopped
+	// stays Stopped when marked done (the spec's state rules, 1 before 2),
+	// so one session can't take both.
 	u.find("#7 Add the store")
 	u.press("s")
 	u.waitText("Stop #7? Its worktree and branch stay. [y/N]")
-	u.typeText("y")
+	u.typeText("n")
 	u.press("enter")
-	u.waitStatus("Stopped #7; its worktree and branch stay")
-	u.waitSession(waitDeadline, 7, "Add the store", "Stopped")
+	u.waitStatus("Nothing stopped")
 	u.find("#7 Add the store")
 	u.press("m")
 	u.waitStatus("Marked #7 done")
