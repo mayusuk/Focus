@@ -573,8 +573,14 @@ func (w *world) startFocus() *focusTUI {
 	u := &focusTUI{t: t, w: w, pty: f, term: newVT(termCols, termRows), exited: make(chan struct{})}
 	w.tuis = append(w.tuis, u)
 	copied := make(chan struct{})
+	var out io.Writer = u.term
+	if watch := watchFile(t); watch != nil {
+		fmt.Fprintf(watch, "\x1b[2J\x1b[H\x1b[7m %s \x1b[0m\r\n", t.Name())
+		time.Sleep(watchPause)
+		out = io.MultiWriter(u.term, watch)
+	}
 	go func() {
-		io.Copy(u.term, f)
+		io.Copy(out, f)
 		close(copied)
 	}()
 	go func() {
@@ -618,6 +624,9 @@ func (u *focusTUI) press(keys ...string) {
 			b = k
 		}
 		u.write(b)
+		if watching() {
+			time.Sleep(watchKey)
+		}
 		if k == "esc" {
 			time.Sleep(300 * time.Millisecond)
 		} else {
@@ -629,7 +638,14 @@ func (u *focusTUI) press(keys ...string) {
 // typeText types text in Insert mode.
 func (u *focusTUI) typeText(text string) {
 	u.t.Helper()
-	u.write(text)
+	if watching() {
+		for _, r := range text {
+			u.write(string(r))
+			time.Sleep(watchKey / 4)
+		}
+	} else {
+		u.write(text)
+	}
 	time.Sleep(100 * time.Millisecond)
 }
 
@@ -780,4 +796,35 @@ func (u *focusTUI) waitSession(within time.Duration, number int, title, state st
 	return u.waitFor(within, fmt.Sprintf("#%d %s", number, state), func() bool {
 		return u.shows(state, fmt.Sprintf("#%d %s", number, title))
 	})
+}
+
+// Watching the suite: FOCUS_E2E_WATCH names a file that every focus TUI's
+// raw screen output is appended to, and slows the typing down, so a person
+// can follow a run with tail -f in a terminal of at least termCols×termRows.
+const (
+	watchKey   = 700 * time.Millisecond
+	watchPause = 2 * time.Second
+)
+
+func watching() bool { return os.Getenv("FOCUS_E2E_WATCH") != "" }
+
+var (
+	watchOnce sync.Once
+	watchOut  *os.File
+)
+
+// watchFile is the FOCUS_E2E_WATCH file, opened once for the suite, or nil.
+func watchFile(t *testing.T) *os.File {
+	t.Helper()
+	if !watching() {
+		return nil
+	}
+	watchOnce.Do(func() {
+		f, err := os.OpenFile(os.Getenv("FOCUS_E2E_WATCH"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+		if err != nil {
+			t.Fatalf("FOCUS_E2E_WATCH: %v", err)
+		}
+		watchOut = f
+	})
+	return watchOut
 }
