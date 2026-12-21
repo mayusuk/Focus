@@ -65,6 +65,21 @@ func (g *Git) PushedHead(w Worktree) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// LocalHeads returns the worktree's HEAD and its pushed head as this machine
+// last saw it, as PushedHead reads it, without asking the remote. focus hook
+// takes these as the prompt mark for a prompt the developer typed while
+// attached (plan.md K15), since a hook must not wait on the network.
+func (g *Git) LocalHeads(w Worktree) (local, pushed string, err error) {
+	local, err = g.runString(w.Path, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		return "", "", err
+	}
+	if pushed, err = g.PushedHead(w); err != nil {
+		return local, "", err
+	}
+	return local, pushed, nil
+}
+
 // upstream is the remote and branch name the worktree's branch pushes to:
 // its configured upstream when that is a branch on a named remote, and
 // otherwise origin and the branch's own name.

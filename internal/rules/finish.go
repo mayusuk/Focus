@@ -29,8 +29,9 @@ func PushSignal(mark Mark, pushedHead string) bool {
 }
 
 // DoneSignal reports the done signal: the agent ran focus done after the
-// mark. events are oldest first, as for FactsFrom, and a prompt or resume
-// after the mark starts the count again.
+// mark. events are oldest first, as for FactsFrom, and a prompt, resume or
+// turn start after the mark starts the count again: the agent runs focus
+// done in the turn it finishes, after that turn's prompt.
 func DoneSignal(events []Event, mark Mark) bool {
 	done := false
 	for _, e := range events {
@@ -38,7 +39,7 @@ func DoneSignal(events []Event, mark Mark) bool {
 			continue
 		}
 		switch e.Kind {
-		case KindPrompt, KindResume:
+		case KindPrompt, KindResume, KindTurnStarted:
 			done = false
 		case KindAgentDone:
 			done = true

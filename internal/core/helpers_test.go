@@ -101,6 +101,12 @@ func (h *fakeHeads) Heads(workspace.Worktree) (string, string, error) {
 	return h.local, h.pushed, h.err
 }
 
+func (h *fakeHeads) LocalHeads(workspace.Worktree) (string, string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.local, h.pushed, h.err
+}
+
 func (h *fakeHeads) PushedHead(workspace.Worktree) (string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -173,7 +179,8 @@ func newFixture(t *testing.T, finish config.Finish) *fixture {
 			config.FinishPush: PushSignal{Heads: f.heads},
 			config.FinishDone: DoneSignal{Store: f.st},
 		},
-		Now: f.clock.Now,
+		Heads: f.heads,
+		Now:   f.clock.Now,
 	}
 	return f
 }
