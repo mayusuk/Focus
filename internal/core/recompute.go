@@ -37,9 +37,14 @@ const OutputLines = 40
 // The read and the write are one transaction, so a recompute never stores a
 // state worked out from fewer events than another process has since stored
 // one from. When nothing changed, nothing is written.
+//
+// The summary is read from the transcript before that transaction, so the
+// write lock, which every other hook and the TUI wait on, is held for SQL
+// only, never for a file read (finding F2 on #83).
 func Recompute(ctx context.Context, st *store.Store, drivers Drivers, id string, now time.Time) (store.Session, error) {
+	sum := readSummary(ctx, st, drivers, id)
 	s, _, err := st.UpdateSessionReading(ctx, id, func(r store.Reader, ss *store.Session) error {
-		return recompute(r, drivers, ss, now)
+		return recompute(r, sum, ss, now)
 	})
 	if err != nil {
 		return store.Session{}, fmt.Errorf("recompute session %s: %w", id, err)
@@ -47,7 +52,7 @@ func Recompute(ctx context.Context, st *store.Store, drivers Drivers, id string,
 	return s, nil
 }
 
-func recompute(r store.Reader, drivers Drivers, ss *store.Session, now time.Time) error {
+func recompute(r store.Reader, sum transcriptSummary, ss *store.Session, now time.Time) error {
 	mark := markOf(*ss)
 	stored, err := r.EventsSince(ss.ID, mark.At)
 	if err != nil {
@@ -113,8 +118,8 @@ func recompute(r store.Reader, drivers Drivers, ss *store.Session, now time.Time
 			ss.LastOutput = e.Details.Output
 		}
 	}
-	if sum, ok := summary(drivers, ss.Agent, evs); ok {
-		ss.Summary = sum
+	if text, ok := sum.For(latestTranscript(evs)); ok {
+		ss.Summary = text
 	}
 	return nil
 }
@@ -291,19 +296,59 @@ func heardFromAgent(evs []decoded) bool {
 	return false
 }
 
-// summary is the session's one-line summary from the latest transcript an
-// event named, through the agent's driver. false keeps the summary stored:
-// there is no transcript yet, it can't be read, or it has no reply yet.
-func summary(drivers Drivers, agentName string, evs []decoded) (string, bool) {
-	d := drivers[agentName]
-	if d == nil {
+// transcriptSummary is a session's one-line summary, read through the
+// agent's driver from the transcript at Path. Text is empty when there was
+// none to read.
+type transcriptSummary struct {
+	Path, Text string
+}
+
+// For is the summary to store when path is the latest transcript an event
+// names. false keeps the summary stored: there is no transcript yet, it
+// can't be read or has no reply yet, or an event recorded since the summary
+// was read names another transcript, whose own hook call reads it.
+func (s transcriptSummary) For(path string) (string, bool) {
+	if path == "" || path != s.Path || s.Text == "" {
 		return "", false
 	}
+	return s.Text, true
+}
+
+// readSummary reads session id's summary from the latest transcript an
+// event since its prompt mark names, outside any write transaction. Any
+// failure reads none, which keeps the summary stored; the recompute that
+// follows reports a store failure itself.
+func readSummary(ctx context.Context, st *store.Store, drivers Drivers, id string) transcriptSummary {
+	s, err := st.GetSession(ctx, id)
+	if err != nil {
+		return transcriptSummary{}
+	}
+	d := drivers[s.Agent]
+	if d == nil {
+		return transcriptSummary{}
+	}
+	stored, err := st.EventsSince(ctx, id, s.PromptMark.At)
+	if err != nil {
+		return transcriptSummary{}
+	}
+	p := latestTranscript(decode(stored))
+	if p == "" {
+		return transcriptSummary{}
+	}
+	text, err := d.Summary(p)
+	if err != nil {
+		return transcriptSummary{}
+	}
+	return transcriptSummary{Path: p, Text: text}
+}
+
+// latestTranscript is the transcript path the latest event to name one
+// names, or "".
+func latestTranscript(evs []decoded) string {
 	for i := len(evs) - 1; i >= 0; i-- {
 		if p := evs[i].Details.TranscriptPath; p != "" {
-			s, err := d.Summary(p)
-			return s, err == nil && s != ""
+			return p
 		}
 	}
-	return "", false
+	return ""
 }
