@@ -418,6 +418,79 @@ repos    = [{ path = "` + good + `" }]
 	}
 }
 
+// TestLoadRepoPathInOtherCase checks that a repo path typed in a different
+// letter case from the folder on disk loads, on a case-insensitive
+// filesystem such as macOS's default APFS. git reports the top folder in the
+// case on disk, and the top-folder check must still see the same folder.
+func TestLoadRepoPathInOtherCase(t *testing.T) {
+	home := fakeHome(t)
+	onDisk := filepath.Join(home, "Code", "Focus")
+	gitRepo(t, onDisk, "git@github.com:acme/focus.git")
+	typed := filepath.Join(home, "code", "focus")
+	if _, err := os.Stat(typed); err != nil {
+		t.Skipf("the filesystem under %s is case-sensitive: %v", home, err)
+	}
+	cfg, err := Load(dataDir(t, `
+[[project]]
+name    = "p"
+tracker = { kind = "github" }
+repos   = [{ path = "~/code/focus" }]
+`, nil))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	r := cfg.Projects[0].Repos[0]
+	if r.Path != typed {
+		t.Errorf("Path = %q, want %q as typed", r.Path, typed)
+	}
+	if r.GitHub.String() != "acme/focus" {
+		t.Errorf("GitHub = %q, want acme/focus", r.GitHub.String())
+	}
+}
+
+func TestSamePath(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a")
+	b := filepath.Join(dir, "b")
+	for _, d := range []string{a, b, filepath.Join(a, "sub")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(a, link); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(dir, "missing")
+	for _, tt := range []struct {
+		name string
+		x, y string
+		want bool
+	}{
+		{"same path", a, a, true},
+		{"unclean path", a, a + "/./", true},
+		{"through a link", link, a, true},
+		{"through a parent's link", filepath.Join(link, "sub"), filepath.Join(a, "sub"), true},
+		{"other folder", a, b, false},
+		{"parent and child", a, filepath.Join(a, "sub"), false},
+		{"missing, same text", missing, missing + "/", true},
+		{"missing and present", missing, a, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := samePath(tt.x, tt.y); got != tt.want {
+				t.Errorf("samePath(%q, %q) = %v, want %v", tt.x, tt.y, got, tt.want)
+			}
+		})
+	}
+	// On a case-insensitive filesystem, a path in other case is the same folder.
+	upper := filepath.Join(dir, "A")
+	if _, err := os.Stat(upper); err == nil {
+		if !samePath(upper, a) {
+			t.Errorf("samePath(%q, %q) = false on a case-insensitive filesystem", upper, a)
+		}
+	}
+}
+
 func TestProblemError(t *testing.T) {
 	p := Problem{File: "/d/config.toml", Project: "acme", Message: "repo ~/x does not exist", Fix: "fix the path"}
 	if got, want := p.Error(), `/d/config.toml: project "acme": repo ~/x does not exist; fix the path`; got != want {
