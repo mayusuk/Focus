@@ -73,6 +73,44 @@ func TestFactsFromFollowUpNeedsANewFinishSignal(t *testing.T) {
 	check("new finish signal", followUp, secs(251), status(ReadyForReview))
 }
 
+// FR-041: a follow-up typed while attached arrives as a turn start, with no
+// prompt event from Focus. The finish signal from before it no longer
+// counts, so a question at the end of that turn is Blocked, not Ready for
+// review (US2.5).
+func TestFactsFromTypedFollowUpNeedsANewFinishSignal(t *testing.T) {
+	mark := Mark{At: t0}
+	events := []Event{
+		at(0, KindPrompt),
+		at(1, KindTurnStarted),
+		at(60, KindTurnEnded),
+		at(61, KindFinishSignal),
+	}
+	check := func(name string, want Status) {
+		t.Helper()
+		if got := Decide(FactsFrom(events, mark, secs(1000))); got != want {
+			t.Errorf("%s: got %v, want %v", name, got, want)
+		}
+	}
+	check("after the finish signal", status(ReadyForReview))
+
+	events = append(events, at(100, KindTurnStarted))
+	check("follow-up typed while attached", status(Working))
+	if f := FactsFrom(events, mark, secs(1000)); f.FinishSignal {
+		t.Errorf("FinishSignal is still set after a new turn started: %+v", f)
+	}
+
+	events = append(events, at(200, KindTurnEnded))
+	check("question with no new finish signal", blocked(Question))
+
+	events = append(events, at(201, KindFinishSignal))
+	check("new finish signal", status(ReadyForReview))
+
+	// A clean exit after the turn keeps only a signal given in it.
+	events = append(events, at(300, KindTurnStarted), at(400, KindTurnEnded),
+		Event{Time: secs(401), Kind: KindExit, Exit: Exit{Kind: ExitedClean}})
+	check("clean exit with no signal since the typed prompt", status(Stopped))
+}
+
 func TestFactsFromPromptWindow(t *testing.T) {
 	mark := Mark{At: t0}
 	tests := []struct {

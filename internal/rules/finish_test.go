@@ -62,6 +62,10 @@ func TestDoneSignal(t *testing.T) {
 		{"focus done before the mark", []Event{at(-60, KindAgentDone), at(0, KindPrompt), at(60, KindTurnEnded)}, false},
 		{"focus done, then a follow-up", []Event{at(10, KindAgentDone), at(20, KindPrompt), at(60, KindTurnEnded)}, false},
 		{"focus done, then a resume", []Event{at(10, KindAgentDone), at(20, KindResume)}, false},
+		{"focus done, then a prompt typed while attached", []Event{at(0, KindPrompt), at(1, KindTurnStarted),
+			at(10, KindAgentDone), at(11, KindTurnEnded), at(20, KindTurnStarted), at(60, KindTurnEnded)}, false},
+		{"focus done in a turn started by a typed prompt", []Event{at(0, KindPrompt), at(1, KindTurnStarted),
+			at(11, KindTurnEnded), at(20, KindTurnStarted), at(50, KindAgentDone), at(60, KindTurnEnded)}, true},
 		{"no events", nil, false},
 	}
 	for _, tt := range tests {
