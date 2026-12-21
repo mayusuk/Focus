@@ -187,6 +187,43 @@ detach_key = "ctrl-g"
 	}
 }
 
+// TestLoadTerminal: [defaults] terminal is iTerm2 unless it names Terminal.app,
+// and anything else is a problem with a fix.
+func TestLoadTerminal(t *testing.T) {
+	fakeHome(t)
+	for _, tt := range []struct {
+		name, config, want string
+	}{
+		{"default", "", "iterm2"},
+		{"iterm2", "[defaults]\nterminal = \"iterm2\"\n", "iterm2"},
+		{"terminal", "[defaults]\nterminal = \"terminal\"\n", "terminal"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := Load(dataDir(t, tt.config, nil))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if cfg.Defaults.Terminal != tt.want {
+				t.Errorf("Terminal = %q, want %q", cfg.Defaults.Terminal, tt.want)
+			}
+		})
+	}
+	t.Run("unknown", func(t *testing.T) {
+		_, err := Load(dataDir(t, "[defaults]\nterminal = \"Terminal.app\"\n", nil))
+		var problems Problems
+		if !errors.As(err, &problems) || len(problems) != 1 {
+			t.Fatalf("Load error = %v, want one problem", err)
+		}
+		p := problems[0]
+		if want := `[defaults] terminal = "Terminal.app" is not a terminal Focus knows`; p.Message != want {
+			t.Errorf("Message = %q, want %q", p.Message, want)
+		}
+		if !strings.Contains(p.Fix, `"iterm2" or "terminal"`) {
+			t.Errorf("Fix = %q, want it to name both values", p.Fix)
+		}
+	})
+}
+
 // TestLoadMissingConfig: no config.toml means no projects, not an error (FR-045).
 func TestLoadMissingConfig(t *testing.T) {
 	fakeHome(t)
@@ -292,6 +329,8 @@ func TestLoadProblems(t *testing.T) {
 		{"unknown tracker", two(`tracker = { kind = "jira" }`), nil, `tracker kind "jira"`, []string{"one", "two"}},
 		{"unknown key", two(`bsae = "master"`), nil, `unknown key "project.bsae"`, []string{""}},
 		{"bad detach window", "[attached]\ndetach_window_ms = 0\n", nil, "detach_window_ms = 0", []string{""}},
+		{"unknown terminal", "[defaults]\nterminal = \"kitty\"\n", nil, `[defaults] terminal = "kitty" is not a terminal Focus knows`, []string{""}},
+		{"empty terminal", "[defaults]\nterminal = \"\"\n", nil, `[defaults] terminal = "" is not a terminal Focus knows`, []string{""}},
 		{"empty detach key", "[attached]\ndetach_key = \"\"\n", nil, "detach_key is empty", []string{""}},
 		{"invalid TOML", "[[project]\nname = 1\n", nil, "not valid TOML: line ", []string{""}},
 	}
