@@ -15,7 +15,32 @@ The project follows spec-driven development: the product spec says what version 
 | [prototype/index.html](prototype/index.html) | Interactive interaction prototype of version 1 | For agreeing the interaction |
 | [spikes/](spikes/README.md) | Phase 0 throwaway spikes for risks R1 to R5, and their conventions | Built; owner's manual checks pending |
 | [spikes/FINDINGS.md](spikes/FINDINGS.md) | Summary of the five spikes: results, proposed plan changes, Phase 1 inputs, open items | For the owner to decide |
-| `specs/001-focus-v1/tasks.md` | Task breakdown, starting with the Phase 0 spikes | Next |
+| [plans/](plans) | The work plans: Phase 0's spikes and Phase 1's core loop, each with one task file per issue | Phase 0 done; Phase 1 in progress |
+| [cmd/focus/](cmd/focus) and [internal/](internal) | Focus itself: the `focus` binary, its TUI, the state rules, the Claude Code driver, tmux, git worktrees and GitHub | Phase 1, for Claude Code |
+| [test/fakeagent/](test/fakeagent) | A stand-in for Claude Code that runs a script of steps and makes the same hook calls | Used by the integration tests |
+| [test/e2e/](test/e2e) | Phase 1's end-to-end tests: the real `focus` TUI on a pseudo-terminal, one test per success criterion (SC-001 to SC-004, SC-006, SC-007) | Runs in CI |
+| [docs/release-check-phase-1.md](docs/release-check-phase-1.md) | The owner's manual release check for Phase 1, with real Claude Code and GitHub | For the owner to run |
+
+## Try Focus
+
+Phase 1 runs Claude Code on GitHub issues, on macOS.
+
+1. Install tmux, the GitHub CLI and Claude Code, and log in to both: `brew install tmux gh`, `gh auth login`, and `claude` once.
+2. Build Focus from this repository and put it on your `PATH`: `go install ./cmd/focus` puts `focus` in `$(go env GOPATH)/bin`. Install it before the next steps, since the hooks name the binary by its path.
+3. Run `focus doctor`. It checks git, tmux, the GitHub CLI login and Claude Code, and says how to fix what's missing.
+4. Run `focus hooks install`. It shows the change to `~/.claude/settings.json` and asks before it adds Focus's hooks beside your own. `focus hooks remove` takes them out.
+5. Add a project. Run `focus` and press `e` on the Projects view to open `config.toml` in your editor (or edit it yourself: it lives in `~/Library/Application Support/Focus/`, or in `$FOCUS_HOME` when that is set). Add a block like this, then save and quit:
+
+   ```toml
+   [[project]]
+   name    = "my-app"
+   tracker = { kind = "github" }              # add board = "owner/number" for a Projects board's order
+   repos   = [{ path = "~/code/my-app" }]     # a checkout with a GitHub remote; base = "main" by default
+   ```
+
+6. Run `focus`. Enter opens a project; in its backlog, `d` then Enter dispatches a ticket to Claude Code in a new worktree. `b` jumps to the next session that needs you, Enter peeks at it, `r` replies, `y` and `n` approve and deny, `a` attaches (two quick Ctrl-C or Ctrl-] come back), `D` shows the diff, and `q` on the Projects view quits. Sessions keep running when Focus is closed.
+
+Set `FOCUS_HOME` to a folder of its own to try Focus without touching any other Focus state.
 
 ## The interaction prototype
 
@@ -44,6 +69,8 @@ scripts/check.sh --unit     # everything but the integration tests, for sandboxe
 ```
 
 The integration tests drive real tmux on pseudo-terminals and are built only with `-tags integration`. Plain `go test ./...` skips them and says so. With the tag, which the script and CI use, a missing tmux or pseudo-terminal fails the test instead of skipping it.
+
+The end-to-end suite in `test/e2e/` is part of them: `go test -tags integration -v ./test/e2e/` runs it alone, in a few minutes. `--stress` leaves it out of its reruns, which would not fit CI's job timeout.
 
 Use `--unit` in an agent-loop run. Its Claude Code sandbox denies pseudo-terminals and Unix sockets, so tmux can't run there even when it's installed. CI runs the integration tests on every pull request.
 
