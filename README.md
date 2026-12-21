@@ -70,7 +70,7 @@ scripts/check.sh --unit     # everything but the integration tests, for sandboxe
 
 The integration tests drive real tmux on pseudo-terminals and are built only with `-tags integration`. Plain `go test ./...` skips them and says so. With the tag, which the script and CI use, a missing tmux or pseudo-terminal fails the test instead of skipping it.
 
-The end-to-end suite in `test/e2e/` is part of them: `go test -tags integration -v ./test/e2e/` runs it alone, in a few minutes. `--stress` leaves it out of its reruns, which would not fit CI's job timeout.
+The end-to-end suite in `test/e2e/` is part of them: `go test -tags integration -v ./test/e2e/` runs it alone, in a few minutes. Like any other package, a pull request that changes it gets it rerun by `--stress`, since its pseudo-terminal and tmux timing is where a flaky test is most likely.
 
 Use `--unit` in an agent-loop run. Its Claude Code sandbox denies pseudo-terminals and Unix sockets, so tmux can't run there even when it's installed. CI runs the integration tests on every pull request.
 
