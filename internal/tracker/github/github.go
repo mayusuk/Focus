@@ -229,8 +229,8 @@ type viewedIssue struct {
 	} `json:"comments"`
 }
 
-// readRepos lists each repo's open issues and merges them newest first.
-// Two names for one repo (an old name GitHub redirects to the new one)
+// readRepos lists each repo's open issues and merges them newest first. A
+// repo with GitHub Issues turned off adds none. Two names for one repo (an old name GitHub redirects to the new one)
 // return the same issues; each is listed once, matched by URL, under the
 // first name that returned it.
 func (t *Tracker) readRepos(ctx context.Context, repos []string) ([]tracker.Ticket, error) {
@@ -243,6 +243,12 @@ func (t *Tracker) readRepos(ctx context.Context, repos []string) ([]tracker.Tick
 	for _, repo := range repos {
 		out, err := t.run(ctx, "issue", "list", "--repo", repo, "--state", "open",
 			"--limit", strconv.Itoa(limit), "--json", listFields)
+		if ghcli.IsKind(err, ghcli.IssuesDisabled) {
+			// A repo with Issues turned off has no tickets of its own
+			// (its work may live on the board, in another repo). It
+			// adds nothing rather than failing the whole read (FR-003).
+			continue
+		}
 		if err != nil {
 			return nil, wrap(err, "list the open issues of "+repo,
 				"check the repo's origin remote, and that your gh login can see the repository")

@@ -14,5 +14,6 @@ Recorded `gh` output for the contract tests in `../github_test.go`. All of it st
 | `view_checkout_12.json` | `gh issue view 12 --repo acme/checkout --json …,comments`: three comments in order, the last from a deleted account. |
 | `repo_not_found.stderr` | `gh issue list` for a repo that doesn't exist. |
 | `not_logged_in.stderr` | `gh` with no login (exit 4). |
+| `issues_disabled.stderr` | `gh issue list` or `gh issue view` for a repo with GitHub Issues turned off (exit 1). |
 
 These are hand-written from GitHub's documented shapes and `gh`'s output, not captured from a live call. The owner's R5 manual check, or `TestLiveBoard` with `FOCUS_LIVE=1`, is where real ones come from (`spikes/FINDINGS.md`, Testing strategy).

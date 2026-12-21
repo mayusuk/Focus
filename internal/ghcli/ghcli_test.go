@@ -55,6 +55,8 @@ func TestRecordedErrors(t *testing.T) {
 		{name: "rate limited, rest", file: "rate_limited_rest.stderr", exit: 1, kind: RateLimited},
 		{name: "network", file: "network.stderr", exit: 1, kind: Network, fix: "internet connection"},
 		{name: "network, dns", file: "network_dns.stderr", exit: 1, kind: Network},
+		{name: "issues disabled", file: "issues_disabled.stderr", exit: 1, kind: IssuesDisabled,
+			fix: "GitHub Issues turned off"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
