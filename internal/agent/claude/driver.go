@@ -45,6 +45,10 @@ type Driver struct {
 	// Models are models the config names for Claude Code, offered after the
 	// aliases.
 	Models []string
+	// ModelsFrom, when set, gives the config's models at each Check in
+	// place of Models, for a driver made before the config is read, such
+	// as the TUI's, whose config changes while it runs.
+	ModelsFrom func() []string
 	// Run runs commands; ExecRunner when nil.
 	Run Runner
 }
