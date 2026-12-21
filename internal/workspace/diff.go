@@ -3,11 +3,10 @@ package workspace
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
-	"sync"
 
 	"github.com/mayusuk/focus/internal/diff"
 )
@@ -16,87 +15,124 @@ import (
 // a/ and b/ prefixes (over diff.noprefix and diff.mnemonicPrefix), no
 // colour, no external diff or textconv driver, and submodules as one line
 // (over diff.submodule), so internal/diff can read it (plan.md, decision 15).
-var diffFlags = []string{"--src-prefix=a/", "--dst-prefix=b/", "--no-color", "--no-ext-diff", "--no-textconv"}
+var diffFlags = []string{"--src-prefix=a/", "--dst-prefix=b/", "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short"}
+
+// untrackedTries bounds how often Diff lists the untracked files again when
+// one of them is gone before git could add it.
+const untrackedTries = 3
 
 // Diff returns the session's own changes: the worktree against its merge
 // base with the base branch (origin/<base>, or <base> without a remote), so
 // committed, staged and unstaged work all count and the base moving on
-// doesn't (K8). Untracked files that aren't ignored come after, each diffed
-// against /dev/null, so a new file the agent hasn't added still shows. The
-// file list is parsed at once; hunks wait until they are asked for.
+// doesn't (K8). The file list is parsed at once; hunks wait until they are
+// asked for.
+//
+// Untracked files that aren't ignored count too, so a new file the agent
+// hasn't added still shows. They go in a copy of the worktree's index,
+// marked intent-to-add, and one `git diff` reads that copy: the number of
+// git processes doesn't grow with the number of untracked files, and the
+// worktree's own index is left alone.
 func (g *Git) Diff(w Worktree) (*diff.UnifiedDiff, error) {
 	base, err := g.baseRef(w.Path, w.Repo.Base)
 	if err != nil {
 		return nil, err
 	}
+	tmp, err := os.MkdirTemp("", "focus-diff-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	index := filepath.Join(tmp, "index")
+	if err := g.untrackedIndex(w.Path, index); err != nil {
+		return nil, err
+	}
 	args := append([]string{"diff", "--merge-base", base}, diffFlags...)
-	args = append(args, "--submodule=short", "-M", "--")
-	raw, err := g.run(w.Path, 0, args...)
+	args = append(args, "-M", "--")
+	raw, err := g.runWith(w.Path, 0, []string{"GIT_INDEX_FILE=" + index}, nil, args...)
 	if err != nil {
 		return nil, err
-	}
-	out, err := g.run(w.Path, 0, "ls-files", "--others", "--exclude-standard", "-z")
-	if err != nil {
-		return nil, err
-	}
-	var untracked []string
-	for _, p := range bytes.Split(out, []byte{0}) {
-		// A nested repository shows as its folder, with a trailing slash;
-		// its files are its own.
-		if len(p) > 0 && p[len(p)-1] != '/' {
-			untracked = append(untracked, string(p))
-		}
-	}
-	parts, err := g.untrackedDiffs(w.Path, untracked)
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range parts {
-		raw = append(raw, p...)
 	}
 	return diff.Parse(raw)
 }
 
-// untrackedDiffs diffs each untracked file against /dev/null, a few at a
-// time, and returns the diffs in the files' order. A file that is gone by
-// the time it is read is left out: the agent may have deleted it meanwhile.
-func (g *Git) untrackedDiffs(dir string, files []string) ([][]byte, error) {
-	out := make([][]byte, len(files))
-	errs := make([]error, len(files))
-	workers := min(runtime.NumCPU(), 8, len(files))
-	next := make(chan int)
-	var wg sync.WaitGroup
-	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := range next {
-				out[i], errs[i] = g.untrackedDiff(dir, files[i])
-			}
-		}()
+// untrackedIndex writes to index a copy of the worktree's index with every
+// untracked file that isn't ignored added as intent-to-add. A file the agent
+// deletes between the listing and the add makes git refuse the whole add,
+// so then it starts again from a fresh listing, a few times at most.
+func (g *Git) untrackedIndex(dir, index string) error {
+	src, err := g.runString(dir, "rev-parse", "--git-path", "index")
+	if err != nil {
+		return err
 	}
-	for i := range files {
-		next <- i
+	if !filepath.IsAbs(src) {
+		src = filepath.Join(dir, src)
 	}
-	close(next)
-	wg.Wait()
-	return out, errors.Join(errs...)
+	env := []string{"GIT_INDEX_FILE=" + index}
+	for try := 1; ; try++ {
+		if err := copyIndex(src, index); err != nil {
+			return err
+		}
+		files, err := g.untracked(dir)
+		if err != nil || len(files) == 0 {
+			return err
+		}
+		var paths []byte
+		for _, f := range files {
+			paths = append(append(paths, f...), 0)
+		}
+		// Literal pathspecs, so a file named *.go is that file alone. The
+		// copy is written whole, never as a split index whose shared part
+		// would land in the repository.
+		_, err = g.runWith(dir, 0, env, paths, "--literal-pathspecs", "-c", "core.splitIndex=false",
+			"add", "--intent-to-add", "--pathspec-from-file=-", "--pathspec-file-nul")
+		if err == nil {
+			return nil
+		}
+		if try == untrackedTries || !anyGone(dir, files) {
+			return fmt.Errorf("adding the untracked files to a copy of the index: %w", err)
+		}
+	}
 }
 
-func (g *Git) untrackedDiff(dir, file string) ([]byte, error) {
-	args := append([]string{"diff", "--no-index"}, diffFlags...)
-	args = append(args, "--", os.DevNull, file)
-	raw, err := g.run(dir, 0, args...)
-	// --no-index exits 1 when the files differ, which a new file always does.
-	var ge *gitError
-	if errors.As(err, &ge) && ge.exitCode() == 1 {
-		return raw, nil
-	}
+// untracked lists the worktree's untracked files that aren't ignored.
+func (g *Git) untracked(dir string) ([]string, error) {
+	out, err := g.run(dir, 0, "ls-files", "--others", "--exclude-standard", "-z")
 	if err != nil {
-		if _, statErr := os.Lstat(filepath.Join(dir, file)); errors.Is(statErr, fs.ErrNotExist) {
-			return nil, nil
-		}
 		return nil, err
 	}
-	return raw, nil
+	var files []string
+	for _, p := range bytes.Split(out, []byte{0}) {
+		// A nested repository shows as its folder, with a trailing slash;
+		// its files are its own.
+		if len(p) > 0 && p[len(p)-1] != '/' {
+			files = append(files, string(p))
+		}
+	}
+	return files, nil
+}
+
+// copyIndex replaces dst with a copy of the index at src. A worktree with no
+// index yet leaves dst absent, which git reads as an empty index.
+func copyIndex(src, dst string) error {
+	if err := os.Remove(dst); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	data, err := os.ReadFile(src)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dst, data, 0o600)
+}
+
+// anyGone says whether any of the files, relative to dir, no longer exists.
+func anyGone(dir string, files []string) bool {
+	for _, f := range files {
+		if _, err := os.Lstat(filepath.Join(dir, f)); errors.Is(err, fs.ErrNotExist) {
+			return true
+		}
+	}
+	return false
 }

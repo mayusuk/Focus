@@ -8,7 +8,8 @@
 // the data directory, never inside a repository, and the developer's branch,
 // index and files are never touched. The only writes to their repository are
 // the ones `git fetch` and `git worktree add` make: remote-tracking refs, the
-// new branch and the worktree's entry under .git/worktrees.
+// new branch and the worktree's entry under .git/worktrees. (Diff's
+// intent-to-add may also store git's well-known empty blob.)
 package workspace
 
 import (
@@ -150,6 +151,12 @@ func (e *gitError) exitCode() int {
 // run runs git in dir and returns its standard output. A zero timeout means
 // none.
 func (g *Git) run(dir string, timeout time.Duration, args ...string) ([]byte, error) {
+	return g.runWith(dir, timeout, nil, nil, args...)
+}
+
+// runWith is run with extra environment variables, which win over the
+// process's own, and with stdin as git's standard input when it isn't nil.
+func (g *Git) runWith(dir string, timeout time.Duration, env []string, stdin []byte, args ...string) ([]byte, error) {
 	ctx := context.Background()
 	if timeout > 0 {
 		var cancel context.CancelFunc
@@ -161,7 +168,10 @@ func (g *Git) run(dir string, timeout time.Duration, args ...string) ([]byte, er
 		bin = "git"
 	}
 	cmd := exec.CommandContext(ctx, bin, append([]string{"-C", dir}, args...)...)
-	cmd.Env = gitEnv()
+	cmd.Env = append(gitEnv(), env...)
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
 	cmd.WaitDelay = time.Second
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
