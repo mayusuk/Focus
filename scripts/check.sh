@@ -122,8 +122,11 @@ if [ "$stress" -gt 0 ]; then
 	base="${CHECK_BASE:-origin/main}"
 	fork="$(git merge-base "$base" HEAD)"
 	# Committed, uncommitted and new Go files since the fork, in packages that still exist.
+	# The end-to-end suite (test/e2e) runs once above and is left out here: it
+	# takes minutes, and N more runs of it would not fit in CI's job timeout.
 	pkgs=()
 	while IFS= read -r dir; do
+		[ "$dir" = test/e2e ] && continue
 		[ -d "$dir" ] && pkgs+=("./$dir")
 	done < <({
 		git diff --name-only "$fork" -- '*.go'

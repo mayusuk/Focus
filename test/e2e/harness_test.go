@@ -1,0 +1,783 @@
+//go:build integration
+
+package e2e
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/creack/pty"
+
+	"github.com/mayusuk/focus/internal/host/tmux"
+)
+
+// The suite's set-up: focus and test/fakeagent built once; for each test a
+// world of its own, with HOME and FOCUS_HOME in temporary folders, bare
+// remotes and the developer's checkouts of them, recorded gh output, the
+// projects' config and Focus's hooks in Claude Code's settings; and the
+// real focus TUI on a pseudo-terminal, whose screen the test reads through
+// an emulator (vt).
+
+// Deadlines.
+const (
+	// waitDeadline bounds a wait for the screen to show something.
+	waitDeadline = 30 * time.Second
+	// stateDeadline is SC-002's: a state shows within 10 seconds.
+	stateDeadline = 10 * time.Second
+)
+
+// The terminal Focus runs in.
+const (
+	termCols = 200
+	termRows = 50
+)
+
+var (
+	// buildDir holds the focus and fakeagent binaries.
+	buildDir, focusBin, fakeagentBin string
+	// suiteDir holds what outlives a test: the developers' checkouts, which
+	// SC-006 checks after the whole suite, and the action log, which SC-004
+	// reads.
+	suiteDir  string
+	actionLog string
+
+	suiteMu sync.Mutex
+	// checkouts are every test's developer checkouts, as they were before
+	// Focus ran, for SC-006.
+	checkouts []*checkout
+)
+
+func TestMain(m *testing.M) {
+	os.Exit(runSuite(m))
+}
+
+func runSuite(m *testing.M) int {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		fmt.Fprintln(os.Stderr, "tmux is not on PATH, and the end-to-end suite needs it: brew install tmux")
+		return 1
+	}
+	dir, err := os.MkdirTemp("", "focus-e2e-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer os.RemoveAll(dir)
+	if suiteDir, err = filepath.EvalSymlinks(dir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	buildDir = filepath.Join(suiteDir, "bin")
+	focusBin = filepath.Join(buildDir, "focus")
+	fakeagentBin = filepath.Join(buildDir, "fakeagent")
+	for out, pkg := range map[string]string{focusBin: "../../cmd/focus", fakeagentBin: "../fakeagent"} {
+		if b, err := exec.Command("go", "build", "-o", out, pkg).CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "go build %s: %v\n%s", pkg, err, b)
+			return 1
+		}
+	}
+	actionLog = filepath.Join(suiteDir, "actions.log")
+	start := time.Now()
+	code := m.Run()
+	fmt.Printf("the end-to-end suite took %v\n", time.Since(start).Round(time.Second))
+	return code
+}
+
+// projectSpec is one project of a world's config.
+type projectSpec struct {
+	name  string
+	repos []repoSpec
+}
+
+// repoSpec is one repo: acme/<name> on GitHub, with its open tickets.
+type repoSpec struct {
+	name    string
+	tickets []ticketSpec
+}
+
+// ticketSpec is one open issue. Once its branch pr-#<number> is pushed, the
+// code host lists pull request pr for it, with one failed check, lint.
+type ticketSpec struct {
+	number    int
+	title     string
+	labels    []string
+	assignees []string
+	pr        int
+}
+
+// shop is the project most tests use: two repos, a ticket in each.
+var shop = projectSpec{name: "shop", repos: []repoSpec{
+	{name: "api", tickets: []ticketSpec{{number: 7, title: "Add the store", labels: []string{"backend"}, assignees: []string{"dev1"}, pr: 31}}},
+	{name: "web", tickets: []ticketSpec{{number: 3, title: "Fix the login redirect", labels: []string{"bug"}, pr: 32}}},
+}}
+
+// checkout is a developer's own checkout of a repo, and what it held before
+// Focus ran: its branch, git status and files (SC-006).
+type checkout struct {
+	test, path string
+	env        []string
+	before     snapshot
+}
+
+type snapshot struct {
+	branch, status string
+	files          []string
+}
+
+// world is one test's machine.
+type world struct {
+	t         *testing.T
+	root      string
+	home      string // HOME
+	focusHome string // FOCUS_HOME
+	bin       string // the stubs, first on PATH
+	ghDir     string // gh's recordings
+	scripts   string // the fake agent's scripts, by worktree
+	remotes   string // the bare remotes, as remotes/acme/<repo>.git
+	editorLog string
+	env       []string
+	socket    string // Focus's tmux server
+	// repos are the developer's checkouts, by repo name.
+	repos map[string]*checkout
+	// tuis are the focus TUIs started, whose screens a failed test shows.
+	tuis []*focusTUI
+}
+
+// newWorld sets up a machine with the projects for the test.
+func newWorld(t *testing.T, projects ...projectSpec) *world {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &world{
+		t:         t,
+		root:      root,
+		home:      filepath.Join(root, "home"),
+		focusHome: filepath.Join(root, "focus"),
+		bin:       filepath.Join(root, "bin"),
+		ghDir:     filepath.Join(root, "gh"),
+		scripts:   filepath.Join(root, "scripts"),
+		remotes:   filepath.Join(root, "remotes"),
+		editorLog: filepath.Join(root, "editor.log"),
+		repos:     map[string]*checkout{},
+	}
+	w.socket = tmux.SocketName(w.focusHome)
+	for _, d := range []string{w.home, filepath.Join(w.home, ".config"), w.focusHome, w.bin, w.ghDir, w.scripts,
+		filepath.Join(w.remotes, "acme")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Clean-up runs last first: the tmux server goes before the folders.
+	t.Cleanup(func() {
+		if t.Failed() {
+			w.dump()
+		}
+		_, _ = w.tmux("kill-server")
+		time.Sleep(300 * time.Millisecond) // let a last hook finish writing
+	})
+
+	w.env = append(environWithout("HOME", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_DIR",
+		"GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT", "TMUX", "TMUX_PANE",
+		"CLAUDE_CONFIG_DIR", "FOCUS_HOME", "FOCUS_SESSION", "FOCUS_ACTION_LOG", "FAKEAGENT_SCRIPT",
+		"FAKEAGENT_SETTINGS", "FAKEAGENT_FOCUS", "EDITOR", "VISUAL", "TERM", "LANG", "LC_ALL", "LC_CTYPE", "PATH",
+		"GH_TOKEN", "GITHUB_TOKEN", "GH_HOST"),
+		"HOME="+w.home,
+		"XDG_CONFIG_HOME="+filepath.Join(w.home, ".config"),
+		"GIT_CONFIG_NOSYSTEM=1",
+		"FOCUS_HOME="+w.focusHome,
+		"FOCUS_ACTION_LOG="+actionLog,
+		"PATH="+w.bin+string(os.PathListSeparator)+buildDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"EDITOR="+filepath.Join(w.bin, "editor"),
+		// A developer's terminal: without a UTF-8 locale, tmux draws
+		// characters that aren't ASCII as "_".
+		"TERM=xterm-256color", "LANG=en_US.UTF-8", "LC_ALL=en_US.UTF-8",
+	)
+
+	writeExec(t, filepath.Join(w.bin, "gh"), ghStub(w.ghDir))
+	writeExec(t, filepath.Join(w.bin, "ssh"), sshStub(w.remotes))
+	writeExec(t, filepath.Join(w.bin, "claude"), claudeStub(fakeagentBin, filepath.Join(w.focusHome, "worktrees"), w.scripts))
+	writeExec(t, filepath.Join(w.bin, "editor"), editorStub(w.editorLog))
+	writeGitConfig(t, w.home, filepath.Join(w.bin, "ssh"))
+	w.record(authStatus, "auth", "status", "--hostname", "github.com")
+
+	created := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	var conf strings.Builder
+	for _, p := range projects {
+		var paths []string
+		for _, r := range p.repos {
+			paths = append(paths, fmt.Sprintf("{ path = %q }", w.addRepo(r, &created)))
+		}
+		fmt.Fprintf(&conf, "[[project]]\nname = %q\ntracker = { kind = \"github\" }\nrepos = [%s]\n\n", p.name, strings.Join(paths, ", "))
+	}
+	if err := os.WriteFile(filepath.Join(w.focusHome, "config.toml"), []byte(conf.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Focus's hooks in Claude Code's settings, as the developer adds them.
+	cmd := exec.Command(focusBin, "hooks", "install", "--yes")
+	cmd.Env = w.env
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("focus hooks install --yes: %v\n%s", err, out)
+	}
+	return w
+}
+
+// addRepo makes repo's bare remote with a first commit on main, the
+// developer's checkout of it, on a branch of their own with work not yet
+// committed, and its gh recordings. It returns the checkout's path.
+func (w *world) addRepo(r repoSpec, created *time.Time) string {
+	t := w.t
+	bare := filepath.Join(w.remotes, "acme", r.name+".git")
+	w.git(w.root, "init", "--quiet", "--bare", "--initial-branch=main", bare)
+
+	// The checkout lives in the suite's folder, so SC-006 can check it once
+	// every test has run.
+	parent := filepath.Join(suiteDir, "checkouts", regexp.MustCompile(`[^A-Za-z0-9_-]`).ReplaceAllString(t.Name(), "_"))
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp(parent, r.name+"-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, r.name)
+	w.git(w.root, "clone", "--quiet", "gh:acme/"+r.name+".git", path)
+	readme := "# " + r.name + "\n"
+	for i := 1; i <= 30; i++ {
+		readme += fmt.Sprintf("line %d\n", i)
+	}
+	w.writeFile(filepath.Join(path, "README.md"), readme)
+	w.git(path, "checkout", "--quiet", "-b", "main")
+	w.git(path, "add", ".")
+	w.git(path, "commit", "--quiet", "-m", "first")
+	w.git(path, "push", "--quiet", "origin", "main")
+	// The developer is mid-way through something else.
+	w.git(path, "checkout", "--quiet", "-b", "wip")
+	w.writeFile(filepath.Join(path, "README.md"), readme+"a line not committed\n")
+	w.writeFile(filepath.Join(path, "notes.txt"), "an untracked file\n")
+	c := &checkout{test: t.Name(), path: path, env: w.env}
+	c.before = c.snapshot(t)
+	w.repos[r.name] = c
+	suiteMu.Lock()
+	checkouts = append(checkouts, c)
+	suiteMu.Unlock()
+
+	repo := "acme/" + r.name
+	var listed []map[string]any
+	for _, tk := range r.tickets {
+		*created = created.Add(time.Hour)
+		issue := issueJSON(repo, tk, *created)
+		listed = append(listed, issue)
+		viewed := map[string]any{"comments": []any{}}
+		for k, v := range issue {
+			viewed[k] = v
+		}
+		w.record(mustJSON(viewed), "issue", "view", fmt.Sprint(tk.number), "--repo", repo)
+
+		branch := fmt.Sprintf("pr-#%d", tk.number)
+		key := ghKey("pr", "list", "--repo", repo, "--head", branch)
+		w.writeFile(filepath.Join(w.ghDir, key+".when"), bare+" refs/heads/"+branch+"\n")
+		w.writeFile(filepath.Join(w.ghDir, key+".else"), "[]\n")
+		if tk.pr == 0 {
+			w.writeFile(filepath.Join(w.ghDir, key+".out"), "[]\n")
+			continue
+		}
+		w.writeFile(filepath.Join(w.ghDir, key+".out"), mustJSON([]any{prJSON(repo, branch, tk.pr)}))
+		w.record(prDiff(r.name), "pr", "diff", fmt.Sprint(tk.pr), "--repo", repo)
+	}
+	w.record(mustJSON(listed), "issue", "list", "--repo", repo)
+	return path
+}
+
+// authStatus is gh auth status for a working login.
+const authStatus = `github.com
+  ✓ Logged in to github.com account focus-e2e (keyring)
+  - Active account: true
+  - Git operations protocol: ssh
+  - Token: gho_************************************
+  - Token scopes: 'gist', 'read:org', 'repo'
+`
+
+// issueJSON is an issue as gh issue list prints it.
+func issueJSON(repo string, tk ticketSpec, created time.Time) map[string]any {
+	labels, assignees := []any{}, []any{}
+	for _, l := range tk.labels {
+		labels = append(labels, map[string]any{"name": l})
+	}
+	for _, a := range tk.assignees {
+		assignees = append(assignees, map[string]any{"login": a})
+	}
+	return map[string]any{
+		"number": tk.number, "title": tk.title, "body": "Please " + strings.ToLower(tk.title) + ".",
+		"state": "OPEN", "url": fmt.Sprintf("https://github.com/%s/issues/%d", repo, tk.number),
+		"createdAt": created.Format(time.RFC3339), "author": map[string]any{"login": "ana"},
+		"labels": labels, "assignees": assignees,
+	}
+}
+
+// prJSON is pull request number for branch as gh pr list prints it: open,
+// waiting for review, with its lint check failed on a CI outside GitHub
+// Actions, whose log Focus doesn't fetch.
+func prJSON(repo, branch string, number int) map[string]any {
+	return map[string]any{
+		"number": number, "url": fmt.Sprintf("https://github.com/%s/pull/%d", repo, number),
+		"state": "OPEN", "isDraft": false, "headRefName": branch,
+		"headRefOid": fmt.Sprintf("%040x", 0xe2e000+number), "isCrossRepository": false,
+		"reviewDecision": "REVIEW_REQUIRED", "mergedAt": nil,
+		"statusCheckRollup": []any{map[string]any{
+			"__typename": "CheckRun", "name": "lint", "workflowName": "CI", "status": "COMPLETED",
+			"conclusion": "FAILURE", "detailsUrl": fmt.Sprintf("https://ci.example.com/%s/runs/%d", repo, number),
+		}},
+	}
+}
+
+// prDiff is a pull request's diff as gh pr diff prints it: two hunks in the
+// README and the fake agent's file.
+func prDiff(repo string) string {
+	return "diff --git a/README.md b/README.md\nindex 1111111..2222222 100644\n--- a/README.md\n+++ b/README.md\n" +
+		"@@ -1,4 +1,4 @@\n-# " + repo + "\n+# " + repo + ", with a store\n line 1\n line 2\n line 3\n" +
+		"@@ -20,3 +20,4 @@ line 18\n line 19\n line 20\n line 21\n+line 21b\n" +
+		"diff --git a/fakeagent.txt b/fakeagent.txt\nnew file mode 100644\nindex 0000000..3333333\n" +
+		"--- /dev/null\n+++ b/fakeagent.txt\n@@ -0,0 +1 @@\n+commit 1\n"
+}
+
+func mustJSON(v any) string {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		panic(err)
+	}
+	return string(b) + "\n"
+}
+
+// record stores what gh prints for args.
+func (w *world) record(out string, args ...string) {
+	w.writeFile(filepath.Join(w.ghDir, ghKey(args...)+".out"), out)
+}
+
+func (w *world) writeFile(path, content string) {
+	w.t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// git runs git in dir with the world's environment.
+func (w *world) git(dir string, args ...string) string {
+	w.t.Helper()
+	return run(w.t, w.env, dir, "git", args...)
+}
+
+// script is what the fake agent does in the session for ticket number of
+// repo in project, one step per line (test/fakeagent).
+func (w *world) script(project, repo string, number int, steps ...string) {
+	w.t.Helper()
+	dir := filepath.Join(w.scripts, project, repo)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		w.t.Fatal(err)
+	}
+	w.writeFile(filepath.Join(dir, fmt.Sprintf("pr-%d", number)), strings.Join(steps, "\n")+"\n")
+}
+
+// tmux runs a tmux command on Focus's server.
+func (w *world) tmux(args ...string) (string, error) {
+	cmd := exec.Command("tmux", append([]string{"-L", w.socket}, args...)...)
+	cmd.Env = w.env
+	out, err := cmd.CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+// session waits for the session of ticket number in repo to have a tmux
+// session, and returns its name, which is the session's ID.
+func (w *world) session(repo string, number int) string {
+	w.t.Helper()
+	suffix := fmt.Sprintf("/%s/pr-%d", repo, number)
+	deadline := time.Now().Add(waitDeadline)
+	for {
+		out, _ := w.tmux("list-sessions", "-F", "#{session_name} #{session_path}")
+		for _, line := range strings.Split(out, "\n") {
+			if name, path, ok := strings.Cut(line, " "); ok && strings.HasSuffix(path, suffix) {
+				return name
+			}
+		}
+		if time.Now().After(deadline) {
+			w.t.Fatalf("no tmux session for %s#%d within %v: %q", repo, number, waitDeadline, out)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// pane is the text of session id's pane.
+func (w *world) pane(id string) string {
+	out, _ := w.tmux("capture-pane", "-p", "-J", "-t", "="+id+":", "-S", "-200")
+	return out
+}
+
+// waitPane waits for session id's pane to show text count times.
+func (w *world) waitPane(id, text string, count int) {
+	w.t.Helper()
+	deadline := time.Now().Add(waitDeadline)
+	for strings.Count(w.pane(id), text) < count {
+		if time.Now().After(deadline) {
+			w.t.Fatalf("the pane of %s doesn't show %q %d times within %v:\n%s", id, text, count, waitDeadline, w.pane(id))
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// typeInPane types a line into session id's pane, as the developer would
+// in the agent's own screen.
+func (w *world) typeInPane(id, text string) {
+	w.t.Helper()
+	if out, err := w.tmux("send-keys", "-t", "="+id+":", "-l", text); err != nil {
+		w.t.Fatalf("send-keys: %v: %s", err, out)
+	}
+	if out, err := w.tmux("send-keys", "-t", "="+id+":", "Enter"); err != nil {
+		w.t.Fatalf("send-keys Enter: %v: %s", err, out)
+	}
+}
+
+// peekQuestion is the start of the line under a question in the open peek
+// panel, which the session's row doesn't show.
+const peekQuestion = "r replies; attach with a"
+
+// waitFile waits for the file at path to hold text count times.
+func waitFile(t *testing.T, path, text string, count int) {
+	t.Helper()
+	deadline := time.Now().Add(waitDeadline)
+	for {
+		b, _ := os.ReadFile(path)
+		if strings.Count(string(b), text) >= count {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s doesn't hold %q %d times within %v:\n%s", path, text, count, waitDeadline, b)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// waitLog waits for focus.log to hold text count times, such as
+// "outcome=held" for the permission requests focus hook holds.
+func (w *world) waitLog(text string, count int) {
+	w.t.Helper()
+	waitFile(w.t, filepath.Join(w.focusHome, "focus.log"), text, count)
+}
+
+// paneAlive reports whether session id's pane still runs its agent.
+func (w *world) paneAlive(id string) bool {
+	out, err := w.tmux("display-message", "-p", "-t", "="+id+":", "#{pane_dead}")
+	return err == nil && out == "0"
+}
+
+// clients lists the sessions the tmux server's clients are attached to.
+func (w *world) clients() []string {
+	out, err := w.tmux("list-clients", "-F", "#{client_session}")
+	if err != nil || out == "" {
+		return nil
+	}
+	return strings.Split(out, "\n")
+}
+
+// waitClients waits until the server's clients are attached to want.
+func (w *world) waitClients(what string, want ...string) {
+	w.t.Helper()
+	deadline := time.Now().Add(waitDeadline)
+	for strings.Join(w.clients(), ",") != strings.Join(want, ",") {
+		if time.Now().After(deadline) {
+			w.t.Fatalf("not %s within %v: clients attached to %q, want %q", what, waitDeadline, w.clients(), want)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// dump logs what a failed test needs: each TUI's screen, every pane,
+// focus.log, and the gh calls nothing was recorded for.
+func (w *world) dump() {
+	t := w.t
+	for i, u := range w.tuis {
+		t.Logf("focus TUI %d's screen:\n%s", i+1, u.term.String())
+	}
+	if out, err := w.tmux("list-sessions", "-F", "#{session_name}"); err == nil {
+		for _, id := range strings.Fields(out) {
+			t.Logf("pane of session %s:\n%s", id, w.pane(id))
+		}
+	}
+	for _, f := range []string{filepath.Join(w.focusHome, "focus.log"), filepath.Join(w.ghDir, "unknown.log")} {
+		if b, err := os.ReadFile(f); err == nil {
+			t.Logf("%s:\n%s", filepath.Base(f), b)
+		}
+	}
+}
+
+// snapshot reads the checkout's branch, git status and files.
+func (c *checkout) snapshot(t *testing.T) snapshot {
+	t.Helper()
+	s := snapshot{
+		branch: run(t, c.env, c.path, "git", "symbolic-ref", "--short", "HEAD"),
+		status: run(t, c.env, c.path, "git", "status", "--porcelain=v1", "--untracked-files=all", "--ignored"),
+	}
+	err := filepath.WalkDir(c.path, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && d.Name() == ".git" {
+			return filepath.SkipDir
+		}
+		if !d.IsDir() {
+			rel, _ := filepath.Rel(c.path, p)
+			s.files = append(s.files, rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(s.files)
+	return s
+}
+
+// focusTUI is the focus TUI on a pseudo-terminal of termCols×termRows.
+type focusTUI struct {
+	t      *testing.T
+	w      *world
+	pty    *os.File
+	term   *vt
+	exited chan struct{}
+}
+
+// startFocus runs focus with no arguments in its own session, with the
+// pseudo-terminal as its controlling terminal, and waits for it to draw.
+// Clean-up asks it to stop with SIGTERM and kills it when it doesn't.
+func (w *world) startFocus() *focusTUI {
+	t := w.t
+	t.Helper()
+	cmd := exec.Command(focusBin)
+	cmd.Env, cmd.Dir = w.env, w.root
+	f, err := pty.StartWithAttrs(cmd, &pty.Winsize{Rows: termRows, Cols: termCols}, &syscall.SysProcAttr{Setsid: true, Setctty: true})
+	if err != nil {
+		t.Fatalf("no pseudo-terminal for focus: %v", err)
+	}
+	u := &focusTUI{t: t, w: w, pty: f, term: newVT(termCols, termRows), exited: make(chan struct{})}
+	w.tuis = append(w.tuis, u)
+	copied := make(chan struct{})
+	go func() {
+		io.Copy(u.term, f)
+		close(copied)
+	}()
+	go func() {
+		cmd.Wait()
+		close(u.exited)
+	}()
+	t.Cleanup(func() {
+		select {
+		case <-u.exited:
+		default:
+			cmd.Process.Signal(syscall.SIGTERM)
+			select {
+			case <-u.exited:
+			case <-time.After(5 * time.Second):
+				syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+				<-u.exited
+			}
+		}
+		f.Close()
+		<-copied
+	})
+	u.waitText("NORMAL")
+	return u
+}
+
+// Keys as a terminal sends them, by Bubble Tea's names.
+var keyBytes = map[string]string{
+	"enter": "\r", "esc": "\x1b", "tab": "\t", "shift+tab": "\x1b[Z", "backspace": "\x7f",
+	"up": "\x1b[A", "down": "\x1b[B", "home": "\x1b[H", "end": "\x1b[F",
+	"ctrl+w": "\x17", "ctrl+d": "\x04", "ctrl+]": "\x1d", "ctrl+c": "\x03",
+}
+
+// press types keys, by Bubble Tea's names or as themselves, one at a time.
+// An Esc waits for Bubble Tea to read it as Esc, not as the start of a
+// longer sequence.
+func (u *focusTUI) press(keys ...string) {
+	u.t.Helper()
+	for _, k := range keys {
+		b, ok := keyBytes[k]
+		if !ok {
+			b = k
+		}
+		u.write(b)
+		if k == "esc" {
+			time.Sleep(300 * time.Millisecond)
+		} else {
+			time.Sleep(60 * time.Millisecond)
+		}
+	}
+}
+
+// typeText types text in Insert mode.
+func (u *focusTUI) typeText(text string) {
+	u.t.Helper()
+	u.write(text)
+	time.Sleep(100 * time.Millisecond)
+}
+
+func (u *focusTUI) write(s string) {
+	u.t.Helper()
+	select {
+	case <-u.exited:
+		u.t.Fatalf("focus exited before %q was typed", s)
+	default:
+	}
+	if _, err := u.pty.Write([]byte(s)); err != nil {
+		u.t.Fatalf("typing %q: %v", s, err)
+	}
+}
+
+// lines is the screen.
+func (u *focusTUI) lines() []string { return u.term.Lines() }
+
+// status is the screen's last line: the mode, where the developer is, a
+// message, and the counts.
+func (u *focusTUI) status() string {
+	l := u.lines()
+	return l[len(l)-1]
+}
+
+// segments are the screen's lines cut where two panes meet, so a test
+// matches text inside one pane.
+func (u *focusTUI) segments() []string {
+	var out []string
+	for _, l := range u.lines() {
+		out = append(out, strings.Split(l, "││")...)
+	}
+	return out
+}
+
+// shows reports whether one segment of the screen holds every part.
+func (u *focusTUI) shows(parts ...string) bool {
+	for _, s := range u.segments() {
+		all := true
+		for _, p := range parts {
+			if !strings.Contains(s, p) {
+				all = false
+				break
+			}
+		}
+		if all {
+			return true
+		}
+	}
+	return false
+}
+
+// waitFor waits up to within for cond, and fails the test with the screen
+// when it doesn't come. It returns how long it took.
+func (u *focusTUI) waitFor(within time.Duration, what string, cond func() bool) time.Duration {
+	u.t.Helper()
+	start := time.Now()
+	for !cond() {
+		select {
+		case <-u.exited:
+			u.t.Fatalf("focus exited while waiting for %s; its screen:\n%s", what, u.term.String())
+		default:
+		}
+		if time.Since(start) > within {
+			u.t.Fatalf("not %s within %v; the screen:\n%s", what, within, u.term.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return time.Since(start)
+}
+
+// waitText waits for one line of the screen, inside one pane, to hold every
+// part.
+func (u *focusTUI) waitText(parts ...string) {
+	u.t.Helper()
+	u.waitFor(waitDeadline, fmt.Sprintf("showing %q", parts), func() bool { return u.shows(parts...) })
+}
+
+// waitGone waits for text to leave the screen.
+func (u *focusTUI) waitGone(text string) {
+	u.t.Helper()
+	u.waitFor(waitDeadline, fmt.Sprintf("without %q", text), func() bool { return !u.shows(text) })
+}
+
+// waitStatus waits for the status line to hold text, such as a message.
+func (u *focusTUI) waitStatus(text string) {
+	u.t.Helper()
+	u.waitFor(waitDeadline, fmt.Sprintf("saying %q", text), func() bool { return strings.Contains(u.status(), text) })
+}
+
+// onProjects reports whether the Projects view, the first one, shows.
+func (u *focusTUI) onProjects() bool {
+	s := u.status()
+	return strings.Contains(s, " Projects") && !strings.Contains(s, "Projects ›")
+}
+
+// waitProjects waits for the Projects view to show.
+func (u *focusTUI) waitProjects() {
+	u.t.Helper()
+	u.waitFor(waitDeadline, "on the Projects view", u.onProjects)
+}
+
+// waitExit waits for focus to exit.
+func (u *focusTUI) waitExit() {
+	u.t.Helper()
+	select {
+	case <-u.exited:
+	case <-time.After(waitDeadline):
+		u.t.Fatalf("focus didn't exit within %v; the screen:\n%s", waitDeadline, u.term.String())
+	}
+}
+
+// find selects the first row after the selection that holds text, with /.
+func (u *focusTUI) find(text string) {
+	u.t.Helper()
+	u.press("/")
+	u.waitStatus("INSERT")
+	u.typeText(text)
+	u.press("enter")
+	u.waitText("› ", text)
+}
+
+// openProject opens project name from the Projects view.
+func (u *focusTUI) openProject(name string) {
+	u.t.Helper()
+	u.waitText(name, "repo")
+	u.find(name)
+	u.press("enter")
+	u.waitStatus("Projects › " + name)
+	u.waitText("Backlog (")
+}
+
+// dispatch dispatches the ticket with the default choices: d on its row,
+// then Enter in the picker once the agent's check is back.
+func (u *focusTUI) dispatch(number int, title string) {
+	u.t.Helper()
+	u.find(fmt.Sprintf("#%d %s", number, title))
+	u.press("d")
+	u.waitText(fmt.Sprintf("Dispatch #%d %s", number, title))
+	u.waitText("Agent", "Claude Code", "✓ ready")
+	u.press("enter")
+	u.waitStatus(fmt.Sprintf("on #%d in a new worktree, on pr-#%d.", number, number))
+}
+
+// waitSession waits for the session row of ticket number to show state.
+func (u *focusTUI) waitSession(within time.Duration, number int, title, state string) time.Duration {
+	u.t.Helper()
+	return u.waitFor(within, fmt.Sprintf("#%d %s", number, state), func() bool {
+		return u.shows(state, fmt.Sprintf("#%d %s", number, title))
+	})
+}
