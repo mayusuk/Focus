@@ -30,6 +30,9 @@ const (
 	Network
 	// Timeout: gh did not finish within the call's deadline.
 	Timeout
+	// IssuesDisabled: the repository has GitHub Issues turned off, so it
+	// has no issues to list or view.
+	IssuesDisabled
 )
 
 var kindNames = map[Kind]string{
@@ -42,6 +45,7 @@ var kindNames = map[Kind]string{
 	RateLimited:        "rate limited",
 	Network:            "network",
 	Timeout:            "timeout",
+	IssuesDisabled:     "issues disabled",
 }
 
 func (k Kind) String() string { return kindNames[k] }
@@ -183,6 +187,10 @@ func Classify(gqlErrs []GraphQLError, res Result) *Error {
 	case strings.Contains(low, "insufficient_scopes") || strings.Contains(low, "required scopes") ||
 		strings.Contains(low, "read:project"):
 		return scopeError(text)
+	case strings.Contains(low, "has disabled issues"):
+		// gh issue list and gh issue view print "the 'owner/name'
+		// repository has disabled issues" and exit 1.
+		return &Error{Kind: IssuesDisabled, Message: "the repository has GitHub Issues turned off", Detail: text}
 	case strings.Contains(low, "could not resolve to") || strings.Contains(low, "http 404"):
 		return &Error{Kind: NotFound, Message: "not found on GitHub", Detail: text}
 	}

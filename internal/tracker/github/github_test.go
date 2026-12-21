@@ -467,6 +467,70 @@ func TestListNoBoardDuplicates(t *testing.T) {
 	}
 }
 
+// issuesDisabled is what gh issue list and gh issue view print for a repo
+// with GitHub Issues turned off.
+func issuesDisabled(t *testing.T) reply {
+	return reply{stderr: file(t, "issues_disabled.stderr"), exit: 1}
+}
+
+// TestListBoardIssuesDisabled: a project repo with Issues turned off adds
+// no tickets, and the board and the other repos still load.
+func TestListBoardIssuesDisabled(t *testing.T) {
+	replies := acmeBoard(t)
+	replies["list acme/infra"] = issuesDisabled(t)
+	f, tr := newFake(t, replies)
+	got, err := tr.List(context.Background(), project(&config.Board{Owner: "acme", Number: 7}, "acme/checkout", "acme/infra", "acme/api"))
+	if err != nil {
+		t.Fatalf("List: %v, want the board and the other repos", err)
+	}
+	want := []string{"acme/checkout#12", "acme/api#40", "acme/checkout#9", "acme/api#38",
+		"acme/checkout#16", "acme/api#44", "acme/checkout#15"}
+	if !reflect.DeepEqual(refs(got), want) {
+		t.Errorf("List =\n%v\nwant\n%v", refs(got), want)
+	}
+	checkPositions(t, got)
+	wantCalls := []string{"graphql organization", "graphql organization " + page2Cursor,
+		"list acme/checkout", "list acme/infra", "list acme/api"}
+	if !reflect.DeepEqual(f.keys(), wantCalls) {
+		t.Errorf("calls = %v, want %v", f.keys(), wantCalls)
+	}
+}
+
+// TestListNoBoardIssuesDisabled: without a board, a repo with Issues turned
+// off adds nothing, and a project whose only repo has them off has an empty
+// backlog, not an error.
+func TestListNoBoardIssuesDisabled(t *testing.T) {
+	_, tr := newFake(t, map[string]reply{
+		"list acme/infra": issuesDisabled(t),
+		"list acme/api":   ok(t, "list_api.json"),
+	})
+	got, err := tr.List(context.Background(), project(nil, "acme/infra", "acme/api"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"acme/api#44", "acme/api#40", "acme/api#38"}; !reflect.DeepEqual(refs(got), want) {
+		t.Errorf("List = %v, want %v", refs(got), want)
+	}
+
+	got, err = tr.List(context.Background(), project(nil, "acme/infra"))
+	if err != nil || len(got) != 0 {
+		t.Errorf("List = %v, %v; want no tickets and no error", refs(got), err)
+	}
+}
+
+// TestListIssuesDisabledKeepsOtherErrors: skipping a repo with Issues
+// turned off doesn't hide another repo's failure.
+func TestListIssuesDisabledKeepsOtherErrors(t *testing.T) {
+	_, tr := newFake(t, map[string]reply{
+		"list acme/infra": issuesDisabled(t),
+		"list acme/nope":  {stderr: file(t, "repo_not_found.stderr"), exit: 1},
+	})
+	_, err := tr.List(context.Background(), project(nil, "acme/infra", "acme/nope"))
+	if !ghcli.IsKind(err, ghcli.NotFound) || !strings.Contains(err.Error(), "list the open issues of acme/nope") {
+		t.Errorf("err = %v, want acme/nope not found", err)
+	}
+}
+
 func TestListSkipsClosedFromList(t *testing.T) {
 	_, tr := newFake(t, map[string]reply{
 		"list acme/api": {stdout: []byte(`[{"number":1,"state":"CLOSED","url":"u1","createdAt":"2026-11-01T00:00:00Z","author":null},
@@ -593,6 +657,17 @@ func TestGetErrors(t *testing.T) {
 	}
 	if len(f.calls) != n {
 		t.Errorf("gh ran for a refused ticket: %q", f.calls[n:])
+	}
+}
+
+// TestGetIssuesDisabled: asking for one ticket in a repo with Issues turned
+// off is an error, of its own kind, naming the ticket.
+func TestGetIssuesDisabled(t *testing.T) {
+	_, tr := newFake(t, map[string]reply{"view acme/infra 3": issuesDisabled(t)})
+	_, err := tr.Get(context.Background(), project(nil, "acme/infra"), tracker.TicketID{Repo: "acme/infra", Number: 3})
+	if !ghcli.IsKind(err, ghcli.IssuesDisabled) || !strings.Contains(err.Error(), "read acme/infra#3") ||
+		!strings.Contains(err.Error(), "GitHub Issues turned off") {
+		t.Errorf("err = %v, want issues disabled naming the ticket", err)
 	}
 }
 
