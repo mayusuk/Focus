@@ -31,7 +31,9 @@ const (
 
 	// The agent's events, from its hooks or from focus done.
 
-	// KindTurnStarted: the agent took a prompt and started a turn.
+	// KindTurnStarted: the agent took a prompt and started a turn. The
+	// prompt may be Focus's or one the developer typed while attached, so a
+	// finish signal before it no longer counts.
 	KindTurnStarted
 	// KindToolStarted: the agent is about to run a tool.
 	KindToolStarted
@@ -91,7 +93,9 @@ const PromptWindow = 30 * time.Second
 // Events before the mark are ignored. A prompt or a resume starts the facts
 // again, so only events since the latest of them count: the turn,
 // permission, limit and finish-signal facts, and the stop and exit facts
-// that a resume or follow-up clears. A permission stays pending from its
+// that a resume or follow-up clears. A turn starting clears the last turn's
+// facts and the finish signal, since it starts on a prompt too, such as one
+// the developer typed while attached. A permission stays pending from its
 // request until it is answered, released, the next tool event, or the end of
 // the turn. A crash is never downgraded by a clean exit after it.
 //
@@ -125,8 +129,12 @@ func FactsFrom(events []Event, mark Mark, now time.Time) Facts {
 		case KindFinishSignal:
 			f.FinishSignal = true
 		case KindTurnStarted:
+			// A turn starts on a prompt, which may be one the developer typed
+			// while attached rather than one Focus sent. A finish signal
+			// given before it is not since the latest prompt (US2.5).
 			f.MidTurn, f.TurnEnded = true, false
 			f.Permission, f.LimitOrLogin = nil, nil
+			f.FinishSignal = false
 		case KindToolStarted, KindToolEnded:
 			f.MidTurn, f.TurnEnded = true, false
 			f.Permission = nil

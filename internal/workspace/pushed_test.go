@@ -57,3 +57,30 @@ func TestPushedHeadOfAMissingWorktree(t *testing.T) {
 		t.Error("PushedHead of a worktree that doesn't exist: no error")
 	}
 }
+
+func TestLocalHeads(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "main")
+	w := f.create("pr-#42")
+	first := commit(t, w.Path, "a.go", "package a\n")
+	if local, pushed, err := f.g.LocalHeads(w); err != nil || local != first || pushed != "" {
+		t.Errorf("before a push: LocalHeads = %q, %q, %v; want %q and nothing pushed", local, pushed, err, first)
+	}
+
+	runGit(t, w.Path, "push", "--quiet", "--set-upstream", "origin", "HEAD")
+	second := commit(t, w.Path, "b.go", "package b\n")
+	if local, pushed, err := f.g.LocalHeads(w); err != nil || local != second || pushed != first {
+		t.Errorf("after a push and a commit: LocalHeads = %q, %q, %v; want %q, %q", local, pushed, err, second, first)
+	}
+
+	// Like PushedHead, it never asks the remote.
+	runGit(t, f.dev, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone.git"))
+	if local, pushed, err := f.g.LocalHeads(w); err != nil || local != second || pushed != first {
+		t.Errorf("with origin unreachable: LocalHeads = %q, %q, %v; want %q, %q", local, pushed, err, second, first)
+	}
+
+	gone := Worktree{Repo: f.repo, Path: filepath.Join(t.TempDir(), "gone"), Branch: "pr-#42"}
+	if _, _, err := f.g.LocalHeads(gone); err == nil {
+		t.Error("LocalHeads of a worktree that doesn't exist: no error")
+	}
+}

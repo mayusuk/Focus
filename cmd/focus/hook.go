@@ -248,15 +248,17 @@ func (a *app) hook(st *store.Store, paths config.Paths) *core.Hook {
 	if host == nil {
 		host = ghhost.New(ghcli.New())
 	}
+	git := workspace.New(paths.Worktrees())
 	return &core.Hook{
 		Store:   st,
 		Drivers: core.Drivers{claude.Name: &claude.Driver{}},
 		Signals: map[config.Finish]core.FinishSignal{
 			config.FinishPR:   &core.PRSignal{Host: host, Store: st, Now: a.now},
-			config.FinishPush: core.PushSignal{Heads: workspace.New(paths.Worktrees())},
+			config.FinishPush: core.PushSignal{Heads: git},
 			config.FinishDone: core.DoneSignal{Store: st},
 		},
 		Capture: a.capture,
+		Heads:   git,
 		Now:     a.now,
 	}
 }
