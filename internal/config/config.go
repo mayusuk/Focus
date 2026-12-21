@@ -414,6 +414,7 @@ func (l *loader) repo(label string, rr rawRepo, needGitHub bool) (Repo, bool) {
 // git runs git in dir and returns its trimmed output.
 func git(dir string, args ...string) (string, error) {
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = GitEnv()
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Run(); err != nil {
