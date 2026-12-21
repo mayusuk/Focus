@@ -1,0 +1,3 @@
+"CFBundleIdentifier"="com.apple.Safari"
+"LSDisplayName"="Safari"
+"pid"=3105
