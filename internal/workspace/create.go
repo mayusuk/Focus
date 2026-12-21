@@ -159,11 +159,31 @@ func safeName(s string) string {
 }
 
 // inside says whether path is dir or under it, after resolving symbolic
-// links in the longest part of each that exists.
+// links in the longest part of each that exists. Paths that differ only in
+// letter case name the same folder on a case-insensitive file system, such
+// as macOS's default APFS, and config.Load accepts a repo path typed in
+// other case, so when the text says no, each existing folder on the way up
+// from path is compared with dir as a file.
 func inside(path, dir string) bool {
 	p, d := resolve(path), resolve(dir)
 	rel, err := filepath.Rel(d, p)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return true
+	}
+	di, err := os.Stat(d)
+	if err != nil {
+		return false
+	}
+	for a := p; ; {
+		if ai, err := os.Stat(a); err == nil && os.SameFile(ai, di) {
+			return true
+		}
+		parent := filepath.Dir(a)
+		if parent == a {
+			return false
+		}
+		a = parent
+	}
 }
 
 // resolve resolves symbolic links in the longest existing prefix of path,

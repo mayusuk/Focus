@@ -322,3 +322,44 @@ func TestRepoFrom(t *testing.T) {
 		t.Errorf("Name without GitHub = %q, want the folder's name", got)
 	}
 }
+
+// TestInside covers a path in, under, beside and above a folder, one that
+// doesn't exist yet, a link, and a folder named in other letter case, which
+// is the same folder only on a case-insensitive file system.
+func TestInside(t *testing.T) {
+	t.Parallel()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := filepath.Join(root, "Code", "app")
+	if err := os.MkdirAll(filepath.Join(app, ".focus"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "Code", "other"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(app, filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	_, err = os.Stat(filepath.Join(root, "code", "APP"))
+	caseless := err == nil
+	for _, tc := range []struct {
+		name, path, dir string
+		want            bool
+	}{
+		{"the folder itself", app, app, true},
+		{"a new folder under it", filepath.Join(app, ".focus", "worktrees", "p", "r", "pr-1"), app, true},
+		{"a sibling", filepath.Join(root, "Code", "other", "x"), app, false},
+		{"a sibling whose name starts the same", filepath.Join(root, "Code", "app2", "x"), app, false},
+		{"its parent", filepath.Join(root, "Code"), app, false},
+		{"under it through a link", filepath.Join(root, "link", ".focus", "x"), app, true},
+		{"the folder named in other case", filepath.Join(root, "code", "APP", ".focus", "x"), app, caseless},
+		{"under it, named in other case", filepath.Join(app, ".focus", "x"), filepath.Join(root, "code", "App"), caseless},
+		{"a folder that doesn't exist", filepath.Join(app, "x"), filepath.Join(root, "missing"), false},
+	} {
+		if got := inside(tc.path, tc.dir); got != tc.want {
+			t.Errorf("%s: inside(%s, %s) = %v, want %v (case-insensitive file system: %v)", tc.name, tc.path, tc.dir, got, tc.want, caseless)
+		}
+	}
+}
