@@ -26,7 +26,8 @@ type CodeHost interface {
 	PRDiff(ctx context.Context, pr PullRequest) (*diff.UnifiedDiff, error)
 	// FailedCheckLog returns the text to send the agent for the failed
 	// check of pr named check: the failed steps' log when the host has it,
-	// headed by the check's name and URL.
+	// headed by the check's name and URL. Before the host has the log,
+	// the error wraps ErrLogNotReady.
 	FailedCheckLog(ctx context.Context, pr PullRequest, check string) (string, error)
 }
 
@@ -39,6 +40,12 @@ const HookTimeout = 5 * time.Second
 // "could not ask" apart from "no pull request", which is a nil
 // *PullRequest and a nil error.
 var ErrTimeout = errors.New("timed out")
+
+// ErrLogNotReady is in the chain of the error FailedCheckLog returns when
+// the host has no log for a failed check yet. On GitHub, a job that failed
+// early in a workflow run still in progress has none: its run's logs come
+// once every job in it has finished. Trying again then gets the log.
+var ErrLogNotReady = errors.New("the check's log isn't available yet")
 
 // State is a pull request's state.
 type State string

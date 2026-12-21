@@ -492,7 +492,83 @@ func TestFailedCheckLogErrors(t *testing.T) {
 		if !ghcli.IsKind(err, ghcli.NotFound) || !strings.Contains(err.Error(), "logs may have expired") {
 			t.Fatalf("err %v, want not found with a fix", err)
 		}
+		if errors.Is(err, codehost.ErrLogNotReady) {
+			t.Errorf("err %v is ErrLogNotReady", err)
+		}
 	})
+}
+
+// TestFailedCheckLogRunInProgress replays gh run view refusing --log-failed
+// for a job that failed while other jobs of its run still run (gh 2.86.0's
+// words, exit 1): the error says the log isn't ready yet, not "gh failed".
+func TestFailedCheckLogRunInProgress(t *testing.T) {
+	cases := []struct {
+		name, url, stderr string
+		args              []string
+	}{
+		{
+			name:   "a job in a run still in progress",
+			url:    "https://github.com/acme/api/actions/runs/7001/job/9002",
+			stderr: "run 7001 is still in progress; logs will be available when it is complete\n",
+			args:   []string{"run", "view", "--job", "9002", "--log-failed", "--repo", "acme/api"},
+		},
+		{
+			name:   "a job still in progress",
+			url:    "https://github.com/acme/api/actions/runs/7001/job/9002",
+			stderr: "job 9002 is still in progress; logs will be available when it is complete\n",
+			args:   []string{"run", "view", "--job", "9002", "--log-failed", "--repo", "acme/api"},
+		},
+		{
+			name:   "a run with no job in its URL",
+			url:    "https://github.com/acme/api/actions/runs/7001",
+			stderr: "run 7001 is still in progress; logs will be available when it is complete\n",
+			args:   []string{"run", "view", "7001", "--log-failed", "--repo", "acme/api"},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			pr := codehost.PullRequest{Repo: acme, Number: 42, Checks: []codehost.Check{
+				{Name: "lint", Workflow: "CI", State: "COMPLETED", Conclusion: "FAILURE", URL: c.url},
+			}}
+			f, h := newFake(reply{stderr: []byte(c.stderr), exit: 1})
+			got, err := h.FailedCheckLog(context.Background(), pr, "lint")
+			if !errors.Is(err, codehost.ErrLogNotReady) {
+				t.Fatalf("err %v, want ErrLogNotReady", err)
+			}
+			if got != "" {
+				t.Errorf("text %q, want none", got)
+			}
+			if errors.Is(err, codehost.ErrTimeout) {
+				t.Errorf("err %v is ErrTimeout", err)
+			}
+			if args := f.only(t); !slices.Equal(args, c.args) {
+				t.Errorf("gh %q, want gh %q", args, c.args)
+			}
+			for _, want := range []string{`check "lint" on acme/api#42`, "still in progress", "try again", c.url} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("err %q, want it to say %q", err, want)
+				}
+			}
+		})
+	}
+}
+
+func TestStillRunning(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{
+		{nil, false},
+		{errors.New("run 1 is still in progress; logs will be available when it is complete"), false}, // not gh's
+		{&ghcli.Error{Kind: ghcli.Other, Detail: "run 1 is still in progress; logs will be available when it is complete"}, true},
+		{fmt.Errorf("wrapped: %w", &ghcli.Error{Detail: "job 2 is still in progress; logs will be available when it is complete"}), true},
+		{&ghcli.Error{Kind: ghcli.NotFound, Detail: "HTTP 404: Not Found"}, false},
+		{&ghcli.Error{Detail: "run 1 is still in progress"}, false},
+	} {
+		if got := stillRunning(c.err); got != c.want {
+			t.Errorf("stillRunning(%v) = %v, want %v", c.err, got, c.want)
+		}
+	}
 }
 
 func TestFailedCheckLogPrefersAFailedDuplicate(t *testing.T) {
