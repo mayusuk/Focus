@@ -2,8 +2,11 @@ package core
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/mayusuk/focus/internal/agent"
 	"github.com/mayusuk/focus/internal/config"
@@ -332,4 +335,99 @@ func TestDoneOutsideAFinishCheck(t *testing.T) {
 	f.wantStatus(working)
 	f.agent(stop("Finished."))
 	f.wantStatus(ready)
+}
+
+// lockProbe is a driver whose Summary tries a write to the store from
+// another goroutine and counts the reads during which it could not go
+// through: those the caller made holding the write lock.
+type lockProbe struct {
+	agent.AgentDriver
+	st      *store.Store
+	other   string
+	mu      sync.Mutex
+	calls   int
+	blocked int
+}
+
+func (p *lockProbe) Summary(string) (string, error) {
+	wrote := make(chan error, 1)
+	go func() {
+		_, err := p.st.UpdateSession(ctx, p.other, func(s *store.Session) error {
+			s.Summary = time.Now().String()
+			return nil
+		})
+		wrote <- err
+	}()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.calls++
+	select {
+	case <-wrote:
+	case <-time.After(time.Second):
+		p.blocked++
+	}
+	return "Adds the store", nil
+}
+
+// Finding F2 on #83: the transcript is read before the recompute's write
+// transaction, so another hook or the TUI never waits on a file read.
+func TestSummaryIsReadOutsideTheWriteLock(t *testing.T) {
+	f := newFixture(t, config.FinishPR)
+	insert(t, f.st, session("fs-2", config.FinishPR))
+	probe := &lockProbe{st: f.st, other: "fs-2"}
+	f.hook.Drivers = Drivers{"claude": probe}
+	f.prompt()
+	f.agent(turnStarted("go"))
+	f.agent(stop("Which one?"))
+	probe.mu.Lock()
+	defer probe.mu.Unlock()
+	if probe.calls == 0 {
+		t.Fatal("the summary was never read")
+	}
+	if probe.blocked > 0 {
+		t.Errorf("%d of %d summary reads ran while the write lock was held", probe.blocked, probe.calls)
+	}
+	if got := f.session().Summary; got != "Adds the store" {
+		t.Errorf("summary %q, want the driver's", got)
+	}
+}
+
+// failingDriver's transcript can't be read.
+type failingDriver struct{ agent.AgentDriver }
+
+func (failingDriver) Summary(string) (string, error) { return "", errors.New("transcript gone") }
+
+func TestSummaryKeptWhenTheTranscriptCannotBeRead(t *testing.T) {
+	f := newFixture(t, config.FinishPR)
+	f.prompt()
+	f.agent(turnStarted("go"))
+	f.hook.Drivers = Drivers{"claude": failingDriver{}}
+	f.agent(stop("Which one?"))
+	if got := f.session().Summary; got != "Adds the store" {
+		t.Errorf("summary %q, want the one stored before", got)
+	}
+}
+
+func TestTranscriptSummaryFor(t *testing.T) {
+	read := transcriptSummary{Path: "/t/a.jsonl", Text: "Adds the store"}
+	for _, tc := range []struct {
+		name   string
+		sum    transcriptSummary
+		latest string
+		want   string
+		ok     bool
+	}{
+		{"the transcript read", read, "/t/a.jsonl", "Adds the store", true},
+		{"a newer transcript since the read", read, "/t/b.jsonl", "", false},
+		{"no transcript in the events", read, "", "", false},
+		{"nothing read", transcriptSummary{}, "/t/a.jsonl", "", false},
+		{"no reply yet", transcriptSummary{Path: "/t/a.jsonl"}, "/t/a.jsonl", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := tc.sum.For(tc.latest)
+			if got != tc.want || ok != tc.ok {
+				t.Errorf("For(%q) = %q, %v; want %q, %v", tc.latest, got, ok, tc.want, tc.ok)
+			}
+		})
+	}
 }

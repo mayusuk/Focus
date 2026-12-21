@@ -254,6 +254,130 @@ func TestPRSignalFailureClearsWithTheNextTurn(t *testing.T) {
 	f.wantStatus(question)
 }
 
+// Finding F1 on #83: a pr check still asking the code host when a new
+// prompt goes in found the signal for the old mark only. The follow-up's
+// turn must not end Ready for review on it without a new push (US2.5).
+func TestPRCheckDuringANewPromptCountsOnlyForTheOldMark(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// answer is what the slow check finds.
+		answer func() (*codehost.PullRequest, error)
+		// during sends the new prompt while the check waits on the host.
+		during func(f *fixture)
+	}{
+		{"a reply from Focus", func() (*codehost.PullRequest, error) { return openPR("c1"), nil }, func(f *fixture) {
+			f.prompt()
+			f.agent(turnStarted("yes, and rename Foo"))
+		}},
+		{"a prompt typed while attached", func() (*codehost.PullRequest, error) { return openPR("c1"), nil }, func(f *fixture) {
+			f.agent(turnStarted("also rename Foo"))
+		}},
+		{"a check that fails", func() (*codehost.PullRequest, error) { return nil, errors.New("gh: network down") }, func(f *fixture) {
+			f.prompt()
+			f.agent(turnStarted("yes, and rename Foo"))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, config.FinishPR)
+			f.hook.Signals[config.FinishPR].(*PRSignal).Timeout = 10 * time.Second
+			f.prompt()
+			f.agent(turnStarted("go"))
+			f.heads.set("c1", "c1") // the agent pushed and opened the PR
+
+			entered, release := make(chan struct{}), make(chan struct{})
+			f.host.pr = func(context.Context) (*codehost.PullRequest, error) {
+				close(entered)
+				<-release
+				return tc.answer()
+			}
+			stopped := make(chan error, 1)
+			go func() {
+				_, err := f.hook.Agent(ctx, f.id, stop("Opened the PR. Anything else?"))
+				stopped <- err
+			}()
+			<-entered
+			tc.during(f)
+			f.host.pr = func(context.Context) (*codehost.PullRequest, error) { return openPR("c1"), nil }
+			close(release)
+			if err := <-stopped; err != nil {
+				t.Fatalf("Stop: %v", err)
+			}
+			f.wantStatus(working)
+
+			// The follow-up's turn ends with a question and no new push.
+			calls := f.host.Calls()
+			f.agent(stop("Should I push the rename?"))
+			if w := f.wantStatus(question); w.Question != "Should I push the rename?" {
+				t.Errorf("question %q", w.Question)
+			}
+			if f.host.Calls() != calls+1 {
+				t.Errorf("host asked %d times for the follow-up's turn, want once", f.host.Calls()-calls)
+			}
+		})
+	}
+}
+
+// A finish check names the mark it compared against, and counts for no
+// other, whatever its time (finding F1 on #83). One recorded before checks
+// named their mark counts as it did.
+func TestFinishCheckCountsOnlyForItsMark(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mark func(old, now time.Time) *time.Time
+		want rules.Status
+	}{
+		{"an older mark", func(old, _ time.Time) *time.Time { return &old }, question},
+		{"the mark now", func(_, now time.Time) *time.Time { return &now }, ready},
+		{"no mark", func(time.Time, time.Time) *time.Time { return nil }, ready},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, config.FinishPR)
+			f.hook.Signals = map[config.Finish]FinishSignal{config.FinishPR: &countingSignal{}}
+			old := f.prompt().PromptMark.At
+			now := f.prompt().PromptMark.At
+			f.agent(turnStarted("go"))
+			d := Details{Finish: "pr", Mark: tc.mark(old, now)}
+			if _, err := f.st.AppendEvent(ctx, FocusEvent(f.id, rules.KindFinishSignal, d, f.clock.Now())); err != nil {
+				t.Fatal(err)
+			}
+			f.agent(stop("Which one?"))
+			f.wantStatus(tc.want)
+		})
+	}
+}
+
+func TestFinishCheckRecordsItsMarkAndStart(t *testing.T) {
+	f := newFixture(t, config.FinishPR)
+	mark := f.prompt().PromptMark.At
+	f.agent(turnStarted("go"))
+	var asked time.Time
+	f.host.pr = func(context.Context) (*codehost.PullRequest, error) {
+		asked = f.clock.Now()
+		return openPR("c1"), nil
+	}
+	f.agent(stop("Opened the PR."))
+	f.wantStatus(ready)
+	stored, err := f.st.EventsSince(ctx, f.id, mark)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var e *decoded
+	for _, d := range decode(stored) {
+		if d.Kind == KindName(rules.KindFinishSignal) {
+			e = &d
+		}
+	}
+	if e == nil {
+		t.Fatalf("no finish-signal event in %v", stored)
+	}
+	if e.Details.Mark == nil || !e.Details.Mark.Equal(mark) {
+		t.Errorf("event's mark %v, want %v", e.Details.Mark, mark)
+	}
+	if !e.Time.Before(asked) {
+		t.Errorf("event at %v, want the check's start, before the host was asked at %v", e.Time, asked)
+	}
+}
+
 func TestPRSignalBadRepo(t *testing.T) {
 	st := newStore(t)
 	s := session("s", config.FinishPR)
