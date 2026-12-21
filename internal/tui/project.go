@@ -49,9 +49,10 @@ type ProjectOptions struct {
 	// Steer steers sessions from the peek panel (core.Dispatcher's
 	// commands); nil when this Focus can't.
 	Steer Steer
-	// Capture reads the last lines of a session's pane, from its tmux
-	// target, for the peek panel; nil when this Focus can't.
-	Capture func(target string, lines int) (string, error)
+	// Capture reads the last lines of a session's pane, for the peek panel
+	// (core.Dispatcher's Capture, which refuses a session Focus can't
+	// reach); nil when this Focus can't.
+	Capture func(s store.Session, lines int) (string, error)
 	// Attach attaches the terminal to a session (core.Dispatcher's
 	// CheckAttach and Attach); nil when this Focus can't.
 	Attach Attacher

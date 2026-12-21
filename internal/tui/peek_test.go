@@ -94,7 +94,8 @@ type fakeCapture struct {
 	lines []int
 }
 
-func (c *fakeCapture) capture(target string, lines int) (string, error) {
+func (c *fakeCapture) capture(s store.Session, lines int) (string, error) {
+	target := s.TmuxTarget
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.reads == nil {

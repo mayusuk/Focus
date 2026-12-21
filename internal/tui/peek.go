@@ -261,10 +261,10 @@ func (v *ProjectView) readPane(gen int) tea.Cmd {
 	if !ok || !showsOutput(r) || capture == nil || r.sd.session.TmuxTarget == "" {
 		return next
 	}
-	id, target := r.sd.session.ID, r.sd.session.TmuxTarget
+	s := r.sd.session
 	return func() tea.Msg {
-		text, err := capture(target, PeekLines)
-		return peekRead{gen: gen, id: id, text: text, err: err}
+		text, err := capture(s, PeekLines)
+		return peekRead{gen: gen, id: s.ID, text: text, err: err}
 	}
 }
 
