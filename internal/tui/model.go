@@ -343,6 +343,10 @@ func (m *Model) applyRead(r readDone) tea.Cmd {
 			m.Fail("Couldn't read the counts: " + r.countsErr.Error())
 		}
 		m.countsErr = r.countsErr
+		// Read everything again at the next tick, even if the counter has
+		// not moved: the failed read may have been a passing one, and
+		// nothing else would clear it until the store changes.
+		m.read = false
 		return next
 	}
 	if r.unchanged {
