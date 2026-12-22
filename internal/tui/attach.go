@@ -229,8 +229,14 @@ func (v *ProjectView) receiveJump(m *Model, msg jumpFound) tea.Cmd {
 			break
 		}
 	}
-	v.ShowProject(next.Project)
-	v.selectKey = "session:" + next.ID
+	return v.OpenSession(m, next)
+}
+
+// OpenSession moves to session s: its project's view, with s selected and
+// the peek panel open. b and focus open both land on a session this way.
+func (v *ProjectView) OpenSession(m *Model, s store.Session) tea.Cmd {
+	v.ShowProject(s.Project)
+	v.selectKey = "session:" + s.ID
 	if v.loaded {
 		v.setRows()
 	}
