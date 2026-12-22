@@ -50,9 +50,17 @@ type Session struct {
 	StateSince time.Time
 	// Waiting is what a Blocked or Failed session waits on, as JSON that
 	// internal/core writes and reads; empty for any other state.
-	Waiting    json.RawMessage
-	LastOutput string
-	Summary    string
+	Waiting json.RawMessage
+	// WaitKey names the wait a Blocked or Failed session is in, as
+	// internal/core made it when the wait began; empty for any other state.
+	// NotifiedKey is the last wait dealt with, by a notification or because
+	// the developer saw it with Focus in front, and NotifiedAt when. A wait
+	// whose key is not NotifiedKey still has to be (StartNotification).
+	WaitKey     string
+	NotifiedKey string
+	NotifiedAt  time.Time
+	LastOutput  string
+	Summary     string
 	// Finish is the finish signal of the session's workflow (pr, push or
 	// done), copied at dispatch so focus hook needn't read the config. Empty
 	// means pr, the default.
@@ -93,7 +101,8 @@ const OriginFocus = "focus"
 const sessionColumns = `id, project, repo_path, repo, ticket_number, ticket_title, group_id,
 	agent, model, agent_session_id, origin, host, tmux_target, worktree_path, branch, base_branch,
 	state, reason, waiting, last_output, summary, finish, prompt_at, prompt_pushed_head, prompt_local_head,
-	pr_number, pr_url, stopped, done, archived, created, updated, state_since, ticket_repo`
+	pr_number, pr_url, stopped, done, archived, created, updated, state_since, ticket_repo,
+	wait_key, notified_key, notified_at`
 
 // values returns the session's fields in sessionColumns order.
 func (ss *Session) values() []any {
@@ -102,7 +111,7 @@ func (ss *Session) values() []any {
 		ss.Agent, ss.Model, ss.AgentSessionID, ss.Origin, ss.Host, ss.TmuxTarget, ss.WorktreePath, ss.Branch, ss.BaseBranch,
 		ss.State, ss.Reason, string(ss.Waiting), ss.LastOutput, ss.Summary, ss.Finish, stamp(ss.PromptMark.At), ss.PromptMark.PushedHead, ss.PromptMark.LocalHead,
 		ss.PRNumber, ss.PRURL, ss.Stopped, ss.Done, ss.Archived, stamp(ss.Created), stamp(ss.Updated), stamp(ss.StateSince),
-		ss.TicketRepo,
+		ss.TicketRepo, ss.WaitKey, ss.NotifiedKey, stamp(ss.NotifiedAt),
 	}
 }
 
@@ -114,14 +123,14 @@ func scanSession(row scanner) (Session, error) {
 		group                    sql.NullString
 		waiting                  string
 		promptAt, created, updat sql.NullInt64
-		since                    sql.NullInt64
+		since, notified          sql.NullInt64
 	)
 	err := row.Scan(
 		&ss.ID, &ss.Project, &ss.RepoPath, &ss.Repo, &ss.TicketNumber, &ss.TicketTitle, &group,
 		&ss.Agent, &ss.Model, &ss.AgentSessionID, &ss.Origin, &ss.Host, &ss.TmuxTarget, &ss.WorktreePath, &ss.Branch, &ss.BaseBranch,
 		&ss.State, &ss.Reason, &waiting, &ss.LastOutput, &ss.Summary, &ss.Finish, &promptAt, &ss.PromptMark.PushedHead, &ss.PromptMark.LocalHead,
 		&ss.PRNumber, &ss.PRURL, &ss.Stopped, &ss.Done, &ss.Archived, &created, &updat, &since,
-		&ss.TicketRepo,
+		&ss.TicketRepo, &ss.WaitKey, &ss.NotifiedKey, &notified,
 	)
 	if err != nil {
 		return Session{}, err
@@ -134,6 +143,7 @@ func scanSession(row scanner) (Session, error) {
 	ss.Created = unstamp(created)
 	ss.Updated = unstamp(updat)
 	ss.StateSince = unstamp(since)
+	ss.NotifiedAt = unstamp(notified)
 	return ss, nil
 }
 
@@ -159,7 +169,7 @@ func (s *Store) InsertSession(ctx context.Context, ss Session) (Session, error) 
 	}
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			`INSERT INTO sessions (`+sessionColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO sessions (`+sessionColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			ss.values()...)
 		return err
 	})
@@ -211,7 +221,7 @@ func updateRow(ctx context.Context, tx *sql.Tx, ss Session) error {
 		agent = ?, model = ?, agent_session_id = ?, origin = ?, host = ?, tmux_target = ?, worktree_path = ?, branch = ?, base_branch = ?,
 		state = ?, reason = ?, waiting = ?, last_output = ?, summary = ?, finish = ?, prompt_at = ?, prompt_pushed_head = ?, prompt_local_head = ?,
 		pr_number = ?, pr_url = ?, stopped = ?, done = ?, archived = ?, created = ?, updated = ?, state_since = ?,
-		ticket_repo = ?
+		ticket_repo = ?, wait_key = ?, notified_key = ?, notified_at = ?
 		WHERE id = ?`, append(vals[1:], ss.ID)...)
 	return err
 }
@@ -310,7 +320,7 @@ func (s *Store) GetSession(ctx context.Context, id string) (Session, error) {
 // ProjectSessions returns a project's sessions that are not archived, oldest
 // first.
 func (s *Store) ProjectSessions(ctx context.Context, project string) ([]Session, error) {
-	out, err := s.sessions(ctx, `WHERE project = ? AND archived = 0`, project)
+	out, err := sessionsWhere(ctx, s.db, `WHERE project = ? AND archived = 0`, project)
 	if err != nil {
 		return nil, fmt.Errorf("store: sessions of %s: %w", project, err)
 	}
@@ -320,16 +330,16 @@ func (s *Store) ProjectSessions(ctx context.Context, project string) ([]Session,
 // ActiveSessions returns every project's sessions that are not archived,
 // oldest first, for the TUI's polling.
 func (s *Store) ActiveSessions(ctx context.Context) ([]Session, error) {
-	out, err := s.sessions(ctx, `WHERE archived = 0`)
+	out, err := sessionsWhere(ctx, s.db, `WHERE archived = 0`)
 	if err != nil {
 		return nil, fmt.Errorf("store: sessions: %w", err)
 	}
 	return out, nil
 }
 
-// sessions reads the sessions that where selects, oldest first.
-func (s *Store) sessions(ctx context.Context, where string, args ...any) ([]Session, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+sessionColumns+` FROM sessions `+where+` ORDER BY created, id`, args...)
+// sessionsWhere reads the sessions that where selects, oldest first.
+func sessionsWhere(ctx context.Context, q querier, where string, args ...any) ([]Session, error) {
+	rows, err := q.QueryContext(ctx, `SELECT `+sessionColumns+` FROM sessions `+where+` ORDER BY created, id`, args...)
 	if err != nil {
 		return nil, err
 	}

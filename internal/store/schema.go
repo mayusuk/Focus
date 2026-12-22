@@ -218,6 +218,22 @@ CREATE INDEX requests_by_session ON requests (session, status, held_at);
 	`
 ALTER TABLE ui ADD COLUMN tmux_tmpdir TEXT NOT NULL DEFAULT '';
 `,
+	// 9: notifications (Phase 2 plan decisions 6 and 7): which wait a
+	// Blocked or Failed session is in, the last wait of it that was dealt
+	// with and when, and the group of sessions the last notification is
+	// about, in at most one row.
+	`
+ALTER TABLE sessions ADD COLUMN wait_key TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN notified_key TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN notified_at INTEGER;
+CREATE TABLE notify_group (
+	id      INTEGER PRIMARY KEY CHECK (id = 1),
+	started INTEGER NOT NULL,
+	posted  INTEGER NOT NULL,
+	seq     INTEGER NOT NULL,
+	members TEXT NOT NULL
+);
+`,
 }
 
 // SchemaVersion is the schema version this binary writes.
