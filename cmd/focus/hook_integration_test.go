@@ -19,6 +19,7 @@ import (
 
 	"github.com/mayusuk/focus/internal/agent"
 	"github.com/mayusuk/focus/internal/agent/claude"
+	"github.com/mayusuk/focus/internal/agent/codex"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/rules"
@@ -55,11 +56,11 @@ func integrationOnly(t *testing.T) {
 }
 
 // agentRun is one fake agent, in its own tmux server or behind pipes, with
-// its own data directory, Claude Code settings, git repository and Focus
-// session.
+// its own data directory, hooks file, git repository and Focus session.
 type agentRun struct {
 	t        *testing.T
 	id       string
+	drivers  core.Drivers
 	viaTmux  bool
 	socket   string
 	root     string
@@ -96,10 +97,16 @@ func (l *lockedBuffer) String() string {
 	return l.b.String()
 }
 
-// startAgent sets everything up, takes the first prompt's mark as dispatch
-// does, and starts the fake agent with script, in a new tmux session or
-// behind pipes.
+// startAgent is startAgentAs for Claude Code.
 func startAgent(t *testing.T, viaTmux bool, id string, finish config.Finish, script string) *agentRun {
+	t.Helper()
+	return startAgentAs(t, claude.Name, viaTmux, id, finish, script)
+}
+
+// startAgentAs sets everything up, with Focus's hooks installed, takes the
+// first prompt's mark as dispatch does, and starts the fake agent as
+// agentName with script, in a new tmux session or behind pipes.
+func startAgentAs(t *testing.T, agentName string, viaTmux bool, id string, finish config.Finish, script string) *agentRun {
 	t.Helper()
 	if viaTmux {
 		integrationOnly(t)
@@ -113,6 +120,7 @@ func startAgent(t *testing.T, viaTmux bool, id string, finish config.Finish, scr
 	r := &agentRun{
 		t:        t,
 		id:       id,
+		drivers:  fakeAgentDrivers(t, root),
 		viaTmux:  viaTmux,
 		socket:   "focus-it-" + hex.EncodeToString(b[:]),
 		root:     root,
@@ -134,7 +142,7 @@ func startAgent(t *testing.T, viaTmux bool, id string, finish config.Finish, scr
 
 	// The environment the tmux server, the agent and its hooks share.
 	r.env = environWithout("TMUX", "TMUX_PANE", "HOME", "CLAUDE_CONFIG_DIR", "FOCUS_HOME", SessionEnv,
-		"FAKEAGENT_SCRIPT", "FAKEAGENT_FOCUS", "FAKEAGENT_SETTINGS", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
+		"FAKEAGENT_SCRIPT", "FAKEAGENT_FOCUS", "FAKEAGENT_SETTINGS", "CODEX_HOME", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
 	r.env = append(r.env,
 		"HOME="+userHome,
 		"CLAUDE_CONFIG_DIR="+claudeDir,
@@ -146,15 +154,20 @@ func startAgent(t *testing.T, viaTmux bool, id string, finish config.Finish, scr
 		"GIT_COMMITTER_NAME=Focus Test", "GIT_COMMITTER_EMAIL=test@example.com",
 	)
 
-	// Focus's hooks in Claude Code's settings, as focus hooks install
-	// writes them, pointing at the freshly built focus.
-	settings := filepath.Join(claudeDir, "settings.json")
-	after, _, err := claude.InstallHooks(nil, settings, focusBin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(settings, after, 0o644); err != nil {
-		t.Fatal(err)
+	// Focus's hooks in the agent's own file, as focus hooks install writes
+	// them, pointing at the freshly built focus.
+	if agentName == codex.Name {
+		r.env = append(r.env, codexEnv(t, root)...)
+		r.env = append(r.env, "PATH="+stubGH(t, root))
+	} else {
+		settings := filepath.Join(claudeDir, "settings.json")
+		after, _, err := claude.InstallHooks(nil, settings, focusBin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(settings, after, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	// A bare origin with one commit on main, and the session's checkout on
@@ -178,7 +191,7 @@ func startAgent(t *testing.T, viaTmux bool, id string, finish config.Finish, scr
 	}
 	t.Cleanup(func() { r.st.Close() })
 	if _, err := r.st.InsertSession(context.Background(), store.Session{
-		ID: id, Project: "demo", RepoPath: r.work, Repo: "acme/demo", TicketNumber: 7, Agent: claude.Name,
+		ID: id, Project: "demo", RepoPath: r.work, Repo: "acme/demo", TicketNumber: 7, Agent: agentName,
 		Host: config.Host, TmuxTarget: id, WorktreePath: r.work, Branch: "pr-#7", BaseBranch: "main",
 		Finish: string(finish),
 	}); err != nil {
@@ -205,7 +218,7 @@ func startAgent(t *testing.T, viaTmux bool, id string, finish config.Finish, scr
 
 	r.prompted()
 	agentSessionID := "8d1f2a6e-3c4b-4f0a-9a57-0c2f1e7b9d10"
-	argv := (&claude.Driver{Bin: fakeagentBin}).LaunchCommand(agent.SessionSpec{ID: id, AgentSessionID: agentSessionID}, "Work on acme/demo#7")
+	argv := r.drivers[agentName].LaunchCommand(agent.SessionSpec{ID: id, AgentSessionID: agentSessionID}, "Work on acme/demo#7")
 	r.begin("start the agent")
 	if viaTmux {
 		r.tmux(append([]string{"new-session", "-d", "-s", id, "-x", "120", "-y", "40", "-c", r.work, "-e", SessionEnv + "=" + id}, argv...)...)
@@ -295,8 +308,7 @@ func (r *agentRun) tmux(args ...string) {
 // prompted takes the prompt mark, as dispatch and follow-ups do.
 func (r *agentRun) prompted() {
 	r.t.Helper()
-	drivers := core.Drivers{claude.Name: &claude.Driver{}}
-	if _, err := core.Prompted(context.Background(), r.st, drivers, workspace.New(filepath.Join(r.home, "worktrees")), r.id, time.Now()); err != nil {
+	if _, err := core.Prompted(context.Background(), r.st, r.drivers, workspace.New(filepath.Join(r.home, "worktrees")), r.id, time.Now()); err != nil {
 		r.t.Fatal(err)
 	}
 }
@@ -327,6 +339,13 @@ func (r *agentRun) expect(want rules.Status, ok func(store.Session, core.Waiting
 	deadline := r.stepAt.Add(stateDeadline)
 	var last store.Session
 	for {
+		// The events first: a hook may store its event between the two reads,
+		// and then the session must be the one with what that event brought,
+		// such as the agent's session ID, not the one from before it.
+		evs, err := r.st.EventsSince(context.Background(), r.id, time.Time{})
+		if err != nil {
+			r.t.Fatal(err)
+		}
 		s, err := r.st.GetSession(context.Background(), r.id)
 		if err != nil {
 			r.t.Fatal(err)
@@ -335,10 +354,6 @@ func (r *agentRun) expect(want rules.Status, ok func(store.Session, core.Waiting
 		got, _ := core.ParseStatus(s.State, s.Reason)
 		if got == want {
 			w, err := core.ReadWaiting(s.Waiting)
-			if err != nil {
-				r.t.Fatal(err)
-			}
-			evs, err := r.st.EventsSince(context.Background(), r.id, time.Time{})
 			if err != nil {
 				r.t.Fatal(err)
 			}
@@ -519,7 +534,7 @@ wait
 	r.typeLine("again")
 	w = r.expectHeld("Bash")
 	r.begin("release for an attach")
-	ids, err := core.Release(context.Background(), r.st, core.Drivers{claude.Name: &claude.Driver{}}, r.id, time.Now())
+	ids, err := core.Release(context.Background(), r.st, r.drivers, r.id, time.Now())
 	if err != nil || len(ids) != 1 || ids[0] != w.RequestID {
 		t.Fatalf("Release = %v, %v; want %s", ids, err, w.RequestID)
 	}
@@ -550,7 +565,7 @@ func (r *agentRun) expectHeld(tool string) core.Waiting {
 func (r *agentRun) answer(requestID string, allow bool, note string) {
 	r.t.Helper()
 	r.begin(fmt.Sprintf("answer allow=%v", allow))
-	if _, err := core.Answer(context.Background(), r.st, core.Drivers{claude.Name: &claude.Driver{}}, requestID, allow, note, time.Now()); err != nil {
+	if _, err := core.Answer(context.Background(), r.st, r.drivers, requestID, allow, note, time.Now()); err != nil {
 		r.t.Fatalf("Answer(%s): %v", requestID, err)
 	}
 }

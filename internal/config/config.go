@@ -51,7 +51,7 @@ type Config struct {
 // Defaults is [defaults].
 type Defaults struct {
 	Agent  string
-	Model  string // empty: the agent's own default
+	Model  string // Agent's model, no other agent's; empty: its own default
 	Editor string
 	// Terminal is where a notification click opens Focus: TerminalITerm2,
 	// or TerminalApp. iTerm2 falls back to Terminal.app where it isn't
@@ -75,7 +75,7 @@ func (a Attached) DetachWindow() time.Duration {
 type Project struct {
 	Name     string
 	Agent    string
-	Model    string
+	Model    string    // empty: the agent's own default
 	Workflow *Workflow // the built-in default when config.toml names none
 	Tracker  Tracker
 	Repos    []Repo
@@ -299,7 +299,9 @@ func (l *loader) project(label string, rp rawProject, d Defaults) Project {
 	} else if !knownAgent(p.Agent) {
 		l.add(label, fmt.Sprintf("agent = %q is not an agent Focus knows", p.Agent), agentFix)
 	}
-	if p.Model == "" {
+	// The default model is the default agent's: another agent starts on its
+	// own default, never on a model it may not have.
+	if p.Model == "" && p.Agent == d.Agent {
 		p.Model = d.Model
 	}
 	p.Workflow = l.workflow(label, rp.Workflow)

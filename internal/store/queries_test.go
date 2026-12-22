@@ -951,3 +951,50 @@ func TestLatestText(t *testing.T) {
 		t.Errorf("latest of two at one time = %q, want /d.jsonl", got)
 	}
 }
+
+// TestAppendAgentEvent: the first event that carries the agent's session ID
+// stores it, in the one write that records the event; it never changes.
+func TestAppendAgentEvent(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	for _, ss := range []Session{{ID: "s1", Project: "demo"}, {ID: "s2", Project: "demo", AgentSessionID: "chosen"}} {
+		if _, err := s.InsertSession(ctx, ss); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, step := range []struct{ session, carries, want string }{
+		{"s1", "", ""},
+		{"s1", "first", "first"},
+		{"s1", "second", "first"},
+		{"s1", "", "first"},
+		{"s2", "other", "chosen"},
+	} {
+		before := changes(t, s)
+		if _, err := s.AppendAgentEvent(ctx, Event{Session: step.session, Source: SourceAgent, Kind: "turn-started"}, step.carries); err != nil {
+			t.Fatal(err)
+		}
+		if after := changes(t, s); after != before+1 {
+			t.Errorf("step %d: the counter went from %d to %d, want one write", i, before, after)
+		}
+		got, err := s.GetSession(ctx, step.session)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.AgentSessionID != step.want {
+			t.Errorf("step %d: agent session ID %q, want %q", i, got.AgentSessionID, step.want)
+		}
+	}
+	if evs, err := s.EventsSince(ctx, "s1", time.Time{}); err != nil || len(evs) != 4 {
+		t.Errorf("%d events, %v; want every one recorded", len(evs), err)
+	}
+	// An event that isn't recorded stores no ID either.
+	if _, err := s.InsertSession(ctx, Session{ID: "s3", Project: "demo"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AppendAgentEvent(ctx, Event{Session: "s3", Source: SourceAgent}, "lost"); err == nil {
+		t.Error("an event with no kind was recorded")
+	}
+	if got, _ := s.GetSession(ctx, "s3"); got.AgentSessionID != "" {
+		t.Errorf("agent session ID %q from an event that was refused", got.AgentSessionID)
+	}
+}

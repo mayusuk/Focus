@@ -29,8 +29,8 @@ const SessionEnv = "FOCUS_SESSION"
 // which is not archived, unless it is a dispatch again (FR-007, US1.5).
 var ErrHasSession = errors.New("this ticket already has a session")
 
-// AgentUnavailableError refuses a dispatch to an agent that is missing or
-// logged out, with what is wrong and the fix for each (FR-032).
+// AgentUnavailableError refuses a dispatch to an agent that is missing, too
+// old or logged out, with what is wrong and the fix for each (FR-032).
 type AgentUnavailableError struct {
 	Agent    string
 	Problems []agent.Problem
@@ -68,7 +68,8 @@ type Dispatcher struct {
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
 	// NewID makes Focus's ID for a new session, and NewAgentSessionID the
-	// agent's session ID (a UUID); random when nil.
+	// agent's session ID (a UUID) for an agent that takes one; random when
+	// nil.
 	NewID             func() string
 	NewAgentSessionID func() string
 }
@@ -204,7 +205,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (Dispatc
 		TicketTitle:    t.Title,
 		Agent:          agentName,
 		Model:          model,
-		AgentSessionID: d.newAgentSessionID(),
+		AgentSessionID: d.newAgentSessionID(drv),
 		Origin:         store.OriginFocus,
 		Host:           d.Host.Where(),
 		WorktreePath:   wt.Path,
@@ -284,7 +285,12 @@ func (d *Dispatcher) newID() string {
 	return NewSessionID()
 }
 
-func (d *Dispatcher) newAgentSessionID() string {
+// newAgentSessionID is the session ID the agent starts under, or "" for an
+// agent that chooses its own: its first hook event stores that one.
+func (d *Dispatcher) newAgentSessionID(drv agent.AgentDriver) string {
+	if t, ok := drv.(agent.SessionIDTaker); !ok || !t.TakesSessionID() {
+		return ""
+	}
 	if d.NewAgentSessionID != nil {
 		return d.NewAgentSessionID()
 	}
@@ -309,7 +315,8 @@ func NewUUID() string {
 	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
 }
 
-// checkAgent refuses an agent that is missing or logged out.
+// checkAgent refuses an agent that is missing, below its minimum version or
+// logged out (US5.3).
 func checkAgent(ctx context.Context, drv agent.AgentDriver) error {
 	st, err := drv.Check(ctx)
 	if err != nil {
@@ -319,8 +326,8 @@ func checkAgent(ctx context.Context, drv agent.AgentDriver) error {
 }
 
 // Unavailable is the refusal a dispatch to an agent with status st gets:
-// an *AgentUnavailableError when it is missing or logged out, and nil when
-// it can be dispatched to (FR-032). A problem Focus couldn't be sure of,
+// an *AgentUnavailableError when it is missing, too old or logged out, and
+// nil when it can be dispatched to (FR-032). A problem Focus couldn't be sure of,
 // and missing hooks, don't stop a dispatch: focus doctor reports them, and
 // a session without hooks shows Blocked: unclear with that hint. The
 // dispatch picker asks it too, so it refuses what Dispatch would.

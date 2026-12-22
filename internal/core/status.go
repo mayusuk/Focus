@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/mayusuk/focus/internal/rules"
+	"github.com/mayusuk/focus/internal/store"
 )
 
 // The sessions table's names for the states and reasons. They are stored and
@@ -92,6 +93,16 @@ func ReadWaiting(raw json.RawMessage) (Waiting, error) {
 	return w, err
 }
 
+// noHooksHint is the hint for a session with no hook call since its prompt. A
+// Codex session's agent session ID comes only from a hook call, so one that
+// has it ran Focus's hooks before, and trust isn't what is wrong.
+func noHooksHint(s store.Session) string {
+	if s.Agent == "codex" && s.AgentSessionID == "" {
+		return HintUntrustedHooks
+	}
+	return HintNoHooks
+}
+
 // The hints a Blocked: unclear session shows.
 const (
 	// HintPRCheckFailed: the pr finish signal's gh call failed or timed
@@ -102,6 +113,10 @@ const (
 	// agent whose hooks are missing or untrusted looks like (plan.md,
 	// Session state engine, rule 11).
 	HintNoHooks = "no hook call from the agent since the prompt; run focus doctor to check its hooks"
+	// HintUntrustedHooks is HintNoHooks for a Codex session that never sent a
+	// hook call: Codex runs no hook until the developer trusts it (plan.md
+	// R6; Phase 2 plan decision 15).
+	HintUntrustedHooks = "Codex hasn't run Focus's hooks: trust them once in Codex's /hooks screen"
 	// HintUnknown: hook calls came, but none says what the agent is doing.
 	HintUnknown = "the agent's hook calls don't say what it is doing; attach to see"
 )

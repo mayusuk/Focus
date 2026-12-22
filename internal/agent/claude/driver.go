@@ -54,8 +54,10 @@ type Driver struct {
 }
 
 var (
-	_ agent.AgentDriver = (*Driver)(nil)
-	_ agent.HookRemover = (*Driver)(nil)
+	_ agent.AgentDriver    = (*Driver)(nil)
+	_ agent.HookRemover    = (*Driver)(nil)
+	_ agent.HookTimer      = (*Driver)(nil)
+	_ agent.SessionIDTaker = (*Driver)(nil)
 )
 
 // New returns the driver for the developer's own Claude Code: claude from
@@ -80,6 +82,9 @@ func SettingsFile() string {
 
 // Name is "claude".
 func (d *Driver) Name() string { return Name }
+
+// TakesSessionID: --session-id starts Claude Code under Focus's ID.
+func (d *Driver) TakesSessionID() bool { return true }
 
 func (d *Driver) bin() string {
 	if d.Bin == "" {

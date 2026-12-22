@@ -43,6 +43,21 @@ const (
 	HoldMargin = 5 * time.Minute
 )
 
+// HoldDeadline is how long focus hook holds one of drv's permission requests,
+// which came through its hook named hook: HoldMargin less than the agent lets
+// that hook run.
+func HoldDeadline(drv agent.AgentDriver, hook string) (time.Duration, error) {
+	t, ok := drv.(agent.HookTimer)
+	if !ok {
+		return 0, fmt.Errorf("hold a permission request: the %s driver doesn't say how long its hooks may run", drv.Name())
+	}
+	d := t.HookTimeout(hook) - HoldMargin
+	if d <= 0 {
+		return 0, fmt.Errorf("hold a permission request: %s lets its %s hook run only %v", drv.Name(), hook, t.HookTimeout(hook))
+	}
+	return d, nil
+}
+
 // Release reasons, as a held hook logs them.
 const (
 	ReleasedByFocus  = "by-focus"    // Focus released it, as before an attach

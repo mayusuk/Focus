@@ -102,7 +102,8 @@ func TestRunUnrecognised(t *testing.T) {
 		"version + more":  {[]string{"--version", "extra"}, "not built yet"},
 		"-version":        {[]string{"-version"}, "not built yet"},
 		"hook alone":      {[]string{"hook"}, "usage: focus hook"},
-		"hook codex":      {[]string{"hook", "codex"}, "usage: focus hook"},
+		"hook gemini":     {[]string{"hook", "gemini"}, "usage: focus hook claude | focus hook codex | focus hook tmux"},
+		"hook codex more": {[]string{"hook", "codex", "Stop"}, "usage: focus hook"},
 		"hook tmux":       {[]string{"hook", "tmux", "pane-died", "s", "0"}, "usage: focus hook"},
 		"hook tmux other": {[]string{"hook", "tmux", "client-focus-in", "s", "0", ""}, "usage: focus hook"},
 		"focus, no tty":   {[]string{"hook", "tmux", "client-focus-out"}, "usage: focus hook"},
@@ -217,7 +218,13 @@ func (h *home) logLines() []string {
 // payload reads a recorded Claude Code hook payload.
 func payload(t *testing.T, name string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "..", "internal", "agent", "claude", "testdata", "hooks", name))
+	return agentPayload(t, "claude", name)
+}
+
+// agentPayload reads a recorded hook payload of the agent's.
+func agentPayload(t *testing.T, agent, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "internal", "agent", agent, "testdata", "hooks", name))
 	if err != nil {
 		t.Fatal(err)
 	}

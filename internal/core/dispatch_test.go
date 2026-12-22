@@ -437,6 +437,8 @@ func TestDispatchRefusesAMissingOrLoggedOutAgent(t *testing.T) {
 	for name, status := range map[string]agent.AgentStatus{
 		"missing": {Problems: []agent.Problem{{Area: agent.AreaInstall,
 			Message: "Claude Code is not installed (no `claude` on PATH)", Fix: "Install Claude Code"}}},
+		"too old": {Installed: true, LoggedIn: true, Problems: []agent.Problem{{Area: agent.AreaInstall,
+			Message: "Codex 0.123.0 is older than 0.124", Fix: "Upgrade Codex"}}},
 		"logged out": {Installed: true, Problems: []agent.Problem{{Area: agent.AreaLogin,
 			Message: "Claude Code is not logged in", Fix: "Run `claude` once and log in"}}},
 	} {

@@ -1,9 +1,9 @@
 // Command focus is the Focus binary. Phase 1 builds it up a command at a
 // time (plan.md, Source layout; Commands): so far it has the TUI (focus
 // with no arguments, or focus --open <session>), --version, the hooks that
-// agents and tmux call (focus hook claude, focus hook tmux), focus done,
-// focus status, focus open, focus doctor, and focus hooks install and
-// remove. The other subcommands come with their tasks.
+// agents and tmux call (focus hook claude, focus hook codex, focus hook
+// tmux), focus done, focus status, focus open, focus doctor, and focus hooks
+// install and remove. The other subcommands come with their tasks.
 package main
 
 import (
@@ -13,7 +13,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/mayusuk/focus/internal/agent/claude"
 	"github.com/mayusuk/focus/internal/codehost"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/ghcli"
@@ -41,7 +40,7 @@ type app struct {
 	// capture returns the last lines of a tmux target's pane.
 	capture func(target string, lines int) (string, error)
 	// holdDeadline is how long focus hook holds a permission request before
-	// it releases it: HoldMargin before the hook's timeout.
+	// it releases it; core.HoldDeadline of the agent's driver when zero.
 	holdDeadline time.Duration
 	// ppid is the parent process's ID, which a held hook watches to notice
 	// that the agent went away.
@@ -53,7 +52,7 @@ type app struct {
 	// writes and focus doctor looks; empty means claude.SettingsFile(), from
 	// HOME or CLAUDE_CONFIG_DIR.
 	claudeSettings string
-	// runCmd runs git, tmux and claude for focus doctor, and gh runs gh;
+	// runCmd runs git, tmux and the agents' checks for focus doctor, and gh runs gh;
 	// the real commands when nil.
 	runCmd core.CommandRunner
 	gh     ghcli.Runner
@@ -72,11 +71,10 @@ type app struct {
 
 func newApp() *app {
 	return &app{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, now: time.Now, capture: tmuxCapture,
-		holdDeadline: time.Duration(claude.PermissionTimeout)*time.Second - core.HoldMargin, ppid: os.Getppid,
-		focusBin: executable, getenv: os.Getenv}
+		ppid: os.Getppid, focusBin: executable, getenv: os.Getenv}
 }
 
-// Exit codes. A hook never exits 2: Claude Code reads 2 from a hook as
+// Exit codes. A hook never exits 2: the agents read 2 from a hook as
 // "block" (deny the permission, stop the tool), and a Focus failure must
 // never decide for the developer.
 const (

@@ -8,7 +8,6 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/mayusuk/focus/internal/agent/claude"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/store"
@@ -82,12 +81,12 @@ func (a *app) openTUI(session string) int {
 		HooksPatch: a.hooksPatch,
 		Getenv:     a.getenv,
 	})
+	// One set of drivers serves the poller, the picker, dispatch and steering.
+	drivers := a.drivers(cfgs.get)
 	// The poller runs while the TUI does, and the Project view's refresh
 	// asks it for the tickets now. The Project view dispatches through
 	// core.Dispatcher, to the agents the picker checks.
-	poll := a.newPoller(paths, st)
-	bin, _ := a.focusBin()
-	drivers := core.Drivers{claude.Name: a.pickerDriver(bin, cfgs.get)}
+	poll := a.newPoller(paths, st, drivers)
 	// The peek panel steers sessions and reads their panes the same way,
 	// and a attaches to them in this window.
 	steer := a.newTUISteer(paths, st, drivers, cfgs.get)
@@ -122,15 +121,6 @@ func (a *app) openTUI(session string) int {
 		return exitError
 	}
 	return exitOK
-}
-
-// pickerDriver is the TUI's Claude Code driver. It is made before the
-// config is read, so its Check offers the models of the config as last
-// read (cfg), as focus doctor's does from the config it reads.
-func (a *app) pickerDriver(bin string, cfg func() *config.Config) *claude.Driver {
-	d := a.claudeDriver(bin, nil)
-	d.ModelsFrom = func() []string { return claudeModels(cfg()) }
-	return d
 }
 
 // ActionLogEnv names a file the TUI appends the name of each action a key

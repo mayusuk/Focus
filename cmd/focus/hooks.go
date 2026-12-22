@@ -48,7 +48,7 @@ func (a *app) hooksInstall(yes bool) int {
 		fmt.Fprintf(a.stderr, "focus: %v\n", noBinError(err))
 		return exitError
 	}
-	p := a.claudeDriver(bin, nil).HookPatch(bin)
+	p := a.claudeDriver(bin).HookPatch(bin)
 	if p.Err != nil {
 		return a.patchFailed(p, "install")
 	}
@@ -79,14 +79,14 @@ func (a *app) hooksPatch() agent.SettingsPatch {
 	if err != nil {
 		return agent.SettingsPatch{Err: noBinError(err)}
 	}
-	return a.claudeDriver(bin, nil).HookPatch(bin)
+	return a.claudeDriver(bin).HookPatch(bin)
 }
 
 func (a *app) hooksRemove(yes bool) int {
 	// Any hook entry that runs a binary named focus is Focus's, so remove
 	// works even when this binary's own path can't be found.
 	bin, _ := a.focusBin()
-	p := a.claudeDriver(bin, nil).RemoveHooksPatch(bin)
+	p := a.claudeDriver(bin).RemoveHooksPatch(bin)
 	if p.Err != nil {
 		return a.patchFailed(p, "remove")
 	}

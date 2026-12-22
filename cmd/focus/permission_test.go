@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mayusuk/focus/internal/agent/claude"
+	"github.com/mayusuk/focus/internal/agent/codex"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/rules"
@@ -39,13 +40,19 @@ type hookRun struct {
 // payload, for session fs-1, and returns where its end arrives.
 func holdInProcess(t *testing.T, file string, setup func(a *app)) <-chan hookRun {
 	t.Helper()
-	a, stdout, stderr := testApp(payload(t, file))
+	return holdAgent(t, claude.Name, file, setup)
+}
+
+// holdAgent is holdInProcess for focus hook <agent>.
+func holdAgent(t *testing.T, agent, file string, setup func(a *app)) <-chan hookRun {
+	t.Helper()
+	a, stdout, stderr := testApp(agentPayload(t, agent, file))
 	if setup != nil {
 		setup(a)
 	}
 	done := make(chan hookRun, 1)
 	go func() {
-		code := a.run([]string{"hook", "claude"})
+		code := a.run([]string{"hook", agent})
 		done <- hookRun{code, stdout.String(), stderr.String()}
 	}()
 	return done
@@ -287,9 +294,15 @@ func TestHookPermissionDeadline(t *testing.T) {
 
 func TestHookPermissionDeadlineIsBeforeTheTimeout(t *testing.T) {
 	a := newApp()
-	timeout := time.Duration(claude.PermissionTimeout) * time.Second
-	if a.holdDeadline != timeout-5*time.Minute {
-		t.Errorf("hold deadline %v, want 5 minutes before the hook's %v timeout", a.holdDeadline, timeout)
+	if a.holdDeadline != 0 {
+		t.Errorf("hold deadline %v set, want the agent's driver to give it", a.holdDeadline)
+	}
+	for name, seconds := range map[string]int{claude.Name: claude.PermissionTimeout, codex.Name: codex.PermissionTimeout} {
+		timeout := time.Duration(seconds) * time.Second
+		got, err := core.HoldDeadline(a.drivers(nil)[name], "PermissionRequest")
+		if err != nil || got != timeout-5*time.Minute {
+			t.Errorf("%s: hold deadline %v, %v; want 5 minutes before the hook's %v timeout", name, got, err, timeout)
+		}
 	}
 }
 

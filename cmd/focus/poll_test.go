@@ -62,7 +62,7 @@ func pollApp(t *testing.T) (*app, config.Paths, *store.Store, *atomic.Int32) {
 // panes through Focus's tmux server for the data directory.
 func TestBuildPoller(t *testing.T) {
 	a, paths, st, _ := pollApp(t)
-	p := a.buildPoller(paths, st)
+	p := a.buildPoller(paths, st, a.drivers(nil))
 	if p.Store != st || p.Tracker == nil || p.Host == nil || p.Drivers[`claude`] == nil {
 		t.Errorf("poller %+v", p)
 	}
@@ -87,7 +87,7 @@ func TestBuildPoller(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.focusBin = func() (string, error) { return "", os.ErrNotExist }
-	p = a.buildPoller(paths, st)
+	p = a.buildPoller(paths, st, a.drivers(nil))
 	if len(p.Projects) != 0 || p.Panes != nil || p.Capture != nil {
 		t.Errorf("poller with a broken config and no path: projects %v, panes %v", p.Projects, p.Panes)
 	}
@@ -106,7 +106,7 @@ func TestPollerStartsAndStops(t *testing.T) {
 	a, paths, st, _ := pollApp(t)
 	built := make(chan *core.Poller, 2)
 	release := make(chan struct{})
-	b := a.newPoller(paths, st)
+	b := a.newPoller(paths, st, a.drivers(nil))
 	build := b.build
 	b.build = func() (*core.Poller, error) {
 		<-release
