@@ -39,12 +39,14 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	u.press("enter")
 	u.waitStatus("NORMAL")
 
-	// e opens the config in $EDITOR, D runs the checks again, and H finds
-	// the hooks focus hooks install --yes added.
+	// e opens the config in $EDITOR, D runs the checks again, which leaves
+	// the step to trust Codex's hooks, and H finds the hooks focus hooks
+	// install --yes added.
 	u.press("e")
 	waitFile(t, w.editorLog, "config.toml", 1)
 	u.press("D")
-	u.waitStatus("Everything Focus needs is in place")
+	u.waitStatus("Nothing is missing")
+	u.waitText("Codex hook trust")
 	u.press("H")
 	u.waitText("already in")
 

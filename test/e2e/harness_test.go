@@ -191,7 +191,7 @@ func newWorld(t *testing.T, projects ...projectSpec) *world {
 
 	w.env = append(environWithout("HOME", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_DIR",
 		"GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT", "TMUX", "TMUX_PANE",
-		"CLAUDE_CONFIG_DIR", "FOCUS_HOME", "FOCUS_SESSION", "FOCUS_ACTION_LOG", "FAKEAGENT_SCRIPT",
+		"CLAUDE_CONFIG_DIR", "CODEX_HOME", "FOCUS_HOME", "FOCUS_SESSION", "FOCUS_ACTION_LOG", "FAKEAGENT_SCRIPT",
 		"FAKEAGENT_SETTINGS", "FAKEAGENT_FOCUS", "EDITOR", "VISUAL", "TERM", "LANG", "LC_ALL", "LC_CTYPE", "PATH",
 		"GH_TOKEN", "GITHUB_TOKEN", "GH_HOST"),
 		"HOME="+w.home,
@@ -209,6 +209,7 @@ func newWorld(t *testing.T, projects ...projectSpec) *world {
 	writeExec(t, filepath.Join(w.bin, "gh"), ghStub(w.ghDir))
 	writeExec(t, filepath.Join(w.bin, "ssh"), sshStub(w.remotes))
 	writeExec(t, filepath.Join(w.bin, "claude"), claudeStub(fakeagentBin, filepath.Join(w.focusHome, "worktrees"), w.scripts))
+	writeExec(t, filepath.Join(w.bin, "codex"), codexStub())
 	writeExec(t, filepath.Join(w.bin, "editor"), editorStub(w.editorLog))
 	writeGitConfig(t, w.home, filepath.Join(w.bin, "ssh"))
 	w.record(authStatus, "auth", "status", "--hostname", "github.com")
@@ -226,7 +227,7 @@ func newWorld(t *testing.T, projects ...projectSpec) *world {
 		t.Fatal(err)
 	}
 
-	// Focus's hooks in Claude Code's settings, as the developer adds them.
+	// Focus's hooks in both agents' settings, as the developer adds them.
 	cmd := exec.Command(focusBin, "hooks", "install", "--yes")
 	cmd.Env = w.env
 	if out, err := cmd.CombinedOutput(); err != nil {

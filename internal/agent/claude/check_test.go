@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mayusuk/focus/internal/agent"
 )
@@ -246,4 +247,52 @@ func problemMessages(ps []agent.Problem) []string {
 		ms = append(ms, p.Message)
 	}
 	return ms
+}
+
+func TestInstalled(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"there":       {nil, true},
+		"fails":       {errors.New("exit status 3"), true},
+		"runs out":    {context.DeadlineExceeded, true},
+		"not on PATH": {&exec.Error{Name: "claude", Err: exec.ErrNotFound}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := &Driver{Run: func(context.Context, string, ...string) ([]byte, error) { return nil, tc.err }}
+			if got := d.Installed(context.Background()); got != tc.want {
+				t.Errorf("Installed = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// A CLI that answers and exits 0 has succeeded, even if a child it left behind,
+// such as an update check, still holds the output open; one that fails has not.
+func TestExecRunnerLeavesAChildBehind(t *testing.T) {
+	start := time.Now()
+	out, err := ExecRunner(context.Background(), "sh", "-c", "echo '2.1.353 (Claude Code)'; sleep 20 & exit 0")
+	if err != nil || string(out) != "2.1.353 (Claude Code)\n" {
+		t.Errorf("ExecRunner = %q, %v; want the answer and no error", out, err)
+	}
+	var exit *exec.ExitError
+	if _, err = ExecRunner(context.Background(), "sh", "-c", "sleep 20 & exit 3"); !errors.As(err, &exit) || exit.ExitCode() != 3 {
+		t.Errorf("ExecRunner = %v, want exit status 3", err)
+	}
+	if took := time.Since(start); took > 15*time.Second {
+		t.Errorf("ExecRunner took %v, want it not to wait for the children", took)
+	}
+}
+
+// A wrapper's child can hold the output open after the wrapper is killed; the
+// runner must still return soon after its context ends.
+func TestExecRunnerEndsWithItsContext(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := ExecRunner(ctx, "sh", "-c", "sleep 20 & wait")
+	if took := time.Since(start); err == nil || took > 10*time.Second {
+		t.Errorf("ExecRunner = %v after %v, want an error soon after its context ended", err, took)
+	}
 }

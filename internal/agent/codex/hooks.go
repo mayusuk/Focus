@@ -72,6 +72,12 @@ func (d *Driver) RemoveHooksPatch(focusBin string) agent.SettingsPatch {
 // HookTimeout is how long the agent lets Focus's hook for the event run.
 func (d *Driver) HookTimeout(hook string) time.Duration { return hooks.Timeout(hook) }
 
+// HookTrustStep is what the developer does once, in Codex, before it runs
+// Focus's hooks (plan.md R6; plan decision 15).
+func (d *Driver) HookTrustStep() string {
+	return "Codex asks once to trust these hooks: open Codex, run /hooks and trust Focus's entries."
+}
+
 func (d *Driver) hooksFile() string {
 	if d.HooksFile == "" {
 		return HooksFile()

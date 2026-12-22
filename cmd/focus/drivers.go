@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/mayusuk/focus/internal/agent"
 	"github.com/mayusuk/focus/internal/agent/claude"
 	"github.com/mayusuk/focus/internal/agent/codex"
 	"github.com/mayusuk/focus/internal/config"
@@ -27,6 +28,12 @@ func (a *app) drivers(cfg func() *config.Config) core.Drivers {
 	cl, cx := a.claudeDriver(bin), a.codexDriver(bin)
 	cl.ModelsFrom, cx.ModelsFrom = models(claude.Name), models(codex.Name)
 	return core.Drivers{claude.Name: cl, codex.Name: cx}
+}
+
+// inOrder lists the drivers as focus doctor and focus hooks go through them:
+// Claude Code, then Codex.
+func inOrder(ds core.Drivers) []agent.AgentDriver {
+	return []agent.AgentDriver{ds[claude.Name], ds[codex.Name]}
 }
 
 // claudeDriver is Claude Code's driver: its settings file is

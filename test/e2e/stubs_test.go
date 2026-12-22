@@ -168,6 +168,21 @@ exec ` + shellQuote(fakeagent) + ` "$@"
 `
 }
 
+// codexStub is codex for the suite: installed and logged in, as far as Focus's
+// checks go, so they never reach a Codex on the Mac running the tests. No test
+// starts a session with it.
+func codexStub() string {
+	return `#!/bin/sh
+# codex for Focus's end-to-end suite (test/e2e/stubs_test.go, codexStub).
+case "$1" in
+--version) echo 'codex-cli 0.179.0'; exit 0 ;;
+login) echo 'Logged in using ChatGPT' >&2; exit 0 ;;
+esac
+echo "codex stub: unexpected: $*" >&2
+exit 1
+`
+}
+
 // editorStub is $EDITOR for the suite: it appends its arguments to log and
 // exits at once, as an editor the developer saved and quit would.
 func editorStub(log string) string {
