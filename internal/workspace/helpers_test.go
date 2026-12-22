@@ -136,9 +136,8 @@ func writeFile(t *testing.T, path, text string) {
 func snapshot(t *testing.T, dir string) string {
 	t.Helper()
 	var b strings.Builder
-	fmt.Fprintf(&b, "branch %s\n", runGit(t, dir, "rev-parse", "--abbrev-ref", "HEAD"))
-	fmt.Fprintf(&b, "head %s\n", runGit(t, dir, "rev-parse", "HEAD"))
-	fmt.Fprintf(&b, "status\n%s\n", runGit(t, dir, "status", "--porcelain", "--untracked-files=all", "--ignored"))
+	// --branch adds the branch and HEAD's commit.
+	fmt.Fprintf(&b, "status\n%s\n", runGit(t, dir, "status", "--porcelain=v2", "--branch", "--untracked-files=all", "--ignored"))
 	var files []string
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {

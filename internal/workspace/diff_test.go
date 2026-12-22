@@ -323,20 +323,6 @@ func TestDiffReportsAFailedAdd(t *testing.T) {
 	}
 }
 
-func TestRemoveIsNotInThisPhase(t *testing.T) {
-	t.Parallel()
-	// Phase 3 replaces this with the guarded removal (FR-048, FR-049); this
-	// test pins that it does so on purpose.
-	f := newFixture(t, "main")
-	w := f.create("pr-#3")
-	if err := f.g.Remove(w, true); !errors.Is(err, ErrNotInThisPhase) {
-		t.Errorf("Remove = %v, want ErrNotInThisPhase", err)
-	}
-	if _, err := os.Stat(w.Path); err != nil {
-		t.Errorf("the worktree is gone: %v", err)
-	}
-}
-
 // TestDiffInASparseWorktree: git worktree add copies the developer's
 // sparse checkout, and a new file outside its definition still shows,
 // where git's add would refuse it without --sparse.

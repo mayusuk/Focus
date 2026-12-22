@@ -1,0 +1,448 @@
+package workspace
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// RemovalCheck is what removing a worktree and its branch would lose: what
+// Focus asks the developer from, and what Remove refuses on.
+type RemovalCheck struct {
+	// WorktreeGone says the worktree's folder no longer exists.
+	WorktreeGone bool
+	// Uncommitted are the staged, unstaged and untracked files, relative to
+	// the worktree. An untracked repository is one entry, its folder.
+	Uncommitted []string
+	// DetachedCommits counts the commits on no branch, local or remote, that
+	// a detached HEAD holds.
+	DetachedCommits int
+	// InProgress names what git is in the middle of: merge, rebase, am,
+	// cherry-pick, revert or bisect.
+	InProgress []string
+	// Ignored counts the files git ignores. They go with the worktree and
+	// don't block its removal.
+	Ignored int
+
+	// BranchHead is the branch's commit; empty when the branch is gone.
+	BranchHead string
+	// Unpushed counts the branch's commits that are on no remote-tracking
+	// branch, not in the base branch and not in the merged pull request's
+	// head. When CantTell is set it is only the count from what was last
+	// fetched, and 0 doesn't mean there are none.
+	Unpushed int
+	// CantTell says why Unpushed can't be relied on; nil when it can. It
+	// wraps ErrStale when a remote could not be reached.
+	CantTell error
+	// CheckedOutAt is another worktree that has the branch checked out, so
+	// Remove keeps the branch. Empty when there is none.
+	CheckedOutAt string
+	// OtherBranches are the other local branches that were checked out in the
+	// worktree, except the base branch. Remove leaves them alone.
+	OtherBranches []string
+}
+
+// HasUncommitted says whether the worktree has work that is committed on no
+// branch, which Remove never deletes.
+func (c RemovalCheck) HasUncommitted() bool {
+	return len(c.Uncommitted) > 0 || c.DetachedCommits > 0 || len(c.InProgress) > 0
+}
+
+// Pushed says whether every commit of the branch is known to be elsewhere,
+// so deleting the branch loses nothing.
+func (c RemovalCheck) Pushed() bool { return c.CantTell == nil && c.Unpushed == 0 }
+
+// errNotAsked is why a check that asked no remote can't tell.
+var errNotAsked = errors.New("the remote was not asked")
+
+// CheckRemoval says what removing the worktree and its branch would lose. It
+// changes nothing in the worktree or in any local branch; it may fetch the
+// branch and the base branch, within FetchTimeout in all. mergedHead is the
+// head of the branch's pull request when that has merged, and empty
+// otherwise. A path Remove would refuse gives a NotRemovableError.
+func (g *Git) CheckRemoval(w Worktree, mergedHead string) (RemovalCheck, error) {
+	check, _, err := g.checkRemoval(w, mergedHead, true)
+	return check, err
+}
+
+// checkRemoval is CheckRemoval, and also returns git's entry for the
+// worktree, nil when it has none. The remotes are asked first, when askRemote
+// is set, so that the worktree is read as late as possible.
+func (g *Git) checkRemoval(w Worktree, mergedHead string, askRemote bool) (RemovalCheck, *linkedTree, error) {
+	var c RemovalCheck
+	fail := func(err error) (RemovalCheck, *linkedTree, error) { return RemovalCheck{}, nil, err }
+	repo := w.Repo.Path
+
+	if name, err := g.runString(repo, "check-ref-format", "--branch", w.Branch); err != nil {
+		return fail(fmt.Errorf("%q is not a branch name: %w", w.Branch, err))
+	} else if name != w.Branch { // such as @{-1}
+		return fail(fmt.Errorf("%q is not a branch name", w.Branch))
+	}
+	if err := g.underRoot(w.Path); err != nil {
+		return fail(err)
+	}
+	var heads remoteHeads
+	c.CantTell = errNotAsked
+	if askRemote {
+		there, err := g.refExists(repo, "refs/heads/"+w.Branch)
+		if err != nil {
+			return fail(err)
+		}
+		// Nothing is at stake when the branch is gone.
+		if there {
+			if heads, c.CantTell, err = g.askRemotes(w); err != nil {
+				return fail(err)
+			}
+		}
+	}
+
+	target, trees, err := g.findTarget(w)
+	if err != nil {
+		return fail(err)
+	}
+	branches, err := g.refs(repo, "refs/heads")
+	if err != nil {
+		return fail(err)
+	}
+	remote, err := g.liveTracking(repo, heads)
+	if err != nil {
+		return fail(err)
+	}
+
+	c.WorktreeGone = !exists(w.Path)
+	if target != nil {
+		if err := g.checkWork(w, target, branches, remote, &c); err != nil {
+			return fail(err)
+		}
+	}
+
+	branch, ok := branches["refs/heads/"+w.Branch]
+	if !ok {
+		c.CantTell = nil
+		return c, target, nil
+	}
+	if branch.symbolic {
+		return fail(fmt.Errorf("the branch %s is a symbolic ref to another branch", w.Branch))
+	}
+	c.BranchHead = branch.commit
+	c.CheckedOutAt = checkedOutAt(trees, w.Branch, target)
+	not := remote
+	if base, ok := branches["refs/heads/"+w.Repo.Base]; ok {
+		not = append(slices.Clone(remote), base.commit)
+	}
+	if mergedHead != "" {
+		known := false
+		if isHex(mergedHead) {
+			if known, err = g.refExists(repo, mergedHead); err != nil {
+				return fail(err)
+			}
+		}
+		if known {
+			not = append(slices.Clone(not), mergedHead)
+		} else if c.CantTell == nil {
+			c.CantTell = fmt.Errorf("the merged pull request's head %s is not in the repository", mergedHead)
+		}
+	}
+	if c.Unpushed, err = g.countCommits(repo, c.BranchHead, not); err != nil {
+		return fail(err)
+	}
+	return c, target, nil
+}
+
+// checkWork fills in what the worktree itself holds.
+func (g *Git) checkWork(w Worktree, target *linkedTree, branches map[string]ref, remote []string, c *RemovalCheck) error {
+	var err error
+	if target.detached && target.head != "" {
+		not := slices.Clone(remote)
+		for _, b := range branches {
+			not = append(not, b.commit)
+		}
+		if c.DetachedCommits, err = g.countCommits(w.Repo.Path, target.head, not); err != nil {
+			return err
+		}
+	}
+	visited := []string{strings.TrimPrefix(target.branch, "refs/heads/")}
+	if !c.WorktreeGone {
+		c.InProgress = inProgress(target.admin)
+		if c.Uncommitted, err = g.uncommitted(w.Path, target.admin); err != nil {
+			return err
+		}
+		out, err := g.run(w.Path, 0, "ls-files", "--others", "--ignored", "--exclude-standard", "-z")
+		if err != nil {
+			return err
+		}
+		c.Ignored = bytes.Count(out, []byte{0})
+		visited = append(visited, g.checkedOutBefore(w.Path)...)
+	}
+	for _, name := range visited {
+		if _, ok := branches["refs/heads/"+name]; ok && name != w.Branch && name != w.Repo.Base {
+			c.OtherBranches = append(c.OtherBranches, name)
+		}
+	}
+	slices.Sort(c.OtherBranches)
+	c.OtherBranches = slices.Compact(c.OtherBranches)
+	return nil
+}
+
+// uncommitted lists the staged, unstaged and untracked files, whatever the
+// developer's config leaves out of git status. It also finds changes in files
+// the index marks assume-unchanged or skip-worktree, which git status, and
+// so git worktree remove, passes over.
+func (g *Git) uncommitted(dir, admin string) ([]string, error) {
+	out, err := g.run(dir, 0, "ls-files", "-v", "--stage", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var hidden []byte
+	for _, e := range strings.Split(string(out), "\x00") {
+		// "H 100644 <object> <stage>\t<path>"
+		info, path, ok := strings.Cut(e, "\t")
+		if !ok || len(info) < 2 {
+			continue
+		}
+		if strings.HasPrefix(info[2:], "160000 ") {
+			return nil, &NotRemovableError{Path: dir, Reason: "it has submodules, which git won't remove without force"}
+		}
+		// A skip-worktree file that isn't there is a sparse checkout's.
+		assumed := info[0] >= 'a' && info[0] <= 'z'
+		skipped := info[0] == 'S' || info[0] == 's'
+		if assumed && !skipped || skipped && exists(filepath.Join(dir, path)) {
+			hidden = append(append(hidden, path...), 0)
+		}
+	}
+
+	var env []string
+	if len(hidden) > 0 {
+		tmp, err := os.MkdirTemp("", "focus-remove-")
+		if err != nil {
+			return nil, err
+		}
+		defer os.RemoveAll(tmp)
+		index := filepath.Join(tmp, "index")
+		if err := copyIndex(filepath.Join(admin, "index"), index); err != nil {
+			return nil, err
+		}
+		env = []string{"GIT_INDEX_FILE=" + index}
+		for _, flag := range []string{"--no-assume-unchanged", "--no-skip-worktree"} {
+			if _, err := g.runWith(dir, 0, env, hidden, "-c", "core.splitIndex=false", "update-index", flag, "-z", "--stdin"); err != nil {
+				return nil, err
+			}
+		}
+	}
+	out, err = g.runWith(dir, 0, env, nil, "-c", "core.fsmonitor=false", "status", "--porcelain", "-z",
+		"--untracked-files=all", "--ignore-submodules=none", "--no-renames")
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, e := range strings.Split(string(out), "\x00") {
+		if len(e) > 3 { // "XY <path>"
+			files = append(files, e[3:])
+		}
+	}
+	return files, nil
+}
+
+// inProgress names what git is in the middle of in the worktree whose git
+// folder is admin.
+func inProgress(admin string) []string {
+	has := func(name string) bool { return exists(filepath.Join(admin, name)) }
+	var ops []string
+	if has("MERGE_HEAD") {
+		ops = append(ops, "merge")
+	}
+	switch {
+	case has("rebase-apply/applying"):
+		ops = append(ops, "am")
+	case has("rebase-merge"), has("rebase-apply"):
+		ops = append(ops, "rebase")
+	}
+	pick, revert := has("CHERRY_PICK_HEAD"), has("REVERT_HEAD")
+	if !pick && !revert && has("sequencer") {
+		// Several commits, stopped between two of them.
+		todo, _ := os.ReadFile(filepath.Join(admin, "sequencer", "todo"))
+		revert = bytes.HasPrefix(todo, []byte("revert"))
+		pick = !revert
+	}
+	if pick {
+		ops = append(ops, "cherry-pick")
+	}
+	if revert {
+		ops = append(ops, "revert")
+	}
+	if has("BISECT_LOG") {
+		ops = append(ops, "bisect")
+	}
+	return ops
+}
+
+// checkedOutBefore lists what the worktree's reflog says was checked out in
+// it: branches and commits. It is only for telling the developer, so a reflog
+// that can't be read gives none.
+func (g *Git) checkedOutBefore(dir string) []string {
+	out, err := g.runString(dir, "log", "--walk-reflogs", "--format=%gs", "HEAD", "--")
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, line := range lines(out) {
+		if move, ok := strings.CutPrefix(line, "checkout: moving from "); ok {
+			from, to, _ := strings.Cut(move, " to ")
+			names = append(names, from, to)
+		}
+	}
+	return names
+}
+
+// ref is what a branch or remote-tracking ref points at.
+type ref struct {
+	commit   string
+	symbolic bool
+}
+
+// refs reads the refs under prefix, by full name.
+func (g *Git) refs(dir, prefix string) (map[string]ref, error) {
+	out, err := g.runString(dir, "for-each-ref", "--format=%(refname) %(objectname) %(symref)", prefix)
+	if err != nil {
+		return nil, err
+	}
+	refs := map[string]ref{}
+	for _, line := range lines(out) {
+		if f := strings.Fields(line); len(f) >= 2 {
+			refs[f[0]] = ref{commit: f[1], symbolic: len(f) > 2}
+		}
+	}
+	return refs, nil
+}
+
+// countCommits counts the commits reachable from head and from none of not.
+// They go through standard input, since a repository can have thousands of
+// remote branches.
+func (g *Git) countCommits(dir, head string, not []string) (int, error) {
+	in := head + "\n"
+	for _, n := range not {
+		in += "^" + n + "\n"
+	}
+	out, err := g.runWith(dir, 0, nil, []byte(in), "rev-list", "--count", "--stdin")
+	if err != nil {
+		return 0, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		return 0, fmt.Errorf("git rev-list --count printed %q", out)
+	}
+	return n, nil
+}
+
+// remoteHeads is, for each remote that answered, the branches it has now,
+// with their commits.
+type remoteHeads map[string]map[string]string
+
+// askRemotes asks the remotes that may hold the session's branch which
+// branches they have, and fetches that branch and the base branch where they
+// moved: origin, the branch's upstream, and any remote it was seen on. All of
+// it together takes FetchTimeout at most. stale is set, and wraps ErrStale,
+// when a remote didn't answer.
+func (g *Git) askRemotes(w Worktree) (heads remoteHeads, stale, err error) {
+	repo := w.Repo.Path
+	out, err := g.runString(repo, "remote")
+	if err != nil {
+		return nil, nil, err
+	}
+	tracking, err := g.refs(repo, "refs/remotes")
+	if err != nil {
+		return nil, nil, err
+	}
+	at := w
+	if !exists(w.Path) {
+		at.Path = repo
+	}
+	upRemote, upName := g.upstream(at)
+
+	heads = remoteHeads{}
+	deadline := time.Now().Add(g.fetchTimeout())
+	ask := func(args ...string) ([]byte, error) {
+		left := time.Until(deadline)
+		if left <= 0 {
+			return nil, fmt.Errorf("%w after %v", context.DeadlineExceeded, g.fetchTimeout())
+		}
+		return g.run(repo, left, args...)
+	}
+	for _, remote := range lines(out) {
+		prefix := "refs/remotes/" + remote + "/"
+		_, seen := tracking[prefix+w.Branch]
+		if remote != "origin" && remote != upRemote && !seen {
+			continue
+		}
+		raw, err := ask("ls-remote", "--heads", remote)
+		if err != nil {
+			stale = fmt.Errorf("%w: %v", ErrStale, err)
+			continue
+		}
+		has := map[string]string{}
+		for _, line := range lines(string(raw)) {
+			if commit, name, ok := strings.Cut(line, "\t"); ok {
+				has[strings.TrimPrefix(name, "refs/heads/")] = commit
+			}
+		}
+		heads[remote] = has
+
+		want := []string{w.Branch}
+		if remote == upRemote {
+			want = append(want, upName)
+		}
+		if remote == "origin" {
+			want = append(want, w.Repo.Base)
+		}
+		slices.Sort(want)
+		fetch := []string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-gc", remote}
+		n := len(fetch)
+		for _, name := range slices.Compact(want) {
+			if commit, ok := has[name]; ok && tracking[prefix+name].commit != commit {
+				fetch = append(fetch, "+refs/heads/"+name+":"+prefix+name)
+			}
+		}
+		if len(fetch) > n {
+			if _, err := ask(fetch...); err != nil {
+				stale = fmt.Errorf("%w: %v", ErrStale, err)
+			}
+		}
+	}
+	return heads, stale, nil
+}
+
+// liveTracking lists the commits of the remote-tracking refs that stand for
+// a branch on a remote. It leaves out the refs a remote's deleted branches
+// left behind, where the remote answered, and those of a remote the
+// repository no longer has.
+func (g *Git) liveTracking(repo string, heads remoteHeads) ([]string, error) {
+	out, err := g.runString(repo, "remote")
+	if err != nil {
+		return nil, err
+	}
+	tracking, err := g.refs(repo, "refs/remotes")
+	if err != nil {
+		return nil, err
+	}
+	var commits []string
+	for _, remote := range lines(out) {
+		has, answered := heads[remote]
+		for full, r := range tracking {
+			name, ok := strings.CutPrefix(full, "refs/remotes/"+remote+"/")
+			if !ok || r.symbolic {
+				continue
+			}
+			if _, there := has[name]; there || !answered {
+				commits = append(commits, r.commit)
+			}
+		}
+	}
+	return commits, nil
+}

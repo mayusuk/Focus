@@ -7,10 +7,19 @@
 //
 // Nothing here writes to the developer's checkout (SC-006). Worktrees live in
 // the data directory, never inside a repository, and the developer's branch,
-// index and files are never touched. The only writes to their repository are
-// the ones `git fetch` and `git worktree add` make: remote-tracking refs, the
-// new branch and the worktree's entry under .git/worktrees. (Diff's
-// intent-to-add may also store git's well-known empty blob.)
+// index and files are never touched. The only writes to their repository are:
+//
+//   - remote-tracking refs, by `git fetch`;
+//   - the session's branch and the worktree's entry under .git/worktrees, made
+//     by `git worktree add`;
+//   - the same two taken away again by Remove, with `git worktree remove` and
+//     `git update-ref -d`, and the branch's own section in .git/config;
+//   - git's well-known empty blob, which Diff's intent-to-add may store.
+//
+// Remove is the one place in Focus that deletes the developer's files. When in
+// doubt, it refuses: it never forces git, never deletes a folder itself, and
+// never runs `git worktree prune`, which would also drop the entries of the
+// developer's own worktrees, such as ones on a disk that isn't mounted.
 package workspace
 
 import (
@@ -28,7 +37,8 @@ import (
 )
 
 // Workspaces is the contract the rest of Focus uses: worktrees, branch
-// names, branch heads and diffs. Git is version 1's implementation.
+// names, branch heads, diffs and guarded removal. Git is version 1's
+// implementation.
 type Workspaces interface {
 	// BranchName returns the first of pr-#<issue>, pr-#<issue>-2, pr-#<issue>-3
 	// and so on that is used neither locally nor on origin (FR-008).
@@ -44,10 +54,14 @@ type Workspaces interface {
 	// Diff is the session's own changes: against the merge base with the base
 	// branch, uncommitted and untracked files included (K8).
 	Diff(w Worktree) (*diff.UnifiedDiff, error)
-	// Remove deletes a worktree, and its branch when withBranch is set,
-	// refusing uncommitted work. Phase 3 builds it; until then it returns
-	// ErrNotInThisPhase.
-	Remove(w Worktree, withBranch bool) error
+	// CheckRemoval says what removing the worktree and its branch would lose,
+	// and changes neither. mergedHead is the head of the branch's pull request
+	// when that has merged, and empty otherwise.
+	CheckRemoval(w Worktree, mergedHead string) (RemovalCheck, error)
+	// Remove deletes a worktree, and its branch when withBranch is set. It
+	// refuses uncommitted work always, and unpushed commits unless opts names
+	// the commit the developer agreed to lose (FR-048, FR-049).
+	Remove(w Worktree, withBranch bool, opts RemoveOptions) (Removed, error)
 }
 
 // Repo is a repository as the workspace sees it.
@@ -86,9 +100,6 @@ type Worktree struct {
 // best known.
 var ErrStale = errors.New("the remote could not be reached, so this uses what was last fetched")
 
-// ErrNotInThisPhase is what Remove returns until Phase 3 builds it.
-var ErrNotInThisPhase = errors.New("removing a worktree is not in this phase")
-
 // DefaultFetchTimeout bounds each fetch and ls-remote, so a slow or
 // unreachable remote never holds Focus up for long.
 const DefaultFetchTimeout = 10 * time.Second
@@ -109,10 +120,6 @@ var _ Workspaces = (*Git)(nil)
 
 // New returns a Git that keeps its worktrees under root.
 func New(root string) *Git { return &Git{Root: root} }
-
-// Remove is not in this phase: Phase 3 builds it with its guard against
-// deleting uncommitted work (FR-048, FR-049).
-func (g *Git) Remove(Worktree, bool) error { return ErrNotInThisPhase }
 
 func (g *Git) fetchTimeout() time.Duration {
 	if g.FetchTimeout > 0 {
