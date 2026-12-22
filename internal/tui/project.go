@@ -107,6 +107,8 @@ type ProjectView struct {
 
 	// peek is the peek panel's state.
 	peek peekState
+	// openGroups holds the IDs of the ticket groups whose sessions show.
+	openGroups map[string]bool
 }
 
 // projectData is what Load reads from the store for one project.
@@ -188,20 +190,22 @@ func (v *ProjectView) ShowProject(name string) {
 		return
 	}
 	v.data, v.loaded, v.filter, v.choosing = projectData{}, false, backlogFilter{}, false
+	v.openGroups = nil
 	v.closePeek()
 	v.list.SetRows(nil)
 	v.list.Select(0)
 }
 
 // Actions are the view's own: dispatch a ticket, or a finished session's
-// ticket again; filter and refresh the backlog; the peek panel's; attach;
-// and b, which jumps to the next blocked session from any view.
+// ticket again; close a ticket group; filter and refresh the backlog; the
+// peek panel's; attach; and b, which jumps to the next blocked session from any view.
 func (v *ProjectView) Actions() []Action {
 	in := []ViewID{Project}
 	actions := append(v.peekActions(), v.attachActions()...)
 	return append(actions,
 		Action{Name: "dispatch", Views: in, Keys: []string{"d"}, Hint: "dispatch", Run: v.dispatch},
 		Action{Name: "dispatch-again", Views: in, Keys: []string{"ctrl+d"}, Hint: "dispatch again", Run: v.dispatchAgain},
+		Action{Name: "close-group", Views: in, Keys: []string{"h", "left"}, Hint: "close group", Run: v.closeGroup},
 		Action{Name: "filter", Views: in, Keys: []string{"f"}, Hint: "filter backlog", Run: v.openFilter},
 		Action{Name: "refresh", Views: in, Keys: []string{"R"}, Hint: "refresh backlog", Run: v.refresh},
 	)
@@ -209,16 +213,24 @@ func (v *ProjectView) Actions() []Action {
 
 // Hints puts the view's own actions first: on a session's row, the peek
 // panel's and attach when they apply to its state, dispatch once the
-// session is Stopped or Done, and diff; on a ticket, dispatch. The jump to
-// the next blocked session follows.
+// session is Stopped or Done, and diff; on a ticket group's row, Enter, and
+// dispatch once every session is Stopped or Done; on a ticket, dispatch. The
+// jump to the next blocked session follows.
 func (v *ProjectView) Hints() []string {
 	out := v.peekHints()
 	r, isSession := v.selectedSession()
-	if !isSession || refusal("stop", r) != "" {
+	if g, isGroup := v.selectedGroup(); isGroup {
+		if g.g.finished() {
+			out = append(out, "dispatch")
+		}
+	} else if !isSession || refusal("stop", r) != "" {
 		out = append(out, "dispatch")
 	}
 	if isSession {
 		out = append(out, "diff")
+		if r.member != "" {
+			out = append(out, "close-group")
+		}
 	}
 	return append(out, "jump-next-blocked", "filter", "refresh", "down", "up", "search", "zoom", "back", "command-line")
 }
@@ -291,11 +303,14 @@ func (v *ProjectView) Show(data any) {
 }
 
 // Clear closes the peek panel, or else clears an active filter, so Esc
-// does that before it goes back.
+// does that before it goes back. A ticket group's row looks the same with
+// the panel open or closed, so there Esc closes it and carries on.
 func (v *ProjectView) Clear(m *Model) bool {
 	if v.peek.open {
 		v.closePeek()
-		return true
+		if _, ok := v.selectedGroup(); !ok {
+			return true
+		}
 	}
 	if v.filter.empty() {
 		return false
@@ -483,8 +498,8 @@ func (v *ProjectView) staleText() string {
 	return fmt.Sprintf("Backlog stale %s: %s", age(v.opts.Now().Sub(b.FetchedAt)), b.Error)
 }
 
-// group is a session's place in the list (FR-014): Blocked and Failed
-// first, then Ready for review, Working, Stopped and Done.
+// group is a session's or a ticket group's place in the list (FR-014):
+// Blocked and Failed first, then Ready for review, Working, Stopped and Done.
 type group int
 
 const (
@@ -503,13 +518,8 @@ var groupNames = map[group]string{
 	groupDone:     "Done",
 }
 
-// groupOf places a session by its stored state. A session not yet
-// recomputed counts as Working: it is starting.
-func groupOf(s store.Session) group {
-	st, _ := core.ParseStatus(s.State, s.Reason)
-	if s.State == "" {
-		return groupWorking
-	}
+// placeOf is the place of a session, or a ticket group, in state st.
+func placeOf(st rules.Status) group {
 	switch st.State {
 	case rules.Blocked, rules.Failed:
 		return groupNeedsYou
@@ -523,31 +533,44 @@ func groupOf(s store.Session) group {
 	return groupWorking
 }
 
-// orderSessions sorts sessions into their groups; inside a group, the
-// longest wait first for Blocked and Failed, and the newest to enter its
-// state first otherwise.
-func orderSessions(sessions []sessionData) []sessionData {
-	out := append([]sessionData(nil), sessions...)
+// orderEntries sorts sessions and ticket groups into their places; inside
+// one, the longest wait first for Blocked and Failed, and the newest to
+// enter its state first otherwise.
+func orderEntries(entries []listEntry) []listEntry {
+	out := append([]listEntry(nil), entries...)
 	sort.SliceStable(out, func(i, j int) bool {
-		a, b := out[i].session, out[j].session
-		ga, gb := groupOf(a), groupOf(b)
-		if ga != gb {
-			return ga < gb
+		a, b := out[i], out[j]
+		pa, pb := a.place(), b.place()
+		if pa != pb {
+			return pa < pb
 		}
-		ta, tb := core.StateSince(a), core.StateSince(b)
+		ta, tb := a.since(), b.since()
 		if !ta.Equal(tb) {
-			if ga == groupNeedsYou {
+			if pa == groupNeedsYou {
 				return ta.Before(tb)
 			}
 			return ta.After(tb)
 		}
-		return a.ID < b.ID
+		return a.id() < b.id()
 	})
 	return out
 }
 
-// setRows rebuilds the list: the sessions in their groups, each group under
-// its heading, then the backlog under its own.
+// repos are the project's repos in the config's order, none while the
+// config isn't read.
+func (v *ProjectView) repos() []config.Repo {
+	if v.cfg == nil {
+		return nil
+	}
+	if p := v.cfg.Project(v.Project()); p != nil {
+		return p.Repos
+	}
+	return nil
+}
+
+// setRows rebuilds the list: the sessions and ticket groups in their places,
+// each place under its heading, then the backlog under its own. An open
+// group's sessions follow its row, whatever their own state.
 func (v *ProjectView) setRows() {
 	if !v.loaded {
 		v.list.Empty = "Loading…"
@@ -555,30 +578,43 @@ func (v *ProjectView) setRows() {
 		return
 	}
 	var rows []Row
-	sessions := orderSessions(v.data.sessions)
-	if len(sessions) == 0 {
+	entries := orderEntries(groupSessions(v.data.sessions, v.repos()))
+	if len(entries) == 0 {
 		rows = append(rows, NoteRow{ID: "note:sessions", Label: NoSessionsText})
 	}
 	cols := &sessionColumns{}
-	for _, sd := range sessions {
-		cols.measure(newSessionRow(sd, cols, v.opts.Now))
+	inPlace := map[group]int{}
+	for _, e := range entries {
+		inPlace[e.place()]++
 	}
-	for i, sd := range sessions {
-		g := groupOf(sd.session)
-		if i == 0 || groupOf(sessions[i-1].session) != g {
-			n := 0
-			for _, o := range sessions {
-				if groupOf(o.session) == g {
-					n++
-				}
-			}
-			rows = append(rows, NoteRow{ID: fmt.Sprint("heading:", g), Label: fmt.Sprintf("%s (%d)", groupNames[g], n)})
+	for i, e := range entries {
+		g := e.place()
+		if i == 0 || entries[i-1].place() != g {
+			rows = append(rows, NoteRow{ID: fmt.Sprint("heading:", g), Label: fmt.Sprintf("%s (%d)", groupNames[g], inPlace[g])})
 		}
-		rows = append(rows, newSessionRow(sd, cols, v.opts.Now))
+		if e.group == nil {
+			r := newSessionRow(e.session, cols, v.opts.Now)
+			cols.measure(r)
+			rows = append(rows, r)
+			continue
+		}
+		r := groupRow{g: *e.group, open: v.groupOpen(*e.group), cols: cols, now: v.opts.Now}
+		cols.measureGroup(r)
+		rows = append(rows, r)
+		if r.open {
+			for _, m := range r.members() {
+				cols.measure(m)
+				rows = append(rows, m)
+			}
+		}
 	}
 	rows = append(rows, v.backlogRows()...)
 	v.list.Empty = ""
+	was, had := v.list.Selected()
 	v.list.SetRows(rows)
+	if had {
+		v.selectRelated(was)
+	}
 	if v.selectKey == "" {
 		return
 	}
@@ -589,6 +625,20 @@ func (v *ProjectView) setRows() {
 			break
 		}
 	}
+}
+
+// groupOpen reports whether group g's sessions show. A session about to be
+// selected, as b and focus open do, opens its group.
+func (v *ProjectView) groupOpen(g ticketGroup) bool {
+	for _, sd := range g.sessions {
+		if v.selectKey == sessionKey(sd.session.ID) {
+			if v.openGroups == nil {
+				v.openGroups = map[string]bool{}
+			}
+			v.openGroups[g.id] = true
+		}
+	}
+	return v.openGroups[g.id]
 }
 
 // backlogRows are the backlog's heading and its tickets, or a note saying

@@ -751,7 +751,7 @@ func (m *Model) hintLine() string {
 			continue
 		}
 		a, _ := m.reg.Action(name)
-		item := styles.hintKey.Render(KeyLabel(key)) + " " + styles.hintText.Render(a.Hint)
+		item := styles.hintKey.Render(KeyLabel(key)) + " " + styles.hintText.Render(a.hintNow())
 		w := lipgloss.Width(item)
 		if len(out) > 0 {
 			w += 2

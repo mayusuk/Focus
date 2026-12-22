@@ -90,9 +90,18 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
 
 18. **Gaps to fix in US6.** The poller reads the config once, so a project added while Focus runs shows "Backlog loading" until a restart, against J0.5; it takes the new config instead. Sessions of a project renamed in or taken out of the config count in the status line but have no row; they get one, under "Not in the config". Going back to the Projects view selects the project the developer was in, also after a jump.
 
-### Made while building
+### While building
 
-19. **Guarded removal (`workspace-remove`).** These came up while building `internal/workspace/remove.go` and `removecheck.go`.
+19. **Group rows (`tui-group-rows`).** These came up while building `internal/tui/ticket_group.go`.
+    - **`h` (or the left arrow) closes a group from one of its sessions,** and selects the group's row. Enter on a session's row peeks, so without it the developer would have to go back up to the group's row first. It is the action `close-group`.
+    - **The panel's pane lists the group's sessions even while the panel is closed.** Enter on that row opens the group, so there it can't open the panel. The row looks the same with the panel open or closed, so Esc there closes the panel and, in the same press, clears the filter or goes back.
+    - **A session's row in an open group starts its ticket column with the repo,** as in `api #7 Add rate limits`. At 80 columns the repo column doesn't fit, and the rows would otherwise look the same.
+    - **A Blocked group shows the reason of its longest-waiting Blocked session.** Its wait is the longest among its Blocked and Failed sessions, so it can be that of a failure.
+    - **A session keeps its repo in messages and alerts after its group is down to one.** The alert knows only the session's group ID, and the ticket may still have other sessions.
+    - **An alert's title** reads `<project> · #7 in acme/api · <ticket title>`. The Diff view's title names the repo as well.
+    - **Dispatching a group's ticket again** starts the picker on the agent of its first session, in the config's repo order.
+
+20. **Guarded removal (`workspace-remove`).** These came up while building `internal/workspace/remove.go` and `removecheck.go`.
     - **The calls are `CheckRemoval(w, mergedHead)` and `Remove(w, withBranch, opts)`.** `opts` carries the merged pull request's head and the commit the developer agreed to lose, which must be the branch's full commit ID. `Remove` also returns what it removed, since a branch can stay and other branches are named. plan.md's Interfaces still shows `Remove(w, withBranch) error`.
     - **A refusal does nothing at all,** also when only the branch is in doubt. The caller then asks, and calls again with the commit or without the branch. The refusals are `UncommittedError`, `UnpushedError` and `NotRemovableError`.
     - **A branch that another worktree has checked out stays, without an error.** The worktree goes, and the result says where the branch is in use. A worktree in the middle of rebasing or bisecting the branch counts too.

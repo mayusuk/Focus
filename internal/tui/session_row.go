@@ -63,6 +63,16 @@ type sessionColumns struct {
 	natural [numCols]int
 }
 
+// measureGroup takes in a ticket group's row: its state and its ticket.
+func (c *sessionColumns) measureGroup(r groupRow) {
+	state := r.stateText()
+	if st := r.g.status(); placeOf(st) == groupNeedsYou {
+		state = st.String() + " 99m"
+	}
+	c.natural[colState] = max(c.natural[colState], min(lipgloss.Width(state), colCaps[colState]))
+	c.natural[colTicket] = max(c.natural[colTicket], min(lipgloss.Width(r.ticketText()), colCaps[colTicket]))
+}
+
 // measure takes in a row's cells. A wait is measured at its widest, three
 // characters, so the column holds as the wait grows.
 func (c *sessionColumns) measure(r sessionRow) {
@@ -71,6 +81,9 @@ func (c *sessionColumns) measure(r sessionRow) {
 		if i == colState && r.needsYou() {
 			st, _ := r.status()
 			w = lipgloss.Width(st.String() + " 99m")
+		}
+		if i == colState && r.member != "" {
+			w += memberIndent
 		}
 		if colCaps[i] > 0 {
 			w = min(w, colCaps[i])
@@ -114,13 +127,19 @@ type sessionRow struct {
 	sd   sessionData
 	cols *sessionColumns
 	now  func() time.Time
+	// member is the session's repo, for a row under its ticket group's: the
+	// row is indented, and its ticket column starts with the repo, which
+	// tells the group's sessions apart where the repo column doesn't fit.
+	member string
 }
 
 func newSessionRow(sd sessionData, cols *sessionColumns, now func() time.Time) sessionRow {
 	return sessionRow{sd: sd, cols: cols, now: now}
 }
 
-func (r sessionRow) Key() string { return "session:" + r.sd.session.ID }
+func (r sessionRow) Key() string { return sessionKey(r.sd.session.ID) }
+
+func sessionKey(id string) string { return "session:" + id }
 
 func (r sessionRow) Text() string {
 	return strings.Join(append(r.cells(), r.waitsOn()), " ")
@@ -144,7 +163,7 @@ func (r sessionRow) cells() []string {
 	s := r.sd.session
 	out := make([]string, numCols)
 	out[colState] = r.stateText()
-	out[colTicket] = r.ticketText()
+	out[colTicket] = r.nameText()
 	out[colPR] = r.prText()
 	out[colRepo] = s.Repo
 	out[colAgent] = core.AgentLabel(s.Agent)
@@ -175,6 +194,14 @@ func (r sessionRow) wait() time.Duration {
 		return 0
 	}
 	return max(r.now().Sub(core.StateSince(r.sd.session)), 0)
+}
+
+// nameText is the ticket, after the repo for a row under its ticket group's.
+func (r sessionRow) nameText() string {
+	if r.member != "" {
+		return strings.TrimSpace(r.member + " " + r.ticketText())
+	}
+	return r.ticketText()
 }
 
 // ticketText is "#42 Title", with "closed" after the number once the
@@ -299,8 +326,15 @@ func (r sessionRow) Render(width int, selected bool) string {
 	if ok {
 		glyph, style = stateGlyph(st.State)
 	}
+	// The indent comes out of the state column, so the others line up with
+	// the rest of the list.
+	indent := 0
+	if r.member != "" {
+		indent = min(memberIndent, widths[colState]-1)
+		widths[colState] -= indent
+	}
 	var b strings.Builder
-	b.WriteString(style.Render(glyph) + " ")
+	b.WriteString(strings.Repeat(" ", indent) + style.Render(glyph) + " ")
 	first := true
 	for i, w := range widths {
 		if w == 0 {
@@ -335,7 +369,8 @@ func (r sessionRow) Render(width int, selected bool) string {
 	if text == "" {
 		return line
 	}
-	return line + "\n" + strings.Repeat(" ", glyphW) + style.Render(ansi.Truncate(text, max(width-glyphW, 0), "…"))
+	indent += glyphW
+	return line + "\n" + strings.Repeat(" ", indent) + style.Render(ansi.Truncate(text, max(width-indent, 0), "…"))
 }
 
 // stateGlyph is a state's mark and colour, after the prototype's: amber

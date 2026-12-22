@@ -38,6 +38,9 @@ type seeded struct {
 	ticketRepo string
 	// agent and model are the session's; Claude Code on opus when empty.
 	agent, model string
+	// group is the session's ticket group, and repo and branch are its own
+	// in place of acme/api and pr-#<ticket>.
+	group, repo, branch string
 }
 
 // seedSessions stores sessions of project api, in repo acme/api, each
@@ -51,6 +54,13 @@ func seedSessions(t *testing.T, st *store.Store, sessions ...seeded) {
 			State: core.StateName(s.status.State), Reason: core.ReasonName(s.status.Reason),
 			StateSince: tNow.Add(-s.since), Created: tNow.Add(-s.since - time.Hour),
 			LastOutput: s.output, Summary: s.summary, TmuxTarget: s.target, TicketRepo: s.ticketRepo,
+		}
+		ss.GroupID = s.group
+		if s.repo != "" {
+			ss.Repo = s.repo
+		}
+		if s.branch != "" {
+			ss.Branch = s.branch
 		}
 		if s.agent != "" {
 			ss.Agent, ss.Model = s.agent, s.model

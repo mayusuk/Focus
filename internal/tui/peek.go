@@ -104,7 +104,7 @@ type (
 func (v *ProjectView) peekActions() []Action {
 	in := []ViewID{Project}
 	return []Action{
-		{Name: "peek", Views: in, Keys: []string{"enter"}, Hint: "peek", Run: v.togglePeek},
+		{Name: "peek", Views: in, Keys: []string{"enter"}, Hint: "peek", HintNow: v.enterHint, Run: v.enter},
 		{Name: "reply", Views: in, Keys: []string{"r"}, Hint: "reply", Run: v.reply},
 		{Name: "approve", Views: in, Keys: []string{"y"}, Hint: "approve", Run: v.approve},
 		{Name: "deny", Views: in, Keys: []string{"n"}, Hint: "deny", Run: v.deny},
@@ -116,6 +116,9 @@ func (v *ProjectView) peekActions() []Action {
 // peekHints are the panel's actions that apply to the selected row, so an
 // action that would be refused never shows in the hints.
 func (v *ProjectView) peekHints() []string {
+	if _, ok := v.selectedGroup(); ok {
+		return []string{"peek"} // Enter, which opens and closes the group
+	}
 	r, ok := v.selectedSession()
 	if !ok {
 		return nil
@@ -140,17 +143,32 @@ func (v *ProjectView) selectedSession() (sessionRow, bool) {
 }
 
 // target is the selected session for one of the panel's actions; when the
-// row is not a session, it says so.
+// row is not a session, it says so, and on a ticket group's row how to
+// reach the group's sessions.
 func (v *ProjectView) target(m *Model, verb string) (sessionRow, bool) {
 	r, ok := v.selectedSession()
-	if !ok {
+	if advice, isGroup := v.SelectedGroup(); isGroup {
+		m.Inform(advice)
+	} else if !ok {
 		m.Inform("Select a session to " + verb + " it")
 	}
 	return r, ok
 }
 
-// label names a session in messages: its ticket, or its ID without one.
+// label names a session in messages: its ticket, or its ID without one. A
+// grouped session's ticket is that of others too, so its repo follows: "#7
+// in acme/api".
 func label(s store.Session) string {
+	name := ticketName(s)
+	if s.GroupID != "" && s.Repo != "" {
+		name += " in " + oneLine(s.Repo)
+	}
+	return name
+}
+
+// ticketName is a session's ticket in messages, or the session's ID without
+// one.
+func ticketName(s store.Session) string {
 	if s.TicketNumber != 0 {
 		return fmt.Sprintf("#%d", s.TicketNumber)
 	}
@@ -226,6 +244,28 @@ func refuse(m *Model, action string, r sessionRow) bool {
 		return true
 	}
 	return false
+}
+
+// enter is Enter: on a ticket group's row it opens or closes the group, and
+// on any other the panel.
+func (v *ProjectView) enter(m *Model) tea.Cmd {
+	if g, ok := v.selectedGroup(); ok {
+		v.setGroupOpen(g.g.id, !g.open)
+		return nil
+	}
+	return v.togglePeek(m)
+}
+
+// enterHint is Enter's hint on a ticket group's row.
+func (v *ProjectView) enterHint() string {
+	g, ok := v.selectedGroup()
+	switch {
+	case !ok:
+		return ""
+	case g.open:
+		return "close group"
+	}
+	return "open group"
 }
 
 // togglePeek opens the panel, or closes it when it is open.
@@ -470,13 +510,19 @@ func (v *ProjectView) syncRequests() {
 	v.peek.requests.SetRows(rows)
 }
 
-// peekAbove draws the panel above its list of held requests: the closed
-// pane's hint; or the session's state and ticket, then what it waits on or
-// its latest output, the end of the output when it doesn't all fit.
+// peekAbove draws the panel above its list of held requests: a ticket
+// group's sessions, also while the panel is closed, since Enter on that row
+// opens the group instead; the closed pane's hint; or the session's state
+// and ticket, then what it waits on or its latest output, the end of the
+// output when it doesn't all fit.
 func (v *ProjectView) peekAbove(width, height int) string {
 	v.syncRequests()
 	if width <= 0 || height <= 0 {
 		return ""
+	}
+	if g, ok := v.selectedGroup(); ok {
+		lines := groupPeek(g, width)
+		return strings.Join(lines[:min(len(lines), height)], "\n")
 	}
 	if !v.peek.open {
 		return strings.Join(wrapItem("", styles.muted.Render(PeekClosedText), width), "\n")
@@ -516,7 +562,7 @@ func peekHeader(r sessionRow, width int) []string {
 		state += styles.muted.Render(" · " + name)
 	}
 	lines := []string{ansi.Truncate(state, width, "…")}
-	if t := r.ticketText(); t != "" {
+	if t := r.nameText(); t != "" {
 		lines = append(lines, ansi.Truncate(t, width, "…"))
 	}
 	return append(lines, "")

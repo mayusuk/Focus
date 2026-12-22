@@ -63,6 +63,12 @@ type SessionSelector interface {
 	SelectedSession() (store.Session, bool)
 }
 
+// GroupSelector is a view whose selection can be a ticket group's row. While
+// it is, SelectedGroup says how to reach the group's sessions.
+type GroupSelector interface {
+	SelectedGroup() (advice string, ok bool)
+}
+
 // Clearer is a view with something Esc clears before it goes back, such as
 // the Project view's filter. Clear reports whether it cleared anything; when
 // it did, the view stays.
