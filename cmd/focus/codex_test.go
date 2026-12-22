@@ -247,6 +247,55 @@ func TestHookCodexInterruptEndsBeforeItsTimeout(t *testing.T) {
 	}
 }
 
+// TestHookCodexStoresTheStateBeforeTheCheck: Codex may kill an Interrupt or
+// SessionEnd hook while its finish check still runs, since the 3 seconds also
+// cover the login shell it runs the hook through. The state without the
+// signal is stored by then. A Stop hook has time to finish, so it stores its
+// state once, after the check.
+func TestHookCodexStoresTheStateBeforeTheCheck(t *testing.T) {
+	working := rules.Status{State: rules.Working}
+	question := rules.Status{State: rules.Blocked, Reason: rules.Question}
+	stopped := rules.Status{State: rules.Stopped}
+	ready := rules.Status{State: rules.ReadyForReview}
+	open := &codehost.PullRequest{Number: 3, URL: "https://github.com/acme/demo/pull/3", State: codehost.Open, HeadSHA: "abc"}
+	for _, c := range []struct {
+		name, file    string
+		pr            *codehost.PullRequest
+		during, after rules.Status
+	}{
+		{"interrupt", "interrupt.json", nil, question, question},
+		{"interrupt with the signal", "interrupt.json", open, question, ready},
+		{"session end", "session-end.json", nil, stopped, stopped},
+		{"stop", "stop.json", nil, working, question},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHome(t, codexSession("fs-1", config.FinishPR))
+			t.Setenv(SessionEnv, "fs-1")
+			a, _, stderr := testApp(agentPayload(t, codex.Name, "user-prompt-submit.json"))
+			if code := a.run([]string{"hook", "codex"}); code != exitOK {
+				t.Fatalf("exit %d, stderr %q", code, stderr)
+			}
+			wantStatus(t, h.session("fs-1"), working)
+
+			a, _, stderr = testApp(agentPayload(t, codex.Name, c.file))
+			calls := 0
+			a.codeHost = fakeHost{pr: func(context.Context) (*codehost.PullRequest, error) {
+				// What a kill here would leave stored.
+				calls++
+				wantStatus(t, h.session("fs-1"), c.during)
+				return c.pr, nil
+			}}
+			if code := a.run([]string{"hook", "codex"}); code != exitOK {
+				t.Fatalf("exit %d, stderr %q", code, stderr)
+			}
+			if calls != 1 {
+				t.Errorf("%d code host calls, want 1", calls)
+			}
+			wantStatus(t, h.session("fs-1"), c.after)
+		})
+	}
+}
+
 func TestFinishTimeout(t *testing.T) {
 	a, _, _ := testApp("")
 	ds := a.drivers(nil)

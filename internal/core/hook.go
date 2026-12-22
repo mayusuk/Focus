@@ -32,6 +32,11 @@ type Hook struct {
 	// prompt mark of a prompt the developer typed while attached. Nil takes
 	// no such mark.
 	Heads LocalHeads
+	// StoreFirst recomputes and stores the session's state before a finish
+	// check as well as after it, for a hook its agent may kill during the
+	// check: the kill then loses only the finish signal. The state stored
+	// meanwhile is the one with no signal, such as Blocked: question.
+	StoreFirst bool
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
 }
@@ -177,6 +182,11 @@ func (h *Hook) checkFinish(ctx context.Context, id string, res *Result) error {
 	evs := forMark(decode(stored), mark)
 	if rules.FactsFrom(rulesEvents(evs), mark, started).FinishSignal || checked(evs) {
 		return nil
+	}
+	if h.StoreFirst {
+		if _, err := Recompute(ctx, h.Store, h.Drivers, id, started); err != nil {
+			return err
+		}
 	}
 	given, err := sig.Given(ctx, s)
 	markAt := mark.At

@@ -154,9 +154,11 @@ func (a *app) hookAgent(drv agent.AgentDriver) int {
 
 // finishTimeout is how long the finish check may take in drv's hook named
 // hook, or zero for its usual limit. Codex kills an Interrupt or SessionEnd
-// hook after 3 seconds, sooner than the pr signal's gh call may take; killed
-// there, the hook would leave the session's old state stored. A second is
-// kept for the rest of the hook's work.
+// hook after 3 seconds, sooner than the pr signal's gh call may take. A
+// second is kept for the rest of the hook's work, so that a check that runs
+// out of time is usually recorded. The login shell Codex runs the hook
+// through can use up that second before focus starts, so these hooks also
+// store the session's state before the check (core.Hook.StoreFirst).
 func finishTimeout(drv agent.AgentDriver, hook string) time.Duration {
 	t, ok := drv.(agent.HookTimer)
 	if !ok {
@@ -347,6 +349,8 @@ func (a *app) done() int {
 
 // hook is the pipeline on an open store, with the production signals.
 // prTimeout bounds the pr signal's code host call; zero is its usual limit.
+// Any other limit means the agent soon kills the hook (finishTimeout), so
+// the session's state is stored before the check too.
 func (a *app) hook(st *store.Store, paths config.Paths, prTimeout time.Duration) *core.Hook {
 	host := a.codeHost
 	if host == nil {
@@ -361,9 +365,10 @@ func (a *app) hook(st *store.Store, paths config.Paths, prTimeout time.Duration)
 			config.FinishPush: core.PushSignal{Heads: git},
 			config.FinishDone: core.DoneSignal{Store: st},
 		},
-		Capture: a.capture,
-		Heads:   git,
-		Now:     a.now,
+		Capture:    a.capture,
+		Heads:      git,
+		StoreFirst: prTimeout > 0,
+		Now:        a.now,
 	}
 }
 
