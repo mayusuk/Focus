@@ -257,7 +257,8 @@ func TestAttachRefusals(t *testing.T) {
 	p, v, _ := startAttach(t, f)
 	for _, c := range []struct{ row, want string }{
 		{"perm", "#12 has no tmux pane, so there is nothing to attach to"},
-		{"stopped", "#20 is Stopped: its pane has closed, so there is nothing to attach to"},
+		{"stopped", "#20 is Stopped: its agent has ended, so there is nothing to attach to; u resumes it"},
+		{"failed", "#17 is Failed: its agent has ended, so there is nothing to attach to; u resumes it"},
 		{"done", "#21 is Done: its pane has closed, so there is nothing to attach to"},
 	} {
 		selectRow(p, v, "session:"+c.row)

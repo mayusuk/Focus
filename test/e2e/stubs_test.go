@@ -165,6 +165,8 @@ exit 1
 // as an installed, logged-in Claude Code does, and otherwise runs
 // test/fakeagent with the script for the worktree it starts in: a session
 // in worktrees/<project>/<repo>/<branch> runs scripts/<project>/<repo>/<branch>.
+// A resumed one runs that name with .resumed after it, when there is one, so it
+// doesn't replay the first run's.
 func claudeStub(fakeagent, worktrees, scripts string) string {
 	return `#!/bin/sh
 # claude for Focus's end-to-end suite (test/e2e/stubs_test.go, claudeStub).
@@ -174,6 +176,9 @@ auth) echo '{"loggedIn": true, "authMethod": "claude.ai"}'; exit 0 ;;
 esac
 dir=$(pwd -P)
 FAKEAGENT_SCRIPT=` + shellQuote(scripts) + `/"${dir#` + shellQuote(worktrees) + `/}"
+if [ "$1" = --resume ] && [ -f "$FAKEAGENT_SCRIPT.resumed" ]; then
+	FAKEAGENT_SCRIPT="$FAKEAGENT_SCRIPT.resumed"
+fi
 export FAKEAGENT_SCRIPT
 exec ` + shellQuote(fakeagent) + ` "$@"
 `
@@ -187,6 +192,9 @@ func codexStub(fakeagent, worktrees, scripts string) string {
 # codex for Focus's end-to-end suite (test/e2e/stubs_test.go, codexStub).
 dir=$(pwd -P)
 FAKEAGENT_SCRIPT=` + shellQuote(scripts) + `/"${dir#` + shellQuote(worktrees) + `/}"
+if [ "$1" = resume ] && [ -f "$FAKEAGENT_SCRIPT.resumed" ]; then
+	FAKEAGENT_SCRIPT="$FAKEAGENT_SCRIPT.resumed"
+fi
 export FAKEAGENT_SCRIPT
 exec ` + shellQuote(fakeagent) + ` --agent codex "$@"
 `

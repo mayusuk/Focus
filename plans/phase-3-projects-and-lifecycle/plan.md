@@ -112,6 +112,11 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
     - **A folder deleted by hand is finished off only while the worktrees folder itself is there,** since otherwise its disk may just not be mounted. Commits on a detached HEAD still block it, as git's entry is all that holds them.
     - **When git fails part-way through deleting the folder,** such as on a file it may not delete, git drops its entry all the same. The next `Remove` then refuses the leftover folder, and the developer deletes it by hand.
 
+21. **The resume key (`tui-resume`).** These came up while building `internal/tui/resume.go`.
+    - **While a resume runs, the panel says only "Resuming it…",** and a second `u` on that session starts nothing. What the panel had read of the old pane is dropped, with any read still under way, so the old agent's output never shows as the new one's.
+    - **Attach is refused on a Failed session at once,** as on a Stopped one, and names `u`. Before, the key showed in the hints and the check then refused it, since the agent has ended.
+    - **A question wider than the line loses its middle, not its end.** At 80 columns the start-over question would hide its `[y/N]` and the answer typed. This holds for every line typed in Insert mode.
+
 ## Left to later phases
 
 Phase 4: the editor at a line (US7), outside sessions (US8), the help overlay and keymap file (US11), workflow starts (US14) and the Homebrew tap. Not in version 1: one session across several repos (spec.md, Must revisit), adding a repo to a group after its dispatch, and closing tickets from Focus.

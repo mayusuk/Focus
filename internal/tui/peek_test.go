@@ -34,6 +34,8 @@ type fakeSteer struct {
 	mu    sync.Mutex
 	calls []steerCall
 	err   error
+
+	hold chan struct{}
 }
 
 func (f *fakeSteer) record(method, id, text string) error {
@@ -73,6 +75,32 @@ func (f *fakeSteer) Stop(ctx context.Context, id string) (store.Session, error) 
 
 func (f *fakeSteer) MarkDone(ctx context.Context, id string) (store.Session, error) {
 	return store.Session{}, f.record("MarkDone", id, "")
+}
+
+// Resume records a start-over as StartOver. A resume that works leaves the
+// session Working in the store when it has a prompt, and Blocked: unclear
+// without one. hold, when set, is waited for first.
+func (f *fakeSteer) Resume(ctx context.Context, id string, opts core.ResumeOptions) (store.Session, error) {
+	method := "Resume"
+	if opts.StartOver {
+		method = "StartOver"
+	}
+	err := f.record(method, id, opts.Prompt)
+	if f.hold != nil {
+		<-f.hold
+	}
+	if err != nil {
+		return store.Session{}, err
+	}
+	return f.st.UpdateSession(ctx, id, func(s *store.Session) error {
+		s.State, s.Reason, s.Waiting = core.StateName(rules.Working), "", nil
+		if opts.Prompt == "" && !opts.StartOver {
+			s.State, s.Reason = core.StateName(rules.Blocked), core.ReasonName(rules.Unclear)
+			s.Waiting = json.RawMessage(fmt.Sprintf(`{"hint":%q}`, core.HintResumed))
+		}
+		s.TmuxTarget = "focus-new-" + id
+		return nil
+	})
 }
 
 func (f *fakeSteer) setErr(err error) {
@@ -274,10 +302,10 @@ func TestPeekShows(t *testing.T) {
 		{"ask", []string{"Asks:", "Should I keep the old key as an alias?", "r replies"}},
 		{"limit", []string{"Stopped by a usage limit.", "Limit resets at 3pm", "Wait for the limit to reset"}},
 		{"unclear", []string{UnclearText, "No hook call from the agent since the prompt; run focus doctor to check its"}},
-		{"failed", []string{"Exited (exit status 3)", "running tests", "panic: nil map"}},
+		{"failed", []string{"Exited (exit status 3)", "running tests", "panic: nil map", ResumeText}},
 		{"working", []string{"$ go test ./...", "read 1 of focus-working"}},
 		{"review", []string{"read 1 of focus-review"}},
-		{"stopped", []string{"read 1 of focus-stopped"}},
+		{"stopped", []string{"read 1 of focus-stopped", ResumeText}},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			p, v, _, _ := startPeek(t, peekSetup{size: []int{200, 40}})
@@ -581,7 +609,13 @@ func TestPeekRefusesWhatDoesntApply(t *testing.T) {
 		row, key, action, want string
 	}{
 		{"working", "r", "reply", "Reply works on a Blocked or Ready for review session; #19 is Working"},
-		{"failed", "r", "reply", "Reply works on a Blocked or Ready for review session; #17 is Failed"},
+		{"failed", "r", "reply", "Reply works on a Blocked or Ready for review session; #17 is Failed: u resumes it"},
+		{"stopped", "r", "reply", "Reply works on a Blocked or Ready for review session; #20 is Stopped: u resumes it"},
+		{"working", "u", "resume", "Resume works on a Stopped or Failed session; #19 is Working"},
+		{"ask", "u", "resume", "Resume works on a Stopped or Failed session; #14 is Blocked: question"},
+		{"review", "u", "resume", "Resume works on a Stopped or Failed session; #18 is Ready for review"},
+		{"done", "u", "resume", "Resume works on a Stopped or Failed session; #21 is Done"},
+		{"ticket", "u", "resume", "Select a session to resume it"},
 		{"perm", "r", "reply", "#12 waits on a permission prompt: y approves it, n denies it, or attach with a to answer it"},
 		{"ask", "y", "approve", "#14 has no permission prompt to approve; it is Blocked: question"},
 		{"review", "n", "deny", "#18 has no permission prompt to deny; it is Ready for review"},
@@ -651,7 +685,8 @@ func TestPeekHints(t *testing.T) {
 		{"ask", []string{"peek", "reply", "stop", "mark-done", "diff", "jump-next-blocked", "filter"}},
 		{"review", []string{"peek", "reply", "attach", "stop", "mark-done", "diff", "jump-next-blocked", "filter"}},
 		{"working", []string{"peek", "attach", "stop", "mark-done", "diff", "jump-next-blocked", "filter"}},
-		{"stopped", []string{"peek", "mark-done", "dispatch", "diff", "jump-next-blocked", "filter"}},
+		{"failed", []string{"peek", "resume", "stop", "mark-done", "diff", "jump-next-blocked", "filter"}},
+		{"stopped", []string{"peek", "resume", "mark-done", "dispatch", "diff", "jump-next-blocked", "filter"}},
 		{"done", []string{"peek", "dispatch", "diff", "jump-next-blocked", "filter"}},
 	} {
 		selectRow(p, v, "session:"+tc.row)

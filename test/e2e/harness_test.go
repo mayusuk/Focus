@@ -406,11 +406,23 @@ func (w *world) git(dir string, args ...string) string {
 // repo in project, one step per line (test/fakeagent).
 func (w *world) script(project, repo string, number int, steps ...string) {
 	w.t.Helper()
+	w.writeScript(project, repo, fmt.Sprintf("pr-%d", number), steps)
+}
+
+// resumeScript is what the fake agent does once that session is resumed,
+// instead of script's steps again.
+func (w *world) resumeScript(project, repo string, number int, steps ...string) {
+	w.t.Helper()
+	w.writeScript(project, repo, fmt.Sprintf("pr-%d.resumed", number), steps)
+}
+
+func (w *world) writeScript(project, repo, name string, steps []string) {
+	w.t.Helper()
 	dir := filepath.Join(w.scripts, project, repo)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		w.t.Fatal(err)
 	}
-	w.writeFile(filepath.Join(dir, fmt.Sprintf("pr-%d", number)), strings.Join(steps, "\n")+"\n")
+	w.writeFile(filepath.Join(dir, name), strings.Join(steps, "\n")+"\n")
 }
 
 // tmux runs a tmux command on Focus's server.
