@@ -20,6 +20,9 @@ type session interface {
 	turnEnded(reply string) hookEvent
 	// limited is a limit step's; kind is one of limitMessages.
 	limited(kind string) hookEvent
+	// turnOver says the hooks of a turnEnded or limited event finished
+	// without a SIGINT, so no turn is under way.
+	turnOver()
 	// interrupted is a SIGINT during a step; ok is false when the agent
 	// fires nothing for it.
 	interrupted() (ev hookEvent, ok bool)

@@ -121,7 +121,7 @@ func (a *agent) run(steps []step) int {
 		a.submit(context.Background(), line)
 		reply := "You said: " + line
 		a.out.line("%s", reply)
-		a.fire(context.Background(), a.s.turnEnded(reply))
+		a.endTurn(context.Background(), a.s.turnEnded(reply))
 	}
 	return 0
 }
@@ -150,12 +150,12 @@ func (a *agent) do(ctx context.Context, st step) (code int, exit bool, err error
 		a.tool(ctx, name, input, nil)
 	case "ask":
 		a.out.line("%s", st.Arg)
-		a.fire(ctx, a.s.turnEnded(st.Arg))
+		a.endTurn(ctx, a.s.turnEnded(st.Arg))
 	case "permission":
 		return 0, false, a.permission(ctx, st.Arg)
 	case "limit":
 		a.out.line("limit: %s", st.Arg)
-		a.fire(ctx, a.s.limited(st.Arg))
+		a.endTurn(ctx, a.s.limited(st.Arg))
 	case "crash":
 		a.out.line("crash: exit %d", st.N)
 		return st.N, true, nil
@@ -200,6 +200,15 @@ func (a *agent) readLine(ctx context.Context) (string, error) {
 func (a *agent) submit(ctx context.Context, text string) {
 	a.out.line("prompt: %s", text)
 	a.fire(ctx, a.s.turnStarted(text))
+}
+
+// endTurn fires the turn's last event. The turn is over once its hooks have
+// finished; a SIGINT before that interrupts the turn.
+func (a *agent) endTurn(ctx context.Context, ev hookEvent) {
+	a.fire(ctx, ev)
+	if ctx.Err() == nil {
+		a.s.turnOver()
+	}
 }
 
 // fire runs the hooks for the event, and prints any hook that failed.

@@ -203,7 +203,6 @@ func (s *codexSession) turnEnded(reply string) hookEvent {
 	m := s.turn("Stop")
 	m["stop_hook_active"] = false
 	m["last_assistant_message"] = reply
-	s.turnID = ""
 	return hookEvent{"Stop", "", m}
 }
 
@@ -220,9 +219,10 @@ func (s *codexSession) limited(kind string) hookEvent {
 	m["error"] = msg
 	m["response_id"] = nil
 	m["token_usage"] = nil
-	s.turnID = ""
 	return hookEvent{"PostModelRequest", "", m}
 }
+
+func (s *codexSession) turnOver() { s.turnID = "" }
 
 func (s *codexSession) interrupted() (hookEvent, bool) {
 	if s.turnID == "" {

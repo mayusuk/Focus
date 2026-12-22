@@ -145,6 +145,9 @@ func (p *payloads) limited(kind string) hookEvent {
 	return hookEvent{"StopFailure", kind, p.stopFailure(kind)}
 }
 
+// turnOver does nothing: Claude Code's idle prompt doesn't depend on a turn.
+func (p *payloads) turnOver() {}
+
 func (p *payloads) interrupted() (hookEvent, bool) {
 	return hookEvent{"Notification", "idle_prompt", p.idlePrompt()}, true
 }

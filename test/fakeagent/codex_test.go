@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	agentpkg "github.com/mayusuk/focus/internal/agent"
 	"github.com/mayusuk/focus/internal/agent/codex"
@@ -429,6 +430,56 @@ func TestCodexSIGINT(t *testing.T) {
 	}
 	if rs[0].field("turn_id") != rs[1].field("turn_id") {
 		t.Errorf("Interrupt has another turn_id than its turn")
+	}
+}
+
+// TestCodexSIGINTDuringLastHook checks an interrupt while the hooks of a
+// turn's last event run still fires Interrupt for that turn, and only once.
+func TestCodexSIGINTDuringLastHook(t *testing.T) {
+	for _, tc := range []struct{ step, event string }{
+		{"ask Next?", "Stop"},
+		{"limit rate_limit", "PostModelRequest"},
+	} {
+		t.Run(tc.event, func(t *testing.T) {
+			f := newCodexFixture(t, "prompt\n"+tc.step+"\nsleep 60000\n", func(hooks map[string]any) {
+				// Beside the recording hook, one that is still running when
+				// the SIGINT comes.
+				hooks[tc.event] = append(hooks[tc.event].([]any), map[string]any{
+					"hooks": []any{map[string]any{"type": "command", "command": "sleep 60"}},
+				})
+			})
+			p := f.start(launch("", "go")...)
+			interrupt := func() {
+				t.Helper()
+				if err := p.cmd.Process.Signal(os.Interrupt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			deadline := time.Now().Add(10 * time.Second)
+			for len(f.readRecords()) < 2 {
+				if time.Now().After(deadline) {
+					t.Fatalf("the %s hook never ran", tc.event)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			interrupt()
+			p.waitFor("sleep: 60000ms")
+			interrupt() // between turns now, so it fires nothing
+			p.waitFor("idle")
+			_ = p.stdin.Close()
+			p.wait()
+
+			rs := f.readRecords()
+			if got, want := events(rs), []string{"UserPromptSubmit", tc.event, "Interrupt"}; !slices.Equal(got, want) {
+				t.Fatalf("events %q, want %q", got, want)
+			}
+			if e := parseCodex(t, rs)[2]; e.Kind != rules.KindTurnEnded {
+				t.Errorf("Interrupt parses to %v", e.Kind)
+			}
+			if rs[0].field("turn_id") != rs[2].field("turn_id") {
+				t.Errorf("Interrupt has another turn_id than its turn")
+			}
+		})
 	}
 }
 

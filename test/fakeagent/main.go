@@ -94,7 +94,8 @@
 //     a dropped stream, which is no limit. No Stop follows it.
 //     PostModelRequest isn't fired for the requests that succeed.
 //   - A SIGINT during a step fires Interrupt, and only when a turn is under
-//     way.
+//     way. A turn lasts until the hooks of its Stop or failed
+//     PostModelRequest have finished.
 //
 // It writes a rollout transcript at the path the payloads name, under
 // sessions/ in CODEX_HOME, or else beside the FAKEAGENT_SETTINGS file, or
