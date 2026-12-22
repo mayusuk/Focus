@@ -645,6 +645,65 @@ func TestAPaneDiedDuringAResume(t *testing.T) {
 	}
 }
 
+// TestAPaneDiedJustBeforeAResumesRecord: the old pane's exit takes the write
+// lock while the resume, which has cleared that pane, waits for it. The exit
+// is recorded first, so it must also sort before the resume.
+func TestAPaneDiedJustBeforeAResumesRecord(t *testing.T) {
+	for _, status := range []string{"3", "0"} {
+		t.Run("status "+status, func(t *testing.T) {
+			f := newResumeFixture(t, claude.Name)
+			f.firstTurn()
+			f.stop()
+			f.hook.Pane = func(string) PaneState { return PaneDead }
+
+			// The hook first reads the clock for the exit's time, holding the
+			// write lock. There it waits until the resume has read its own
+			// time; one that reads it only under the lock can't, so not long.
+			locked, resumeRead := make(chan struct{}), make(chan struct{})
+			var hookOnce, resumeOnce sync.Once
+			f.hook.Now = func() time.Time {
+				hookOnce.Do(func() {
+					close(locked)
+					select {
+					case <-resumeRead:
+					case <-time.After(100 * time.Millisecond):
+					}
+				})
+				return f.clock.Now()
+			}
+			f.d.Now = func() time.Time {
+				at := f.clock.Now()
+				resumeOnce.Do(func() { close(resumeRead) })
+				return at
+			}
+			hookEnded := make(chan error, 1)
+			f.host.onStop = func() {
+				go func() {
+					_, err := f.hook.PaneDied(ctx, f.id, status, "")
+					hookEnded <- err
+				}()
+				select {
+				case <-locked:
+				case <-time.After(5 * time.Second):
+					t.Error("the hook didn't get to its write")
+				}
+			}
+
+			f.resume(ResumeOptions{Prompt: "go on"})
+			if err := <-hookEnded; err != nil {
+				t.Fatal(err)
+			}
+			f.recompute()
+			f.wantStatus(working)
+			kinds := f.kinds()
+			exit, resume := slices.Index(kinds, "exit"), slices.Index(kinds, "resume")
+			if exit < 0 || resume < exit {
+				t.Errorf("events %v, want the exit, then the resume", kinds)
+			}
+		})
+	}
+}
+
 // TestAPaneDiedWithItsPaneGone: a session never resumed has had only one
 // pane, so its exit counts although the pane is gone.
 func TestAPaneDiedWithItsPaneGone(t *testing.T) {

@@ -102,8 +102,11 @@ func (d *Dispatcher) Resume(ctx context.Context, id string, opts ResumeOptions) 
 		return store.Session{}, fmt.Errorf("can't resume session %s: clear its old pane: %w", id, err)
 	}
 
-	at := d.now()
 	started, err := d.Store.UpdateSessionWriting(ctx, id, func(w store.Writer, ss *store.Session) error {
+		// Read with the write lock held: events sort by time, so an exit of
+		// the old agent recorded while this waited for the lock must have an
+		// earlier one (Hook.exited reads its time under the lock too).
+		at := d.now()
 		// Another process may have resumed or archived it meanwhile.
 		if err := d.resumable(*ss); err != nil {
 			return err
