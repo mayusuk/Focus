@@ -137,6 +137,13 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
     - **Two chosen repos with the same name, such as `acme/web` and `other/web`, are refused** before anything is made: their worktrees would be the same folder.
     - **A session that never got a worktree has neither a path nor a branch.** That tells it from one whose worktree is gone. Without `StartOver`, `Resume` refuses it with `ErrNoConversation`, so `u` asks whether to make its worktree. When making it carried on past a problem, such as a base it couldn't fetch, `Resume` returns a `ResumeWarning` though the agent started, and the message area shows it as it does a dispatch's.
 
+25. **Choosing several repos (`tui-repo-picker`).** These came up while building the picker in `internal/tui/dispatch.go`.
+    - **`h` and `l` move the cursor, and only Space chooses.** Before, `l` on the Repo field changed the repo. Working in another repo now takes Space on it, then Space on the ticket's own to drop it.
+    - **The repos stay on one line,** with `[x]` or `[ ]` before each. When they don't all fit, `…` stands for the ones out of sight; the footer names every chosen one.
+    - **The ticket's row stays in the backlog, at its place, while several repos start,** although the store's backlog drops the ticket with its first session. Sessions that are already there show as well, so for a moment the ticket shows twice. A dispatch into one repo is as before.
+    - **The limit is 2 minutes, and 30 seconds more for each further repo.** The repos start at the same time, so the extra is only for what they share: the disk and the network.
+    - **The message leaves out the group's row** when a repo has no session stored, such as when nothing started and the ticket is back in the backlog.
+
 ## Left to later phases
 
 Phase 4: the editor at a line (US7), outside sessions (US8), the help overlay and keymap file (US11), workflow starts (US14) and the Homebrew tap. Not in version 1: one session across several repos (spec.md, Must revisit), adding a repo to a group after its dispatch, and closing tickets from Focus.
