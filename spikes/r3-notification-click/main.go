@@ -129,6 +129,9 @@ func runTUI(ctx context.Context, e env, session string, stdout io.Writer) error 
 	s := e.store()
 	w := DetectWindow(e.getenv, e.tty())
 	w.PID, w.Session, w.Started = e.pid, session, e.now()
+	// Before Record: open adds requests as soon as the window is recorded,
+	// and one added before the offset is taken would be skipped.
+	offset := s.RequestsEnd()
 	if err := s.Record(w); err != nil {
 		return err
 	}
@@ -142,7 +145,6 @@ func runTUI(ctx context.Context, e env, session string, stdout io.Writer) error 
 	}
 	fmt.Fprintln(stdout, "waiting for open requests; Ctrl-C to quit")
 
-	offset := s.RequestsEnd()
 	tick := time.NewTicker(e.poll)
 	defer tick.Stop()
 	lastBeat := e.now()
