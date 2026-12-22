@@ -224,7 +224,9 @@ ALTER TABLE ui ADD COLUMN tmux_tmpdir TEXT NOT NULL DEFAULT '';
 	// about, in at most one row. A session that waits already gets a key
 	// that counts as dealt with and names the requests it holds, as
 	// internal/core's wait does, so the update notifies about none of them
-	// but a request held later still notifies.
+	// but a request held later still notifies. The json() keeps the requests
+	// an array: a subquery's result may lose its JSON subtype, and json_object
+	// then stores it as a string.
 	`
 ALTER TABLE sessions ADD COLUMN wait_key TEXT NOT NULL DEFAULT '';
 ALTER TABLE sessions ADD COLUMN notified_key TEXT NOT NULL DEFAULT '';
@@ -237,8 +239,8 @@ CREATE TABLE notify_group (
 	members TEXT NOT NULL
 );
 UPDATE sessions SET wait_key = json_object('state', state, 'reason', reason, 'at', 0, 'requests',
-	(SELECT json_group_array(id) FROM requests
-		WHERE session = sessions.id AND kind = 'permission' AND status = 'held'))
+	json((SELECT json_group_array(id) FROM requests
+		WHERE session = sessions.id AND kind = 'permission' AND status = 'held')))
 	WHERE state IN ('blocked', 'failed');
 UPDATE sessions SET notified_key = wait_key;
 `,
