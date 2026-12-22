@@ -79,3 +79,11 @@ These are the planner's choices. The owner should check them, and in particular 
     - **The 2-second bound covers the whole post.** The tool is killed after 80% of it, which leaves time to stop waiting for a child that still holds its output.
     - **Only a missing terminal-notifier uses the fallback.** One that runs and fails is an error for the caller to log. `Available()` says which tool will be used, and fails when neither is on `PATH`.
     - **`ClickCommand` with no session** runs plain `focus open`, for `focus doctor --notify`. It refuses a relative path.
+19. **Fake Codex details (`fakeagent-codex`).** These came up while building Codex mode in `test/fakeagent`. Its package comment describes the mode in full. It follows the `codex` package's reading of Codex, so it can't confirm that reading; the owner's R1 check does.
+    - **Choosing the mode:** the name `codex` (a symlink, or a stub that runs `exec -a codex`), or `--agent codex` as the first arguments. A stub that runs plain `exec fakeagent "$@"` changes the name, so it needs the flag.
+    - **Limits send only a failed PostModelRequest,** with no Stop after it, since whether Codex runs Stop after a failed request is unconfirmed. `limit server_error` is a dropped stream, which `ParseHook` gives no kind, so Focus shows the session as Working after it. PostModelRequest isn't sent for requests that succeed.
+    - **SIGINT sends Interrupt only during a turn,** which lasts until the hooks of its Stop or failed PostModelRequest have finished. Between turns it sends nothing, where the fake Claude Code always sends its idle prompt.
+    - **Tools take Codex's names:** a script's Write and Edit are sent as `apply_patch`, and Read as Bash.
+    - **An answer that sets a field Codex reserves** (`updatedInput`, `updatedPermissions`, `interrupt`) counts as no answer, so the fake's own dialog shows.
+    - **Transcripts stay out of the real `~/.codex`:** they go in `$CODEX_HOME/sessions`, or else beside the `FAKEAGENT_SETTINGS` file, and in `~/.codex` only when neither is set.
+    - **`nohooks` is a script step,** in both modes. As the first step it stands for untrusted hooks (R6).

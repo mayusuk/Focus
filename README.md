@@ -17,7 +17,7 @@ The project follows spec-driven development: the product spec says what version 
 | [spikes/FINDINGS.md](spikes/FINDINGS.md) | Summary of the five spikes: results, proposed plan changes, Phase 1 inputs, open items | For the owner to decide |
 | [plans/](plans) | The work plans: Phase 0's spikes and Phase 1's core loop, each with one task file per issue | Phase 0 done; Phase 1 in progress |
 | [cmd/focus/](cmd/focus) and [internal/](internal) | Focus itself: the `focus` binary, its TUI, the state rules, the Claude Code driver, tmux, git worktrees and GitHub | Phase 1, for Claude Code |
-| [test/fakeagent/](test/fakeagent) | A stand-in for Claude Code that runs a script of steps and makes the same hook calls | Used by the integration tests |
+| [test/fakeagent/](test/fakeagent) | A stand-in for Claude Code or Codex that runs a script of steps and makes the same hook calls | Used by the integration tests |
 | [test/e2e/](test/e2e) | Phase 1's end-to-end tests: the real `focus` TUI on a pseudo-terminal, one test per success criterion (SC-001 to SC-004, SC-006, SC-007) | Runs in CI |
 | [docs/release-check-phase-1.md](docs/release-check-phase-1.md) | The owner's manual release check for Phase 1, with real Claude Code and GitHub | For the owner to run |
 

@@ -16,11 +16,12 @@ import (
 	"time"
 )
 
-// defaultHookTimeout is Claude Code's timeout for a command hook that sets
-// none, in seconds.
+// defaultHookTimeout is both agents' timeout for a command hook that sets
+// none, in seconds; codexHooks sets the ones where Codex's differs.
 const defaultHookTimeout = 600
 
-// handler is one hook in Claude Code's settings.
+// handler is one hook in Claude Code's settings or Codex's hooks file, which
+// have the same shape.
 type handler struct {
 	Type    string `json:"type"`
 	Command string `json:"command"`
@@ -37,8 +38,8 @@ type matcherGroup struct {
 // hookConfig is the settings file's "hooks" object, by event.
 type hookConfig map[string][]matcherGroup
 
-// loadHooks reads the hooks from Claude Code's settings file. A missing
-// file has none, as for Claude Code.
+// loadHooks reads the hooks from Claude Code's settings file or Codex's
+// hooks file. A missing file has none, as for the agents.
 func loadHooks(path string) (hookConfig, error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -118,25 +119,24 @@ type hookResult struct {
 	Timeout time.Duration
 }
 
-// runHooks runs the commands in parallel, as Claude Code does, each through
-// the shell with the payload on stdin, the agent's environment plus
-// CLAUDE_PROJECT_DIR, and its timeout. Results come back in the order of
-// the commands.
-func runHooks(ctx context.Context, cmds []handler, payload []byte, cwd string) []hookResult {
+// runHooks runs the commands in parallel, as the agents do, each through the
+// shell with the payload on stdin, the agent's environment plus env, and its
+// timeout. Results come back in the order of the commands.
+func runHooks(ctx context.Context, cmds []handler, payload []byte, cwd string, env []string) []hookResult {
 	results := make([]hookResult, len(cmds))
 	var wg sync.WaitGroup
 	for i, h := range cmds {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			results[i] = runHook(ctx, h, payload, cwd)
+			results[i] = runHook(ctx, h, payload, cwd, env)
 		}()
 	}
 	wg.Wait()
 	return results
 }
 
-func runHook(ctx context.Context, h handler, payload []byte, cwd string) hookResult {
+func runHook(ctx context.Context, h handler, payload []byte, cwd string, env []string) hookResult {
 	timeout := time.Duration(h.Timeout * float64(time.Second))
 	if h.Timeout <= 0 {
 		timeout = defaultHookTimeout * time.Second
@@ -148,7 +148,7 @@ func runHook(ctx context.Context, h handler, payload []byte, cwd string) hookRes
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(hctx, "/bin/sh", "-c", h.Command)
 	cmd.Dir = cwd
-	cmd.Env = append(os.Environ(), "CLAUDE_PROJECT_DIR="+cwd)
+	cmd.Env = append(os.Environ(), env...)
 	cmd.Stdin = bytes.NewReader(payload)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -184,11 +184,17 @@ func runHook(ctx context.Context, h handler, payload []byte, cwd string) hookRes
 }
 
 // permissionDecision reads the PermissionRequest hooks' answers as Claude
-// Code does: a hook that exits 0 may print a decision as JSON, and one that
-// exits 2 denies with its stderr as the message. A deny from any hook wins
-// over an allow. A hook that timed out, was interrupted, failed or printed
-// nothing has no answer; when no hook answers, behavior is "".
+// Code does.
 func permissionDecision(results []hookResult) (behavior, message string) {
+	return decide(results, claudeAnswer)
+}
+
+// decide reads the PermissionRequest hooks' answers: a hook that exits 0 may
+// print a decision as JSON, which answer reads, and one that exits 2 denies
+// with its stderr as the message. A deny from any hook wins over an allow. A
+// hook that timed out, was interrupted, failed or printed nothing has no
+// answer; when no hook answers, behavior is "".
+func decide(results []hookResult, answer func(stdout []byte) (behavior, message string)) (behavior, message string) {
 	allowed := false
 	for _, r := range results {
 		if r.TimedOut || r.Interrupted || r.Err != nil {
@@ -196,28 +202,9 @@ func permissionDecision(results []hookResult) (behavior, message string) {
 		}
 		switch r.ExitCode {
 		case 0:
-			out := strings.TrimSpace(r.Stdout)
-			if out == "" {
-				continue
-			}
-			var o struct {
-				HookSpecificOutput struct {
-					HookEventName string `json:"hookEventName"`
-					Decision      struct {
-						Behavior string `json:"behavior"`
-						Message  string `json:"message"`
-					} `json:"decision"`
-				} `json:"hookSpecificOutput"`
-			}
-			if json.Unmarshal([]byte(out), &o) != nil {
-				continue
-			}
-			if name := o.HookSpecificOutput.HookEventName; name != "" && name != "PermissionRequest" {
-				continue
-			}
-			switch d := o.HookSpecificOutput.Decision; d.Behavior {
+			switch b, m := answer([]byte(r.Stdout)); b {
 			case "deny":
-				return "deny", d.Message
+				return "deny", m
 			case "allow":
 				allowed = true
 			}
@@ -229,4 +216,25 @@ func permissionDecision(results []hookResult) (behavior, message string) {
 		return "allow", ""
 	}
 	return "", ""
+}
+
+// claudeAnswer reads one hook's output in Claude Code's shape. Output that
+// isn't a PermissionRequest decision, or no output, is no answer.
+func claudeAnswer(stdout []byte) (behavior, message string) {
+	var o struct {
+		HookSpecificOutput struct {
+			HookEventName string `json:"hookEventName"`
+			Decision      struct {
+				Behavior string `json:"behavior"`
+				Message  string `json:"message"`
+			} `json:"decision"`
+		} `json:"hookSpecificOutput"`
+	}
+	if json.Unmarshal(stdout, &o) != nil {
+		return "", ""
+	}
+	if name := o.HookSpecificOutput.HookEventName; name != "" && name != "PermissionRequest" {
+		return "", ""
+	}
+	return o.HookSpecificOutput.Decision.Behavior, o.HookSpecificOutput.Decision.Message
 }

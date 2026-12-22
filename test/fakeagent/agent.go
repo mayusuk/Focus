@@ -51,7 +51,7 @@ type agent struct {
 	focusBin string
 	out      *printer
 	lines    <-chan string
-	p        *payloads
+	s        session
 
 	promptUsed bool // the first prompt has been submitted
 	commits    int
@@ -110,17 +110,18 @@ func (a *agent) run(steps []step) int {
 		}
 		if interrupted {
 			a.out.line("interrupted")
-			a.fire(context.Background(), "Notification", "idle_prompt", a.p.idlePrompt())
+			if ev, ok := a.s.interrupted(); ok {
+				a.fire(context.Background(), ev)
+			}
 		}
 	}
 
 	a.out.line("idle")
 	for line := range a.lines {
-		a.out.line("prompt: %s", line)
-		a.fire(context.Background(), "UserPromptSubmit", "", a.p.userPromptSubmit(line))
+		a.submit(context.Background(), line)
 		reply := "You said: " + line
 		a.out.line("%s", reply)
-		a.fire(context.Background(), "Stop", "", a.p.stop(reply))
+		a.endTurn(context.Background(), a.s.turnEnded(reply))
 	}
 	return 0
 }
@@ -145,21 +146,22 @@ func (a *agent) do(ctx context.Context, st step) (code int, exit bool, err error
 		a.submit(ctx, text)
 	case "tool":
 		a.out.line("tool: %s", st.Arg)
-		a.tool(ctx, st.Arg, toolInput(st.Arg, a.cwd), nil)
+		name, input := a.s.tool(st.Arg)
+		a.tool(ctx, name, input, nil)
 	case "ask":
 		a.out.line("%s", st.Arg)
-		a.fire(ctx, "Stop", "", a.p.stop(st.Arg))
+		a.endTurn(ctx, a.s.turnEnded(st.Arg))
 	case "permission":
 		return 0, false, a.permission(ctx, st.Arg)
 	case "limit":
 		a.out.line("limit: %s", st.Arg)
-		a.fire(ctx, "StopFailure", st.Arg, a.p.stopFailure(st.Arg))
+		a.endTurn(ctx, a.s.limited(st.Arg))
 	case "crash":
 		a.out.line("crash: exit %d", st.N)
 		return st.N, true, nil
 	case "exit":
 		a.out.line("exit")
-		a.fire(ctx, "SessionEnd", "prompt_input_exit", a.p.sessionEnd())
+		a.fire(ctx, a.s.exited())
 		return 0, true, nil
 	case "commit":
 		a.commit(ctx)
@@ -167,6 +169,9 @@ func (a *agent) do(ctx context.Context, st step) (code int, exit bool, err error
 		a.bash(ctx, "push", "git", "push", "--set-upstream", "origin", "HEAD")
 	case "done":
 		a.bash(ctx, "done", a.focusBin, "done")
+	case "nohooks":
+		a.out.line("nohooks")
+		a.hooks = hookConfig{}
 	case "sleep":
 		a.out.line("sleep: %dms", st.N)
 		t := time.NewTimer(time.Duration(st.N) * time.Millisecond)
@@ -194,30 +199,37 @@ func (a *agent) readLine(ctx context.Context) (string, error) {
 
 func (a *agent) submit(ctx context.Context, text string) {
 	a.out.line("prompt: %s", text)
-	a.fire(ctx, "UserPromptSubmit", "", a.p.userPromptSubmit(text))
+	a.fire(ctx, a.s.turnStarted(text))
 }
 
-// fire runs the event's hooks with the payload, and prints any hook that
-// failed. value is what the event's matchers are read against: the tool,
-// notification type, error type or end reason.
-func (a *agent) fire(ctx context.Context, event, value string, payload map[string]any) []hookResult {
+// endTurn fires the turn's last event. The turn is over once its hooks have
+// finished; a SIGINT before that interrupts the turn.
+func (a *agent) endTurn(ctx context.Context, ev hookEvent) {
+	a.fire(ctx, ev)
+	if ctx.Err() == nil {
+		a.s.turnOver()
+	}
+}
+
+// fire runs the hooks for the event, and prints any hook that failed.
+func (a *agent) fire(ctx context.Context, ev hookEvent) []hookResult {
 	if ctx.Err() != nil {
 		return nil
 	}
-	b, err := json.Marshal(payload)
+	b, err := json.Marshal(ev.payload)
 	if err != nil {
 		panic(err) // maps of strings, numbers and bools always marshal
 	}
-	results := runHooks(ctx, a.hooks.commands(event, value), b, a.cwd)
+	results := runHooks(ctx, a.hooks.commands(ev.name, ev.value), b, a.cwd, a.s.hookEnv())
 	for _, r := range results {
 		switch {
 		case r.Interrupted:
 		case r.TimedOut:
-			a.out.line("hook %s: timed out after %s", event, r.Timeout)
+			a.out.line("hook %s: timed out after %s", ev.name, r.Timeout)
 		case r.Err != nil:
-			a.out.line("hook %s: %v", event, r.Err)
-		case r.ExitCode != 0 && !(event == "PermissionRequest" && r.ExitCode == 2):
-			a.out.line("hook %s: exit %d: %s", event, r.ExitCode, strings.TrimSpace(r.Stderr))
+			a.out.line("hook %s: %v", ev.name, r.Err)
+		case r.ExitCode != 0 && !(ev.name == "PermissionRequest" && r.ExitCode == 2):
+			a.out.line("hook %s: exit %d: %s", ev.name, r.ExitCode, strings.TrimSpace(r.Stderr))
 		}
 	}
 	return results
@@ -226,8 +238,8 @@ func (a *agent) fire(ctx context.Context, event, value string, payload map[strin
 // tool fires PreToolUse, runs body (when not nil), and fires PostToolUse
 // with body's output.
 func (a *agent) tool(ctx context.Context, name string, input map[string]any, body func() (stdout, stderr string)) {
-	id := newToolUseID()
-	a.fire(ctx, "PreToolUse", name, a.p.preToolUse(name, input, id))
+	id := a.s.newToolID()
+	a.fire(ctx, a.s.toolStarted(name, input, id))
 	if ctx.Err() != nil {
 		return
 	}
@@ -239,14 +251,14 @@ func (a *agent) tool(ctx context.Context, name string, input map[string]any, bod
 	if ctx.Err() != nil {
 		return
 	}
-	a.fire(ctx, "PostToolUse", name, a.p.postToolUse(name, input, toolResponse(name, input, stdout, stderr), id, time.Since(start).Milliseconds()))
+	a.fire(ctx, a.s.toolEnded(name, input, id, stdout, stderr, time.Since(start)))
 }
 
 // bash runs a command in the working directory as a Bash tool call, and
 // prints "<label>: ok" or "<label> failed: <error>".
 func (a *agent) bash(ctx context.Context, label, name string, args ...string) {
 	a.out.line("%s", label)
-	input := map[string]any{"command": shellJoin(append([]string{name}, args...)), "description": "Fake agent " + label}
+	input := a.s.bashInput(shellJoin(append([]string{name}, args...)), "Fake agent "+label)
 	a.tool(ctx, "Bash", input, func() (string, string) {
 		out, errOut, err := a.exec(ctx, name, args...)
 		if err != nil {
@@ -265,10 +277,9 @@ func (a *agent) commit(ctx context.Context) {
 	n := a.commits
 	msg := fmt.Sprintf("fake agent commit %d", n)
 	a.out.line("commit")
-	input := map[string]any{
-		"command":     fmt.Sprintf("echo 'commit %d' >> fakeagent.txt && git add -A && git commit -m '%s'", n, msg),
-		"description": "Fake agent commit",
-	}
+	input := a.s.bashInput(
+		fmt.Sprintf("echo 'commit %d' >> fakeagent.txt && git add -A && git commit -m '%s'", n, msg),
+		"Fake agent commit")
 	a.tool(ctx, "Bash", input, func() (string, string) {
 		f, err := os.OpenFile(filepath.Join(a.cwd, "fakeagent.txt"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 		if err == nil {
@@ -313,11 +324,11 @@ func (a *agent) exec(ctx context.Context, name string, args ...string) (stdout, 
 // shows its own dialog when there is none.
 func (a *agent) permission(ctx context.Context, tool string) error {
 	a.out.line("permission: %s", tool)
-	results := a.fire(ctx, "PermissionRequest", tool, a.p.permissionRequest(tool, toolInput(tool, a.cwd)))
+	results := a.fire(ctx, a.s.permissionAsked(a.s.tool(tool)))
 	if ctx.Err() != nil {
 		return nil
 	}
-	switch behavior, message := permissionDecision(results); behavior {
+	switch behavior, message := a.s.decision(results); behavior {
 	case "allow":
 		a.out.line("approved")
 		return nil
