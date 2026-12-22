@@ -48,7 +48,8 @@ type ResumeOptions struct {
 	// Prompt is what the agent starts on; blank resumes without one.
 	Prompt string
 	// StartOver starts a new conversation on the session's first prompt,
-	// followed by Prompt, for a session refused with ErrNoConversation.
+	// followed by Prompt, for a session refused with ErrNoConversation. A
+	// session whose dispatch got no worktree gets one first.
 	StartOver bool
 }
 
@@ -66,6 +67,10 @@ type ResumeOptions struct {
 // dead or alive, so a late event of the old agent comes before the resume. An
 // agent that doesn't start leaves the session Failed with the error, as in
 // Dispatch.
+//
+// StartOver on a session that never had a worktree makes it, after the
+// checks. If that fails, nothing changes; once made, it is the session's,
+// whatever fails after it.
 func (d *Dispatcher) Resume(ctx context.Context, id string, opts ResumeOptions) (store.Session, error) {
 	// Another resume or a stop of the session must not stop the pane this one
 	// starts.
@@ -86,6 +91,12 @@ func (d *Dispatcher) Resume(ctx context.Context, id string, opts ResumeOptions) 
 	getPR := func(repo, branch string) (store.PullRequest, error) { return d.Store.GetPR(ctx, repo, branch) }
 	if err := r.checkMerged(getPR, s); err != nil {
 		return store.Session{}, err
+	}
+
+	if NeverHadWorktree(s) {
+		if s, err = d.giveWorktree(ctx, s); err != nil {
+			return store.Session{}, fmt.Errorf("can't resume session %s: %w", id, err)
+		}
 	}
 
 	// The mark's heads can take a fetch, so they are read before anything
@@ -137,8 +148,7 @@ func (d *Dispatcher) Resume(ctx context.Context, id string, opts ResumeOptions) 
 
 	target, err := d.Host.Start(id, s.WorktreePath, r.argv, d.agentEnv(id))
 	if err != nil {
-		out, err := d.failed(ctx, Dispatched{Session: started}, id, fmt.Errorf("start %s: %w", AgentLabel(s.Agent), err))
-		return out.Session, err
+		return d.failed(ctx, started, "", fmt.Errorf("start %s: %w", AgentLabel(s.Agent), err))
 	}
 	out, err := d.notified(ctx)(d.Store.UpdateSession(ctx, id, func(ss *store.Session) error {
 		ss.TmuxTarget = string(target)
@@ -207,8 +217,12 @@ func (d *Dispatcher) planResume(ctx context.Context, s store.Session, opts Resum
 	refuse := func(err error) (resumePlan, error) {
 		return resumePlan{}, fmt.Errorf("can't resume session %s: %w", s.ID, err)
 	}
-	if err := checkWorktree(s.WorktreePath); err != nil {
-		return refuse(err)
+	// A session that never had a worktree has no conversation either, so
+	// only StartOver gets past the checks below.
+	if !NeverHadWorktree(s) {
+		if err := checkWorktree(s.WorktreePath); err != nil {
+			return refuse(err)
+		}
 	}
 	drv := d.Drivers[s.Agent]
 	if drv == nil {
@@ -261,6 +275,47 @@ func (d *Dispatcher) planResume(ctx context.Context, s store.Session, opts Resum
 		return resumePlan{argv: pr.ResumePromptCommand(as, prompt), prompt: prompt, agentSessionID: s.AgentSessionID}, nil
 	}
 	return resumePlan{argv: drv.ResumeCommand(as), agentSessionID: s.AgentSessionID, unsent: prompt != ""}, nil
+}
+
+// NeverHadWorktree reports whether session s is one whose dispatch failed
+// before its worktree was made. Dispatch stores it with neither a path nor a
+// branch.
+func NeverHadWorktree(s store.Session) bool {
+	return s.Origin == store.OriginFocus && s.WorktreePath == "" && s.Branch == ""
+}
+
+// giveWorktree makes the worktree that session s never had, on a new branch
+// from its base, and returns the session as stored with it. A fetch that
+// failed doesn't stop it, as in Dispatch.
+func (d *Dispatcher) giveWorktree(ctx context.Context, s store.Session) (store.Session, error) {
+	wt, _, err := d.newWorktree(ctx, sessionWorkspace(s), s.TicketNumber)
+	if err != nil {
+		return store.Session{}, err
+	}
+	ctx, cancel := recording(ctx)
+	defer cancel()
+	out, err := d.Store.UpdateSession(ctx, s.ID, func(ss *store.Session) error {
+		if !NeverHadWorktree(*ss) {
+			return errors.New("it got a worktree meanwhile")
+		}
+		ss.WorktreePath, ss.Branch = wt.Path, wt.Branch
+		return nil
+	})
+	if err != nil {
+		return store.Session{}, fmt.Errorf("store its worktree (%s is kept): %w", wt.Path, err)
+	}
+	return out, nil
+}
+
+// sessionWorkspace is the repo of session s as workspace.RepoFrom made it
+// from the config at dispatch.
+func sessionWorkspace(s store.Session) workspace.Repo {
+	r := WorktreeOf(s).Repo
+	r.Name = filepath.Base(s.RepoPath)
+	if _, name, ok := strings.Cut(s.Repo, "/"); ok && name != "" {
+		r.Name = name
+	}
+	return r
 }
 
 // checkWorktree refuses a worktree path that is no folder.

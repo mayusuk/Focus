@@ -320,6 +320,11 @@ func TestResumeRefusals(t *testing.T) {
 			f.crash()
 			f.change(func(s *store.Session) { s.WorktreePath = "" })
 		}, ResumeOptions{StartOver: true}, is(ErrWorktreeGone), "dispatch its ticket again"},
+		{"never had a worktree, without StartOver", func(f *resumeFixture) {
+			f.prompt()
+			f.crash()
+			f.change(func(s *store.Session) { s.WorktreePath, s.Branch = "", "" })
+		}, ResumeOptions{}, is(ErrNoConversation), "first prompt"},
 		{"a file for a worktree", func(f *resumeFixture) {
 			f.firstTurn()
 			f.crash()

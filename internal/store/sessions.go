@@ -26,8 +26,8 @@ type Session struct {
 	TicketRepo   string
 	TicketNumber int
 	TicketTitle  string
-	// GroupID links the sessions working one ticket together. Empty until
-	// Phase 3.
+	// GroupID links the sessions one dispatch started in several repos. Empty
+	// for a session of its own.
 	GroupID string
 	Agent   string
 	Model   string
