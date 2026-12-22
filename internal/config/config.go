@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,11 +19,17 @@ import (
 // Agents are the agent CLIs config.toml may name.
 var Agents = []string{"claude", "codex"}
 
+// Terminals are the terminals [defaults] terminal may name: where a
+// notification click opens Focus when it isn't running (FR-039).
+var Terminals = []string{TerminalITerm2, TerminalApp}
+
 // Defaults for what config.toml leaves out.
 const (
 	DefaultAgent          = "claude"
 	DefaultEditor         = "nvim"
-	DefaultTerminal       = "iterm2" // FR-039: iTerm2 by default
+	TerminalITerm2        = "iterm2"
+	TerminalApp           = "terminal"     // Terminal.app
+	DefaultTerminal       = TerminalITerm2 // FR-039: iTerm2 by default
 	DefaultDetachWindowMS = 500
 	DefaultDetachKey      = "ctrl-]"
 	DefaultBase           = "main"
@@ -43,10 +50,13 @@ type Config struct {
 
 // Defaults is [defaults].
 type Defaults struct {
-	Agent    string
-	Model    string // empty: the agent's own default
-	Editor   string
-	Terminal string // where a notification click opens Focus; Phase 2
+	Agent  string
+	Model  string // empty: the agent's own default
+	Editor string
+	// Terminal is where a notification click opens Focus: TerminalITerm2,
+	// or TerminalApp. iTerm2 falls back to Terminal.app where it isn't
+	// installed (internal/terminal).
+	Terminal string
 }
 
 // Attached is [attached]: how the developer leaves an attached session. It
@@ -241,6 +251,10 @@ func (l *loader) build(raw rawConfig, md toml.MetaData) *Config {
 	}
 	if !knownAgent(cfg.Defaults.Agent) {
 		l.add("", fmt.Sprintf("[defaults] agent = %q is not an agent Focus knows", cfg.Defaults.Agent), agentFix)
+	}
+	if !slices.Contains(Terminals, cfg.Defaults.Terminal) {
+		l.add("", fmt.Sprintf("[defaults] terminal = %q is not a terminal Focus knows", cfg.Defaults.Terminal),
+			`use "iterm2" or "terminal" (Terminal.app), or leave it out for iTerm2`)
 	}
 	if cfg.Attached.DetachWindowMS <= 0 {
 		l.add("", fmt.Sprintf("[attached] detach_window_ms = %d is not a positive number of milliseconds", cfg.Attached.DetachWindowMS),

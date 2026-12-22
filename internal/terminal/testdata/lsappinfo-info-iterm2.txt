@@ -1,0 +1,3 @@
+"CFBundleIdentifier"="com.googlecode.iterm2"
+"LSDisplayName"="iTerm2"
+"pid"=2210
