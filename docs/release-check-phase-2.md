@@ -23,7 +23,7 @@ Do steps 0 to 6 in iTerm2, then steps 4 to 6 again in Terminal.app. Step 3.2 hol
 - Go (the version in `go.mod`), tmux and the GitHub CLI logged in (`brew install tmux gh`, `gh auth login`).
 - terminal-notifier: `brew install terminal-notifier`.
 - Claude Code, logged in (`claude auth status`).
-- Codex 0.124 or later, logged in: `npm install -g @openai/codex`, `codex login`, then `codex --version` and `codex login status`.
+- Codex 0.164 or later, logged in (Focus runs 0.124 and later, but an older one lacks the hooks for an interrupted turn or a limit): `npm install -g @openai/codex`, `codex login`, then `codex --version` and `codex login status`.
 - A GitHub account where you can make a throwaway repository.
 
 ## Record

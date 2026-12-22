@@ -83,6 +83,7 @@ func TestHookCodexRecordsAndRecomputes(t *testing.T) {
 		"post-model-request-login-expired.json": {kind: "limit-or-login", want: limit, limit: "login expired"},
 		"post-model-request-spend-cap.json":     {kind: "limit-or-login", want: limit, limit: "billing"},
 		"post-model-request-rate-limit.json":    {kind: core.KindOther, want: unclear},
+		"post-model-request-unauthorized.json":  {kind: core.KindOther, want: unclear},
 		"post-model-request-completed.json":     {kind: core.KindOther, want: unclear},
 		"unknown-event.json":                    {kind: core.KindOther, want: unclear},
 		"session-end.json":                      {kind: "exit", want: rules.Status{State: rules.Stopped}},

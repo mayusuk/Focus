@@ -79,6 +79,12 @@
     "want": {"hook": "PostModelRequest", "kind": "", "message": "rate limit exceeded: Rate limit reached for gpt-6.3-astra. Please try again in 2s."}
   },
   {
+    "file": "post-model-request-unauthorized.json",
+    "source": "hand-built",
+    "from": "Codex 0.179's model-request.command.input schema, failed with a 401 that Codex retries (UnexpectedResponseError, codex-rs/protocol/src/error.rs), which is no expired login by itself",
+    "want": {"hook": "PostModelRequest", "kind": "", "message": "unexpected status 401 Unauthorized: Credential expired, url: https://chatgpt.com/backend-api/codex/responses, auth error code: token_expired"}
+  },
+  {
     "file": "post-model-request-completed.json",
     "source": "hand-built",
     "from": "Codex 0.179's model-request.command.input schema, a completed request with token usage, which the rules don't read",
