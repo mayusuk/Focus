@@ -60,7 +60,12 @@ type ProjectsView struct {
 	checks   []core.Check
 	checking bool
 	asked    bool
-	data     projectsData
+	// showWarnings lists the checks' warnings even when nothing is missing:
+	// the developer asked for the checks, so they see all that came back, such
+	// as the step to trust Codex's hooks. It ends when the developer opens a
+	// project or installs the hooks again.
+	showWarnings bool
+	data         projectsData
 	// hooks is the hooks change waiting for the developer's answer.
 	hooks *core.HookOffer
 	// hookNotes says how the last hooks install went, a line or more for
@@ -215,16 +220,14 @@ func (v *ProjectsView) Receive(m *Model, msg tea.Msg) tea.Cmd {
 		}
 		v.checks = msg.checks
 		if v.asked {
-			v.asked = false
-			n := 0
-			for _, c := range v.problems() {
-				if c.Status == core.CheckMissing {
-					n++
-				}
-			}
-			if n > 0 {
+			v.asked, v.showWarnings = false, true
+			ps := v.problems()
+			switch n := countMissing(ps); {
+			case n > 0:
 				m.Fail(fmt.Sprintf("Focus is missing %s; the fixes are above the projects", plural(n, "thing")))
-			} else {
+			case len(ps) > 0:
+				m.Inform(nothingMissing(len(ps)))
+			default:
 				m.Inform("Everything Focus needs is in place")
 			}
 		}
@@ -310,22 +313,36 @@ func (v *ProjectsView) setRows() {
 }
 
 // problems are the checks the panel lists: every one that isn't ok, but
-// the config's, which the view shows itself. They show only when one of
-// them is missing.
+// the config's, which the view shows itself. Warnings alone show only when
+// the developer asked for the checks (showWarnings).
 func (v *ProjectsView) problems() []core.Check {
 	var out []core.Check
-	missing := false
 	for _, c := range v.checks {
 		if c.Name == core.CheckConfig || c.Status == core.CheckOK {
 			continue
 		}
 		out = append(out, c)
-		missing = missing || c.Status == core.CheckMissing
 	}
-	if !missing {
+	if countMissing(out) == 0 && !v.showWarnings {
 		return nil
 	}
 	return out
+}
+
+// countMissing is how many of the checks are missing.
+func countMissing(checks []core.Check) int {
+	n := 0
+	for _, c := range checks {
+		if c.Status == core.CheckMissing {
+			n++
+		}
+	}
+	return n
+}
+
+// nothingMissing sums up checks that found only warnings, as focus doctor does.
+func nothingMissing(warnings int) string {
+	return fmt.Sprintf("Nothing is missing; %s to look at", plural(warnings, "warning"))
 }
 
 // hooksMissing reports whether the checks found an agent's hooks missing,
@@ -349,7 +366,7 @@ func (v *ProjectsView) openProject(m *Model) tea.Cmd {
 		m.Inform("There is no project to open yet: press e to add one")
 		return nil
 	}
-	v.hookNotes = nil
+	v.hookNotes, v.showWarnings = nil, false
 	name := r.(projectRow).name
 	if pv, ok := m.ViewNamed(Project); ok {
 		if s, ok := pv.(ProjectShower); ok {
@@ -427,7 +444,7 @@ func (v *ProjectsView) installHooks(m *Model) tea.Cmd {
 		m.Inform("Run focus hooks install to add Focus's hooks")
 		return nil
 	}
-	v.hookNotes = nil
+	v.hookNotes, v.showWarnings = nil, false
 	m.Inform("Finding the agents on this Mac…")
 	return func() tea.Msg {
 		offers, err := work()
@@ -501,8 +518,8 @@ func applyHooks(offers []core.HookOffer, accepted []bool) hooksDone {
 }
 
 // above draws what sits over the projects: the change waiting for an
-// answer, how the last hooks install went, the checks' problems, and the config's state when it has no
-// projects to show.
+// answer, how the last hooks install went, the checks' problems, and the
+// config's state when it has no projects to show.
 func (v *ProjectsView) above(width, _ int) string {
 	var blocks [][]string
 	if v.hooks != nil {
@@ -540,7 +557,11 @@ func (v *ProjectsView) above(width, _ int) string {
 }
 
 func (v *ProjectsView) problemLines(ps []core.Check, width int) []string {
-	lines := []string{styles.blocked.Render("Focus is missing something it needs:")}
+	title := "Focus is missing something it needs:"
+	if countMissing(ps) == 0 {
+		title = nothingMissing(len(ps)) + ":"
+	}
+	lines := []string{styles.blocked.Render(title)}
 	for _, c := range ps {
 		mark := styles.failure.Render("✗")
 		if c.Status == core.CheckWarning {
