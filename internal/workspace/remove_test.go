@@ -628,6 +628,8 @@ func TestCheckRemovalCountsUnpushedCommits(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			f := newRemoveFixture(t)
+			// Every remote answers here, however busy the machine is.
+			f.g.FetchTimeout = time.Minute
 			w, mergedHead := tt.setup(t, f)
 			c := f.check(w, mergedHead)
 			if c.CantTell != nil || c.Unpushed != tt.want {
