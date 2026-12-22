@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
-│ Sessions                                                                                                             ││ Peek                                                                         │
+│ Sessions │ Archived (0)                                                                                              ││ Peek                                                                         │
 │   Needs you (3)                                                                                                      ││ ◆ Blocked: question 4m                                                       │
 │   ◆ Blocked: question 1h     #12 Add the dispatch picker  acme/api  pr-#12  Claude Code  opus  focus                 ││ #7 Add rate limits                                                           │
 │     Asks:                                                                                                            ││                                                                              │
@@ -26,5 +26,5 @@
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
-Enter close group  b next blocked  f filter backlog  R refresh backlog  j down  k up  / search  z zoom  Esc back  : command
+Enter close group  b next blocked  f filter backlog  R refresh backlog  Tab next page  j down  k up  / search  z zoom  Esc back  : command
  NORMAL  api                                                                                                                                                                        Blocked 3 · Review 1

@@ -309,7 +309,7 @@ func (r groupRow) advice() string {
 
 // selectedGroup is the selected row when it is a ticket group's.
 func (v *ProjectView) selectedGroup() (groupRow, bool) {
-	r, _ := v.list.Selected()
+	r, _ := v.shown().Selected()
 	g, ok := r.(groupRow)
 	return g, ok
 }
@@ -356,6 +356,29 @@ func rowGroup(r Row) string {
 		return r.sd.session.GroupID
 	}
 	return ""
+}
+
+// selectSession keeps the selection among the sessions when the last one in
+// the list went, by a removal or an archive: it goes to the one before,
+// rather than on to the backlog.
+func (v *ProjectView) selectSession(was Row) {
+	isSession := func(r Row) bool {
+		switch r.(type) {
+		case sessionRow, groupRow:
+			return true
+		}
+		return false
+	}
+	if now, ok := v.list.Selected(); !isSession(was) || !ok || isSession(now) {
+		return
+	}
+	rows := v.list.Rows()
+	for i := len(rows) - 1; i >= 0; i-- {
+		if isSession(rows[i]) {
+			v.list.Select(i)
+			return
+		}
+	}
 }
 
 // selectRelated keeps the selection near row was when the list no longer

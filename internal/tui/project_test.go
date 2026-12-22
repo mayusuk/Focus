@@ -41,6 +41,9 @@ type seeded struct {
 	// group is the session's ticket group, and repo and branch are its own
 	// in place of acme/api and pr-#<ticket>.
 	group, repo, branch string
+	// cleaned leaves the session without a worktree, and archived puts it on
+	// the Archived page.
+	cleaned, archived bool
 }
 
 // seedSessions stores sessions of project api, in repo acme/api, each
@@ -55,7 +58,10 @@ func seedSessions(t *testing.T, st *store.Store, sessions ...seeded) {
 			StateSince: tNow.Add(-s.since), Created: tNow.Add(-s.since - time.Hour),
 			LastOutput: s.output, Summary: s.summary, TmuxTarget: s.target, TicketRepo: s.ticketRepo,
 		}
-		ss.GroupID = s.group
+		ss.GroupID, ss.Archived = s.group, s.archived
+		if !s.cleaned {
+			ss.WorktreePath = "/worktrees/" + s.id
+		}
 		if s.repo != "" {
 			ss.Repo = s.repo
 		}

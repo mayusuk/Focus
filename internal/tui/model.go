@@ -105,6 +105,8 @@ type Model struct {
 	query string
 
 	msg message
+	// merged finds the sessions a merge made Done, to say so.
+	merged mergeWatch
 	// standing is the line shown when there is no message (Stand).
 	standing string
 
@@ -325,7 +327,9 @@ type readDone struct {
 	unchanged bool
 	changes   int64
 	totals    core.Totals
-	// countsErr is a failure to read the counter or the counts.
+	// active are the unarchived sessions of every project.
+	active []store.Session
+	// countsErr is a failure to read the counter, the counts or active.
 	countsErr error
 	view      ViewID
 	data      any
@@ -367,7 +371,9 @@ func (m *Model) readStore(force, tick bool) tea.Cmd {
 			return out
 		}
 		out.asked, out.askErr = takeAsked(ctx, st, m.now(), away)
-		out.totals, out.countsErr = core.Counts(ctx, st)
+		if out.totals, out.countsErr = core.Counts(ctx, st); out.countsErr == nil {
+			out.active, out.countsErr = st.ActiveSessions(ctx)
+		}
 		out.data, out.viewErr = v.Load(ctx, st)
 		return out
 	}
@@ -399,6 +405,7 @@ func (m *Model) applyRead(r readDone) tea.Cmd {
 	}
 	m.changes, m.read = r.changes, true
 	m.counts, m.countsErr = r.totals, nil
+	m.merged.read(r.active)
 	if v := m.Current(); v.ID() == r.view {
 		if r.viewErr != nil {
 			m.Fail(fmt.Sprintf("Couldn't load the %s view: %v", v.Title(), r.viewErr))
@@ -409,6 +416,7 @@ func (m *Model) applyRead(r readDone) tea.Cmd {
 			v.Show(r.data)
 		}
 	}
+	m.announceMerged()
 	return next
 }
 
@@ -425,6 +433,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.msg.until.IsZero() && !m.now().Before(m.msg.until) {
 			m.msg = message{}
 		}
+		m.announceMerged()
 		return m, m.readStore(false, true)
 	case readDone:
 		cmd := m.applyRead(msg)

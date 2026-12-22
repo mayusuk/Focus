@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────╮
-│ Sessions                                                             ││ Peek                                         │
+│ Sessions │ Archived (0)                                              ││ Peek                                         │
 │   Needs you (6)                                                      ││ ◆ Blocked: question 6m · Codex               │
 │   ✗ Failed 2h                    #17 Parse the new hook payload      ││ #33 Port the parser                          │
 │     Exited (exit status 3): panic: nil map                           ││                                              │
@@ -26,5 +26,5 @@
 │   ○ #1 Fix the login redirect                 acme/web · bug · @dev2 ││                                              │
 │   ○ #2 Handle a closed board        acme/api · bug, good first issue ││                                              │
 ╰──────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯
-Enter peek  r reply  s stop  m mark done  b next blocked  f filter backlog  R refresh backlog  j down  k up  / search
+Enter peek  r reply  s stop  m mark done  b next blocked  f filter backlog  R refresh backlog  A archive  X remove
  NORMAL  api                                                                             Blocked 6 (1 failed) · Review 1

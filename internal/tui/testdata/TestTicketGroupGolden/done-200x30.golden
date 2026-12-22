@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
-│ Sessions                                                                                                             ││ Peek                                                                         │
+│ Sessions │ Archived (0)                                                                                              ││ Peek                                                                         │
 │   Done (1)                                                                                                           ││ ✓ Done                                                                       │
 │ › ✓ Done  #7 Add rate limits                                                                                         ││ #7 Add rate limits                                                           │
 │   ▸ api Done · web Done                                                                                              ││                                                                              │
@@ -26,5 +26,5 @@
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
-Enter open group  d dispatch  b next blocked  f filter backlog  R refresh backlog  j down  k up  / search  z zoom  Esc back  : command
+Enter open group  d dispatch  b next blocked  f filter backlog  R refresh backlog  Tab next page  j down  k up  / search  z zoom  Esc back  : command
  NORMAL  api                                                                                                                                                                        Blocked 0 · Review 0

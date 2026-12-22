@@ -17,6 +17,7 @@ import (
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/rules"
 	"github.com/mayusuk/focus/internal/store"
+	"github.com/mayusuk/focus/internal/workspace"
 )
 
 // steerCall is one call of a steering command.
@@ -36,6 +37,15 @@ type fakeSteer struct {
 	err   error
 
 	hold chan struct{}
+
+	// running are the sessions whose agent still runs, and work is what
+	// CheckRemoval finds; checkErr is what the checks return instead.
+	// checkHold, when set, is waited for in each check, and checks counts them.
+	running   map[string]bool
+	work      workspace.RemovalCheck
+	checkErr  error
+	checkHold chan struct{}
+	checks    int
 }
 
 func (f *fakeSteer) record(method, id, text string) error {
@@ -73,8 +83,117 @@ func (f *fakeSteer) Stop(ctx context.Context, id string) (store.Session, error) 
 	return store.Session{}, f.record("Stop", id, "")
 }
 
+// MarkDone leaves a stopped session Stopped, as the state rules do.
 func (f *fakeSteer) MarkDone(ctx context.Context, id string) (store.Session, error) {
-	return store.Session{}, f.record("MarkDone", id, "")
+	if err := f.record("MarkDone", id, ""); err != nil {
+		return store.Session{}, err
+	}
+	return f.st.UpdateSession(ctx, id, func(s *store.Session) error {
+		s.Done = true
+		if s.State != core.StateName(rules.Stopped) {
+			s.State, s.Reason, s.Waiting = core.StateName(rules.Done), "", nil
+		}
+		return nil
+	})
+}
+
+// check is a check's start: it counts it and waits for checkHold.
+func (f *fakeSteer) check(id string) (running bool, work workspace.RemovalCheck, err error) {
+	f.mu.Lock()
+	f.checks++
+	hold := f.checkHold
+	running, work, err = f.running[id], f.work, f.checkErr
+	f.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
+	return running, work, err
+}
+
+func (f *fakeSteer) checked() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.checks
+}
+
+func (f *fakeSteer) AgentRuns(ctx context.Context, id string) (bool, error) {
+	running, _, err := f.check(id)
+	return running, err
+}
+
+func (f *fakeSteer) Archive(ctx context.Context, id string) (store.Session, error) {
+	if err := f.record("Archive", id, ""); err != nil {
+		return store.Session{}, err
+	}
+	return f.st.UpdateSession(ctx, id, func(s *store.Session) error {
+		s.Archived = true
+		if f.running[id] && s.State != core.StateName(rules.Done) {
+			s.State, s.Reason, s.Waiting = core.StateName(rules.Stopped), "", nil
+		}
+		return nil
+	})
+}
+
+func (f *fakeSteer) Unarchive(ctx context.Context, id string) (store.Session, error) {
+	if err := f.record("Unarchive", id, ""); err != nil {
+		return store.Session{}, err
+	}
+	return f.st.UpdateSession(ctx, id, func(s *store.Session) error {
+		s.Archived = false
+		return nil
+	})
+}
+
+func (f *fakeSteer) CheckRemoval(ctx context.Context, id string) (core.Removal, error) {
+	running, work, err := f.check(id)
+	if err != nil {
+		return core.Removal{}, err
+	}
+	s, err := f.st.GetSession(ctx, id)
+	return core.Removal{Session: s, Running: running, HasWorktree: s.WorktreePath != "", Work: work}, err
+}
+
+// optsText is a removal's options as a recorded call has them.
+func optsText(o core.RemoveOptions) string {
+	var out []string
+	if o.KeepBranch {
+		out = append(out, "keep the branch")
+	}
+	if o.LoseCommit != "" {
+		out = append(out, "lose "+o.LoseCommit)
+	}
+	return strings.Join(out, ", ")
+}
+
+func (f *fakeSteer) removed(s store.Session, o core.RemoveOptions) core.Removed {
+	return core.Removed{Session: s, Work: workspace.Removed{Worktree: s.WorktreePath != "", Branch: s.WorktreePath != "" && !o.KeepBranch}}
+}
+
+func (f *fakeSteer) Remove(ctx context.Context, id string, o core.RemoveOptions) (core.Removed, error) {
+	if err := f.record("Remove", id, optsText(o)); err != nil {
+		return core.Removed{}, err
+	}
+	s, err := f.st.GetSession(ctx, id)
+	if err != nil {
+		return core.Removed{}, err
+	}
+	return f.removed(s, o), f.st.DeleteSession(ctx, id)
+}
+
+func (f *fakeSteer) CleanUp(ctx context.Context, id string, o core.RemoveOptions) (core.Removed, error) {
+	if err := f.record("CleanUp", id, optsText(o)); err != nil {
+		return core.Removed{}, err
+	}
+	s, err := f.st.GetSession(ctx, id)
+	if err != nil {
+		return core.Removed{}, err
+	}
+	out := f.removed(s, o)
+	out.Session, err = f.st.UpdateSession(ctx, id, func(s *store.Session) error {
+		s.WorktreePath, s.Done = "", true
+		return nil
+	})
+	return out, err
 }
 
 // Resume records a start-over as StartOver. A resume that works leaves the
@@ -622,6 +741,11 @@ func TestPeekRefusesWhatDoesntApply(t *testing.T) {
 		{"stopped", "s", "stop", "#20 is already stopped"},
 		{"done", "s", "stop", "#21 is done; there is nothing to stop"},
 		{"done", "m", "mark-done", "#21 is already done"},
+		{"working", "c", "clean-up", "Clean up works on a Done session; #19 is Working"},
+		{"stopped", "c", "clean-up", "Clean up works on a Done session; #20 is Stopped: X removes it"},
+		{"ticket", "c", "clean-up", "Select a session to clean up after it"},
+		{"ticket", "A", "archive", "Select a session to archive it"},
+		{"ticket", "X", "remove", "Select a session to remove it"},
 		{"ticket", "r", "reply", "Select a session to reply to it"},
 	} {
 		// One program for every case: each refusal says something else.
@@ -685,9 +809,9 @@ func TestPeekHints(t *testing.T) {
 		{"ask", []string{"peek", "reply", "stop", "mark-done", "diff", "jump-next-blocked", "filter"}},
 		{"review", []string{"peek", "reply", "attach", "stop", "mark-done", "diff", "jump-next-blocked", "filter"}},
 		{"working", []string{"peek", "attach", "stop", "mark-done", "diff", "jump-next-blocked", "filter"}},
-		{"failed", []string{"peek", "resume", "stop", "mark-done", "diff", "jump-next-blocked", "filter"}},
-		{"stopped", []string{"peek", "resume", "mark-done", "dispatch", "diff", "jump-next-blocked", "filter"}},
-		{"done", []string{"peek", "dispatch", "diff", "jump-next-blocked", "filter"}},
+		{"failed", []string{"peek", "resume", "stop", "mark-done", "diff", "archive", "remove", "jump-next-blocked", "filter"}},
+		{"stopped", []string{"peek", "resume", "mark-done", "dispatch", "diff", "archive", "remove", "jump-next-blocked", "filter"}},
+		{"done", []string{"clean-up", "peek", "dispatch", "diff", "archive", "remove", "jump-next-blocked", "filter"}},
 	} {
 		selectRow(p, v, "session:"+tc.row)
 		p.look(func(m *Model) {

@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
+│ Sessions │ Archived (0)                                                                                              ││ Peek                                                                         │
+│   Needs you (5)                                                                                                      ││ ✓ Done · Claude Code                                                         │
+│   ✗ Failed 2h                    #17 Parse the new hook payload                        acme/api                      ││ #21 Bump Go                                                                  │
+│     Exited (exit status 3): panic: nil map                                                                           ││                                                                              │
+│   ◆ Blocked: unclear 30m         #16 Retry gh on a 502                                 acme/api                      ││ Cleaned up: its worktree is gone.                                            │
+│     no hook call from the agent since the prompt; run focus doctor to check its hooks                                ││ D still shows the diff of PR #27.                                            │
+│   ◆ Blocked: question 12m        #14 Rename the config key                             acme/api  Should I keep the … ││                                                                              │
+│     Asks: Should I keep the old key as an alias?                                                                     ││                                                                              │
+│   ◆ Blocked: permission 4m       #12 Add the dispatch picker                           acme/api  Runs the tests bef… ││                                                                              │
+│     Wants to use Bash: npm test -- --watch=false                                                                     ││                                                                              │
+│   ◆ Blocked: limit or login 1m   #15 Cache the board query                             acme/api                      ││                                                                              │
+│     usage limit: Limit resets at 3pm                                                                                 ││                                                                              │
+│   Ready for review (1)                                                                                               ││                                                                              │
+│   ● Ready for review             #18 Show the PR's checks             PR #31 open ✓    acme/api  Opened PR #31 with… ││                                                                              │
+│   Working (1)                                                                                                        ││                                                                              │
+│   ◐ Working                      #19 closed · Drop the old migration  PR #32 draft …   acme/api  Editing internal/s… ││                                                                              │
+│   Stopped (1)                                                                                                        ││                                                                              │
+│   ■ Stopped                      #20 Try the other parser             PR #29 closed ✗  acme/api                      ││                                                                              │
+│   Done (1)                                                                                                           ││                                                                              │
+│ › ✓ Done                         #21 Bump Go                          PR #27 merged ✓  acme/api                      ││                                                                              │
+│   Backlog (4)                                                                                                        ││                                                                              │
+│   ○ #3 Show the board's order                                                             acme/api · feature · @dev1 ││                                                                              │
+│   ○ #1 Fix the login redirect                                                                 acme/web · bug · @dev2 ││                                                                              │
+│   ○ #2 Handle a closed board                                                        acme/api · bug, good first issue ││                                                                              │
+│   ○ #4 Dark mode for the settings page                                                                      acme/web ││                                                                              │
+│                                                                                                                      ││                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
+Enter peek  d dispatch  A archive  X remove  b next blocked  f filter backlog  R refresh backlog  Tab next page  j down  k up  / search  z zoom  Esc back  : command
+ NORMAL  api                                                                                                                                                             Blocked 5 (1 failed) · Review 1
