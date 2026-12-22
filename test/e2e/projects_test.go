@@ -85,7 +85,8 @@ func TestTwoProjectsOneAcrossTwoRepos(t *testing.T) {
 	u.waitFor(core.PRsEvery+waitDeadline, "offering the cleanup of a merged session", func() bool {
 		return strings.Contains(u.status(), "Done: c cleans up")
 	})
-	u.waitGroup(waitDeadline, ticket, "Done", "api Done", "web Done")
+	// A poll between the two merges sees only api's; the next one sees web's.
+	u.waitGroup(core.PRsEvery+waitDeadline, ticket, "Done", "api Done", "web Done")
 
 	// The group's panel says what is left to do on GitHub.
 	u.press("h")
@@ -108,9 +109,10 @@ func TestTwoProjectsOneAcrossTwoRepos(t *testing.T) {
 	u.waitGroup(waitDeadline, ticket, "Done", "api Done", "web Done")
 
 	// Archive both, web's first. The ticket is still open, so it returns to
-	// the backlog with the last of them.
+	// the backlog with the last of them. The spaces are the message's end: it
+	// doesn't say that web's worktree and branch stay, as both are gone.
 	u.press("A")
-	u.waitStatus("Archived #7 in acme/web")
+	u.waitStatus("Archived #7 in acme/web  ")
 	u.waitText("Archived (1)")
 	u.waitText("Backlog (1)")
 	u.waitText("› ", "Done", ticket, "acme/api")
