@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
+│ Sessions                                                                                                             ││ Peek                                                                         │
+│   Needs you (3)                                                                                                      ││ ◆ Blocked: question 4m · Claude Code                                         │
+│   ◆ Blocked: question 1h     #12 Add the dispatch picker  acme/api  pr-#12  Claude Code  opus  focus                 ││ api #7 Add rate limits                                                       │
+│     Asks:                                                                                                            ││                                                                              │
+│   ◆ Blocked: question 4m     #7 Add rate limits                                                                      ││ Asks:                                                                        │
+│   ▾ api Blocked: question 4m · web Ready for review                                                                  ││ Which limit for api?                                                         │
+│ ›   ◆ Blocked: question 4m   api #7 Add rate limits       acme/api  pr-#7   Claude Code  opus  focus                 ││                                                                              │
+│       Asks: Which limit for api?                                                                                     ││ r replies; attach with a to answer in its own screen.                        │
+│     ● Ready for review       web #7 Add rate limits       acme/web  pr-#7   Claude Code  opus  focus                 ││                                                                              │
+│   ◆ Blocked: question 1m     #13 Newer question           acme/api  pr-#13  Claude Code  opus  focus                 ││                                                                              │
+│     Asks:                                                                                                            ││                                                                              │
+│   Backlog (6)                                                                                                        ││                                                                              │
+│   ○ #3 Show the board's order                                                             acme/api · feature · @dev1 ││                                                                              │
+│   ○ #1 Fix the login redirect                                                                 acme/web · bug · @dev2 ││                                                                              │
+│   ○ #14 Rename the config key                                                                               acme/api ││                                                                              │
+│   ○ #2 Handle a closed board                                                        acme/api · bug, good first issue ││                                                                              │
+│   ○ #4 Dark mode for the settings page                                                                      acme/web ││                                                                              │
+│   ○ #21 Bump Go                                                                                             acme/api ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
+Enter peek  r reply  a attach  s stop  m mark done  h close group  b next blocked  f filter backlog  R refresh backlog  j down  k up  / search  z zoom  Esc back  : command
+ NORMAL  api                                                                                                                                                                        Blocked 3 · Review 1

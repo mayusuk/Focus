@@ -47,6 +47,9 @@ type Action struct {
 	// Hint is a short line saying what the action does, for the key hints
 	// and the command line.
 	Hint string
+	// HintNow, when set, gives the key hint for what the key does right now,
+	// or empty for Hint.
+	HintNow func() string
 	// Run does the action. It runs on the UI goroutine and may change the
 	// model; anything slow goes in the command it returns.
 	Run func(m *Model) tea.Cmd
@@ -55,6 +58,16 @@ type Action struct {
 // WorksIn reports whether the action works in view v.
 func (a *Action) WorksIn(v ViewID) bool {
 	return len(a.Views) == 0 || slices.Contains(a.Views, v)
+}
+
+// hintNow is the action's key hint as things stand.
+func (a *Action) hintNow() string {
+	if a.HintNow != nil {
+		if h := a.HintNow(); h != "" {
+			return h
+		}
+	}
+	return a.Hint
 }
 
 // keyScopes returns the scopes the action's keys are bound in.

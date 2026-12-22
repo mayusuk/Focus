@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
+│ Sessions                                                                                                             ││ Peek                                                                         │
+│   Done (1)                                                                                                           ││ ✓ Done                                                                       │
+│ › ✓ Done  #7 Add rate limits                                                                                         ││ #7 Add rate limits                                                           │
+│   ▸ api Done · web Done                                                                                              ││                                                                              │
+│   Backlog (7)                                                                                                        ││ ✓ api Done                                                                   │
+│   ○ #3 Show the board's order                                                             acme/api · feature · @dev1 ││ ✓ web Done                                                                   │
+│   ○ #12 Add the dispatch picker                                                                             acme/api ││                                                                              │
+│   ○ #1 Fix the login redirect                                                                 acme/web · bug · @dev2 ││ Every session is done, but no pull request closes acme/api#7: close it on    │
+│   ○ #14 Rename the config key                                                                               acme/api ││ GitHub.                                                                      │
+│   ○ #2 Handle a closed board                                                        acme/api · bug, good first issue ││ Enter opens the group to its sessions.                                       │
+│   ○ #4 Dark mode for the settings page                                                                      acme/web ││                                                                              │
+│   ○ #21 Bump Go                                                                                             acme/api ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
+Enter open group  d dispatch  b next blocked  f filter backlog  R refresh backlog  j down  k up  / search  z zoom  Esc back  : command
+ NORMAL  api                                                                                                                                                                        Blocked 0 · Review 0

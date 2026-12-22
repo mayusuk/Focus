@@ -183,8 +183,8 @@ func (v *DiffView) Panes() []*Pane { return v.panes }
 
 // Title is "Diff", with the session's ticket once one is open.
 func (v *DiffView) Title() string {
-	if n := v.session.TicketNumber; n != 0 {
-		return fmt.Sprintf("Diff #%d", n)
+	if v.session.TicketNumber != 0 {
+		return "Diff " + label(v.session)
 	}
 	return "Diff"
 }
@@ -352,6 +352,12 @@ func (v *DiffView) openSelected(m *Model) tea.Cmd {
 	if !ok {
 		m.Fail("There is no session to show the diff of")
 		return nil
+	}
+	if g, ok := pv.(GroupSelector); ok {
+		if advice, isGroup := g.SelectedGroup(); isGroup {
+			m.Inform(advice)
+			return nil
+		}
 	}
 	s, ok := sel.SelectedSession()
 	if !ok {
