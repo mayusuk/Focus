@@ -52,6 +52,7 @@ var ops = map[string]int{
 	"done":       argNone,
 	"sleep":      argNumber,
 	"wait":       argNone,
+	"nohooks":    argNone,
 }
 
 // parseScriptFile reads and parses the script at path. Its errors name the

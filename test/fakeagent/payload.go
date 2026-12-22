@@ -6,9 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"time"
 )
 
-// The payloads below have the same fields, by event, as the recorded ones
+// Claude Code's side. The payloads below have the same fields, by event, as the recorded ones
 // in internal/agent/claude/testdata/hooks/; TestPayloadsMatchRecorded keeps
 // them in step.
 
@@ -126,6 +127,54 @@ func (p *payloads) sessionEnd() map[string]any {
 	m := p.common("SessionEnd")
 	m["reason"] = "prompt_input_exit"
 	return m
+}
+
+// The methods below make payloads Claude Code's session.
+
+func (p *payloads) hookEnv() []string { return []string{"CLAUDE_PROJECT_DIR=" + p.cwd} }
+
+func (p *payloads) turnStarted(prompt string) hookEvent {
+	return hookEvent{"UserPromptSubmit", "", p.userPromptSubmit(prompt)}
+}
+
+func (p *payloads) turnEnded(reply string) hookEvent {
+	return hookEvent{"Stop", "", p.stop(reply)}
+}
+
+func (p *payloads) limited(kind string) hookEvent {
+	return hookEvent{"StopFailure", kind, p.stopFailure(kind)}
+}
+
+func (p *payloads) interrupted() (hookEvent, bool) {
+	return hookEvent{"Notification", "idle_prompt", p.idlePrompt()}, true
+}
+
+func (p *payloads) exited() hookEvent {
+	return hookEvent{"SessionEnd", "prompt_input_exit", p.sessionEnd()}
+}
+
+func (p *payloads) tool(name string) (string, map[string]any) { return name, toolInput(name, p.cwd) }
+
+func (p *payloads) bashInput(command, description string) map[string]any {
+	return map[string]any{"command": command, "description": description}
+}
+
+func (p *payloads) newToolID() string { return newToolUseID() }
+
+func (p *payloads) toolStarted(tool string, input map[string]any, id string) hookEvent {
+	return hookEvent{"PreToolUse", tool, p.preToolUse(tool, input, id)}
+}
+
+func (p *payloads) toolEnded(tool string, input map[string]any, id, stdout, stderr string, took time.Duration) hookEvent {
+	return hookEvent{"PostToolUse", tool, p.postToolUse(tool, input, toolResponse(tool, input, stdout, stderr), id, took.Milliseconds())}
+}
+
+func (p *payloads) permissionAsked(tool string, input map[string]any) hookEvent {
+	return hookEvent{"PermissionRequest", tool, p.permissionRequest(tool, input)}
+}
+
+func (p *payloads) decision(results []hookResult) (behavior, message string) {
+	return permissionDecision(results)
 }
 
 // toolInput is a plausible tool_input for the tool. A Bash step that runs a
