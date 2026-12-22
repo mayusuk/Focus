@@ -587,15 +587,46 @@ func environWithout(keys ...string) []string {
 	return env
 }
 
+// outsideBudget is the most a median hook run for a session Focus didn't
+// start may take: the hook-pipeline task's 50 ms on a developer's machine.
+// CI (any non-empty CI variable, as GitHub Actions sets) gets 200 ms, for
+// the reason statusBudget gives: the test times whole process launches on a
+// shared runner beside other packages' tests, and took 50.98 ms there with
+// no change to the code (#188). The median is logged, so a slowdown shows
+// before it reaches the bound.
+func outsideBudget() time.Duration {
+	if os.Getenv("CI") != "" {
+		return 200 * time.Millisecond
+	}
+	return 50 * time.Millisecond
+}
+
+// TestOutsideBudget: 50 ms on a developer's machine, 200 ms only where the
+// CI variable is set.
+func TestOutsideBudget(t *testing.T) {
+	for ci, want := range map[string]time.Duration{
+		"":     50 * time.Millisecond,
+		"true": 200 * time.Millisecond,
+		"1":    200 * time.Millisecond,
+	} {
+		t.Setenv("CI", ci)
+		if got := outsideBudget(); got != want {
+			t.Errorf("CI=%q: outsideBudget() = %v, want %v", ci, got, want)
+		}
+	}
+}
+
 // TestHookBinaryOutsideFocusIsFast runs the built binary as Claude Code
 // would for a session Focus didn't start: no output, nothing written, and
-// under 50 ms.
+// within outsideBudget.
 func TestHookBinaryOutsideFocusIsFast(t *testing.T) {
 	h := newHome(t)
 	env := append(environWithout(SessionEnv), "FOCUS_HOME="+h.dir)
 	timeRuns(t, 1, env, payload(t, "stop.json"), "hook", "claude") // the first run of a new binary is slower on macOS
-	if took := timeRuns(t, 5, env, payload(t, "stop.json"), "hook", "claude"); took > 50*time.Millisecond {
-		t.Errorf("median run took %v, want under 50ms", took)
+	took := timeRuns(t, 5, env, payload(t, "stop.json"), "hook", "claude")
+	t.Logf("median run took %v", took)
+	if budget := outsideBudget(); took > budget {
+		t.Errorf("median run took %v, want under %v", took, budget)
 	}
 	if _, err := os.Stat(h.dir); !os.IsNotExist(err) {
 		t.Errorf("the data directory was created (%v)", err)
