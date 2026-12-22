@@ -25,16 +25,40 @@ type fakeDriver struct {
 	name   string
 	status agent.AgentStatus
 	err    error
+	// hold, when set, keeps Check from answering until it is closed or the
+	// check runs out of time.
+	hold chan struct{}
 }
 
 func (d *fakeDriver) Name() string { return d.name }
-func (d *fakeDriver) Check(context.Context) (agent.AgentStatus, error) {
+func (d *fakeDriver) Check(ctx context.Context) (agent.AgentStatus, error) {
+	if d.hold != nil {
+		select {
+		case <-d.hold:
+		case <-ctx.Done():
+			return agent.AgentStatus{}, ctx.Err()
+		}
+	}
 	return d.status, d.err
 }
 
 // readyClaude is Claude Code installed and logged in.
 var readyClaude = agent.AgentStatus{Installed: true, LoggedIn: true, Version: "2.1.353",
 	Models: []string{"opus", "sonnet", "haiku"}, HooksInstalled: true}
+
+// readyCodex is Codex installed and logged in; the others are what keeps it
+// from running, with the messages and fixes of its driver.
+var (
+	readyCodex = agent.AgentStatus{Installed: true, LoggedIn: true, Version: "0.179.0",
+		Models: []string{"gpt-6.3-astra", "gpt-5.5"}, HooksInstalled: true}
+	missingCodex = agent.AgentStatus{Problems: []agent.Problem{{Area: agent.AreaInstall,
+		Message: "Codex is not installed (no `codex` on PATH)", Fix: "Install Codex 0.124 or later: npm install -g @openai/codex"}}}
+	loggedOutCodex = agent.AgentStatus{Installed: true, Version: "0.179.0", Problems: []agent.Problem{{Area: agent.AreaLogin,
+		Message: "Codex is not logged in", Fix: "Run `codex login`"}}}
+	oldCodex = agent.AgentStatus{Installed: true, LoggedIn: true, Version: "0.118.0", Problems: []agent.Problem{{Area: agent.AreaInstall,
+		Message: "Codex 0.118.0 is older than 0.124, the first with the hooks Focus needs",
+		Fix:     "Upgrade Codex to 0.124 or later: npm install -g @openai/codex@latest, or brew upgrade codex if Homebrew installed it"}}}
+)
 
 // fakeDispatch stands in for core.Dispatcher's Dispatch: it records each
 // request, and by default stores a Working session for it, as a dispatch
@@ -88,7 +112,9 @@ func apiConfig() *config.Config {
 
 // dispatchSetup is what a dispatch test starts with.
 type dispatchSetup struct {
-	status   agent.AgentStatus
+	status agent.AgentStatus
+	// codex, when set, adds Codex's driver, whose check says this.
+	codex    *agent.AgentStatus
 	cfg      *config.Config
 	sessions []seeded
 	do       func(ctx context.Context, st *store.Store, n int, req core.DispatchRequest) (core.Dispatched, error)
@@ -108,6 +134,9 @@ func startDispatch(t *testing.T, s dispatchSetup) (*program, *ProjectView, *fake
 	}
 	opts := ProjectOptions{Dispatch: f.dispatch,
 		Drivers: core.Drivers{"claude": &fakeDriver{name: "claude", status: s.status}}}
+	if s.codex != nil {
+		opts.Drivers["codex"] = &fakeDriver{name: "codex", status: *s.codex}
+	}
 	size := s.size
 	if size == nil {
 		size = []int{100, 30}
@@ -371,6 +400,190 @@ func TestDispatchRefusesAnAgentThatCantRun(t *testing.T) {
 		p.keys("enter")
 		waitRequests(p, f, 1)
 	})
+}
+
+// pickerModels goes through the picker's models with l, from the Model
+// field, and returns them as the screen shows them.
+func pickerModels(p *program, n int) []string {
+	p.t.Helper()
+	var out []string
+	for range n {
+		_, rest, ok := strings.Cut(p.screen(), "Model  ‹ ")
+		if !ok {
+			p.t.Fatalf("no model field:\n%s", p.screen())
+		}
+		name, _, _ := strings.Cut(rest, " ›")
+		out = append(out, name)
+		p.keys("l")
+	}
+	return out
+}
+
+// TestDispatchToAnotherAgent: h and l on the agent field change the agent
+// and its models, a model never follows to another agent, and the dispatch
+// gets the agent and the model chosen (FR-007, US1.6, plan decision 14).
+func TestDispatchToAnotherAgent(t *testing.T) {
+	p, v, f := startDispatch(t, dispatchSetup{status: readyClaude, codex: &readyCodex})
+	selectRow(p, v, "ticket:acme/api#3")
+	p.keys("d")
+	waitChecked(p, v, "claude")
+	waitChecked(p, v, "codex")
+	if s := p.screen(); !strings.Contains(s, "‹ Claude Code ›  ✓ ready · 2.1.353") || !strings.Contains(s, "h/l change") {
+		t.Fatalf("the picker doesn't start on Claude Code, with the keys to change it:\n%s", s)
+	}
+	p.keys("j")
+	if got := strings.Join(pickerModels(p, 4), " "); got != "opus sonnet haiku opus" {
+		t.Errorf("Claude Code's models %q", got)
+	}
+	// The model is on sonnet now, which Codex doesn't take.
+	p.keys("k", "l")
+	if s := p.screen(); !strings.Contains(s, "‹ Codex ›  ✓ ready · 0.179.0") {
+		t.Fatalf("l didn't choose Codex:\n%s", s)
+	}
+	p.keys("j")
+	if got := strings.Join(pickerModels(p, 3), " "); got != "default gpt-6.3-astra gpt-5.5" {
+		t.Errorf("Codex's models %q", got)
+	}
+	p.keys("h", "enter") // back from the default to gpt-5.5
+	r := waitRequests(p, f, 1)[0]
+	if r.Agent != "codex" || r.Model != "gpt-5.5" {
+		t.Errorf("dispatched to %q on %q, want codex on gpt-5.5", r.Agent, r.Model)
+	}
+	waitMessage(p, "Started Codex · gpt-5.5 on #3")
+}
+
+// TestDispatchBackToTheProjectsAgent: going to another agent and back takes
+// the project's model again (US1.6).
+func TestDispatchBackToTheProjectsAgent(t *testing.T) {
+	p, v, f := startDispatch(t, dispatchSetup{status: readyClaude, codex: &readyCodex})
+	selectRow(p, v, "ticket:acme/api#3")
+	p.keys("d", "j")
+	waitChecked(p, v, "claude")
+	p.keys("l", "k", "l", "h", "enter")
+	if r := waitRequests(p, f, 1)[0]; r.Agent != "claude" || r.Model != "opus" {
+		t.Errorf("dispatched to %q on %q, want claude on the project's opus", r.Agent, r.Model)
+	}
+}
+
+// TestDispatchCantChooseAnUnavailableAgent: Codex shows with what is wrong
+// and the fix, h and l leave the choice on Claude Code and say why, and
+// Claude Code can still be dispatched to (US5.3, FR-032).
+func TestDispatchCantChooseAnUnavailableAgent(t *testing.T) {
+	for name, status := range map[string]agent.AgentStatus{"missing": missingCodex, "logged out": loggedOutCodex, "too old": oldCodex} {
+		t.Run(name, func(t *testing.T) {
+			p, v, f := startDispatch(t, dispatchSetup{status: readyClaude, codex: &status, size: []int{200, 30}})
+			selectRow(p, v, "ticket:acme/api#3")
+			p.keys("d")
+			waitChecked(p, v, "codex")
+			problem := status.Problems[0]
+			for _, want := range []string{"✗ " + problem.Message[:20], "fix: " + problem.Fix[:12]} {
+				if s := p.screen(); !strings.Contains(s, want) {
+					t.Errorf("the picker doesn't show %q:\n%s", want, s)
+				}
+			}
+			for _, key := range []string{"l", "h"} {
+				p.keys(key)
+				p.look(func(m *Model) {
+					if v.picker.agentName() != "claude" || v.picker.model != "opus" {
+						t.Errorf("%s chose %s on %q", key, v.picker.agentName(), v.picker.model)
+					}
+					want := "can't dispatch to Codex: " + problem.Message + ". Fix: " + problem.Fix
+					if msg, failure := m.Message(); msg != want || !failure {
+						t.Errorf("after %s the message is %q (failure %v), want %q", key, msg, failure, want)
+					}
+				})
+			}
+			p.keys("enter")
+			if r := waitRequests(p, f, 1)[0]; r.Agent != "claude" || r.Model != "opus" {
+				t.Errorf("dispatched to %q on %q, want claude on opus", r.Agent, r.Model)
+			}
+		})
+	}
+}
+
+// TestDispatchFromAnUnavailableAgent: when the project's own agent can't
+// run, Enter refuses with why, and l goes to the one that can.
+func TestDispatchFromAnUnavailableAgent(t *testing.T) {
+	cfg := apiConfig()
+	cfg.Projects[0].Agent, cfg.Projects[0].Model = "codex", "gpt-5.5"
+	p, v, f := startDispatch(t, dispatchSetup{status: readyClaude, codex: &loggedOutCodex, cfg: cfg})
+	selectRow(p, v, "ticket:acme/api#3")
+	p.keys("d")
+	waitChecked(p, v, "codex")
+	waitChecked(p, v, "claude")
+	p.keys("enter")
+	if !waitMessage(p, "can't dispatch to Codex: Codex is not logged in. Fix: Run `codex login`") {
+		t.Error("the refusal isn't shown as an error")
+	}
+	p.keys("l", "enter")
+	reqs := waitRequests(p, f, 1)
+	if len(reqs) != 1 || reqs[0].Agent != "claude" || reqs[0].Model != "" {
+		t.Errorf("dispatched %+v, want claude alone, on its default", reqs)
+	}
+}
+
+// TestDispatchChecksDontBlockKeys: while both checks hang, the picker takes
+// every key. An agent chosen before its check is back is refused once the
+// check finds it can't run.
+func TestDispatchChecksDontBlockKeys(t *testing.T) {
+	hold := make(chan struct{})
+	var once sync.Once
+	release := func() { once.Do(func() { close(hold) }) }
+	t.Cleanup(release)
+	p, v, f := startDispatch(t, dispatchSetup{status: readyClaude, codex: &loggedOutCodex})
+	p.look(func(m *Model) {
+		for _, d := range v.opts.Drivers {
+			d.(*fakeDriver).hold = hold
+		}
+	})
+	selectRow(p, v, "ticket:acme/api#3")
+	p.keys("d", "l")
+	if s := p.screen(); !strings.Contains(s, "‹ Codex ›  checking…") {
+		t.Fatalf("l didn't choose Codex while its check runs:\n%s", s)
+	}
+	p.keys("j", "j", "l")
+	p.look(func(m *Model) {
+		if v.picker.repo != 1 || len(v.picker.checks) != 0 {
+			t.Errorf("repo %d with checks %v; want the second repo before any check is back", v.picker.repo, v.picker.checks)
+		}
+	})
+	release()
+	waitChecked(p, v, "codex")
+	p.keys("enter")
+	waitMessage(p, "can't dispatch to Codex: Codex is not logged in")
+	if reqs := f.requests(); len(reqs) != 0 {
+		t.Errorf("dispatched %+v", reqs)
+	}
+}
+
+// TestDispatchAgainDefaultsToTheSessionsAgent: dispatching a Codex
+// session's ticket again starts on Codex, though the project's agent is
+// Claude Code, and offers both.
+func TestDispatchAgainDefaultsToTheSessionsAgent(t *testing.T) {
+	stopped := seeded{id: "cx-stopped", ticket: 33, title: "Port the parser", agent: "codex", model: "gpt-5.5",
+		status: rules.Status{State: rules.Stopped}, since: time.Hour}
+	for _, tc := range []struct {
+		name         string
+		keys         []string
+		agent, model string
+	}{
+		{"its own", nil, "codex", ""},
+		{"the project's", []string{"l"}, "claude", "opus"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, v, f := startDispatch(t, dispatchSetup{status: readyClaude, codex: &readyCodex, sessions: []seeded{stopped}})
+			selectRow(p, v, "session:cx-stopped")
+			p.keys("d", "y", "enter")
+			waitChecked(p, v, "codex")
+			if s := p.screen(); !strings.Contains(s, "‹ Codex ›  ✓ ready") {
+				t.Errorf("the picker doesn't start on Codex:\n%s", s)
+			}
+			p.keys(append(tc.keys, "enter")...)
+			if r := waitRequests(p, f, 1)[0]; !r.Again || r.Agent != tc.agent || r.Model != tc.model {
+				t.Errorf("request %+v, want %s on %q, again", r, tc.agent, tc.model)
+			}
+		})
+	}
 }
 
 // TestDispatchAgain: on a Stopped or Done session's row, d (or
@@ -639,25 +852,35 @@ func TestDispatchConfigFromProjectsView(t *testing.T) {
 }
 
 // TestDispatchPickerGolden snapshots the picker over the Project view: with
-// Claude Code ready, and with it missing.
+// Claude Code alone, ready and missing; and with Codex beside it, ready,
+// chosen, missing, logged out and too old.
 func TestDispatchPickerGolden(t *testing.T) {
 	missing := agent.AgentStatus{Problems: []agent.Problem{{Area: agent.AreaInstall,
 		Message: "Claude Code is not installed (no `claude` on PATH)", Fix: "Install Claude Code: npm install -g @anthropic-ai/claude-code"}}}
 	for _, tc := range []struct {
 		name   string
 		status agent.AgentStatus
+		codex  *agent.AgentStatus
 		keys   []string
 	}{
+		{name: "both-ready", status: readyClaude, codex: &readyCodex},
+		{name: "codex-chosen", status: readyClaude, codex: &readyCodex, keys: []string{"l"}},
+		{name: "codex-missing", status: readyClaude, codex: &missingCodex},
+		{name: "codex-logged-out", status: readyClaude, codex: &loggedOutCodex},
+		{name: "codex-too-old", status: readyClaude, codex: &oldCodex},
 		{name: "ready", status: readyClaude},
 		{name: "note", status: readyClaude, keys: []string{"j", "j", "j", "i"}},
 		{name: "missing-agent", status: missing},
 	} {
 		for _, size := range [][2]int{{80, 30}, {200, 30}} {
 			t.Run(fmt.Sprintf("%s-%dx%d", tc.name, size[0], size[1]), func(t *testing.T) {
-				p, v, _ := startDispatch(t, dispatchSetup{status: tc.status, size: size[:]})
+				p, v, _ := startDispatch(t, dispatchSetup{status: tc.status, codex: tc.codex, size: size[:]})
 				selectRow(p, v, "ticket:acme/api#3")
 				p.keys("d")
 				waitChecked(p, v, "claude")
+				if tc.codex != nil {
+					waitChecked(p, v, "codex")
+				}
 				p.keys(tc.keys...)
 				if tc.name == "note" {
 					p.typeText("Keep it small.")
