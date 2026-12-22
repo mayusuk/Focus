@@ -188,9 +188,6 @@ func TestResumeStartOverMovedOn(t *testing.T) {
 func TestResumeFails(t *testing.T) {
 	p, v, f, _ := startPeek(t, peekSetup{size: []int{200, 30}})
 	f.setErr(errors.New("start Claude Code: no such file"))
-	if _, err := f.st.UpdateSession(ctx, "stopped", func(s *store.Session) error { return nil }); err != nil {
-		t.Fatal(err)
-	}
 	f.hold = make(chan struct{})
 	selectRow(p, v, "session:stopped")
 	p.keys("u", "enter")
