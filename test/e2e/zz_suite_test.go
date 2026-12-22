@@ -175,8 +175,8 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	// s asks before it stops the session: anything but y stops nothing, and y
 	// stops it. u resumes it with a prompt, which the resumed agent's own
 	// script takes. Then m marks it done, which a session still stopped would
-	// not show (the spec's state rules, 1 before 2), and Ctrl-D asks before a
-	// second session; Esc cancels the picker.
+	// not show (the spec's state rules, 1 before 2), and asks whether to clean
+	// it up. Ctrl-D asks before a second session; Esc cancels the picker.
 	u.find("#7 Add the store")
 	u.press("s")
 	u.waitText("Stop #7? Its worktree and branch stay. [y/N]")
@@ -201,7 +201,39 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	w.waitPane(id, "Resumed. What next?", 1)
 	u.find("#7 Add the store")
 	u.press("m")
-	u.waitStatus("Marked #7 done")
+	u.waitText("#7 is done. Clean up its worktree and branch pr-#7?")
+	u.typeText("n")
+	u.press("enter")
+	u.waitStatus("Nothing cleaned up")
+	u.waitSession(waitDeadline, 7, "Add the store", "Done")
+
+	// c and X ask before they delete anything, and A before it stops the
+	// agent. An archived session shows on the Archived page, where A brings
+	// it back.
+	u.find("#7 Add the store")
+	u.press("c")
+	u.waitText("Clean up #7: delete its worktree and branch pr-#7?")
+	u.typeText("n")
+	u.press("enter")
+	u.waitStatus("Nothing cleaned up")
+	u.press("X")
+	u.waitText("Remove #7 with its worktree and branch pr-#7?")
+	u.typeText("n")
+	u.press("enter")
+	u.waitStatus("Nothing removed")
+	u.press("A")
+	u.waitText("Archive #7? This stops its agent; its worktree and branch stay. [y/N]")
+	u.typeText("y")
+	u.press("enter")
+	u.waitStatus("Archived #7")
+	u.waitText("Archived (1)")
+	u.press("tab")
+	u.waitText("› ", "Done", "#7 Add the store")
+	u.press("A")
+	u.waitStatus("Brought #7 back")
+	u.waitText("Archived (0)")
+	u.press("shift+tab")
+	u.waitText("Backlog (")
 	u.waitSession(waitDeadline, 7, "Add the store", "Done")
 	u.find("#7 Add the store")
 	u.press("ctrl+d")

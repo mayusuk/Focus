@@ -56,6 +56,9 @@ func (v *ProjectView) resume(m *Model) tea.Cmd {
 		m.Inform(name + " is already being resumed")
 		return nil
 	}
+	if v.occupied(m, id, name) {
+		return nil
+	}
 	return m.StartInput(Prompt{
 		Label: fmt.Sprintf(ResumeQuestion, name),
 		OnSubmit: func(m *Model, text string) tea.Cmd {

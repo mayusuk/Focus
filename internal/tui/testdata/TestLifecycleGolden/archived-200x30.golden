@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
+│ Sessions │ Archived (2)                                                                                              ││ Peek                                                                         │
+│ › ■ Stopped  #2 Handle a closed board                 acme/api  Half of the board code  pr-#2  Claude Code  opus     ││ ■ Stopped · Claude Code                                                      │
+│   ✓ Done     #9 Print the version      PR #11 merged  acme/api  Merged with a test      pr-#9  Claude Code  opus     ││ #2 Handle a closed board                                                     │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││ $ go test ./...                                                              │
+│                                                                                                                      ││ ok  internal/store                                                           │
+│                                                                                                                      ││ read 1 of focus-old                                                          │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││ Archived: A brings it back, X removes it.                                    │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
+Enter peek  A bring back  X remove  Tab next page  b next blocked  j down  k up  / search  z zoom  Esc back  : command
+ NORMAL  api                                                                                                                                                             Blocked 5 (1 failed) · Review 1

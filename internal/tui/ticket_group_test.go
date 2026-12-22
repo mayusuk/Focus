@@ -405,7 +405,7 @@ func TestTicketGroupKeys(t *testing.T) {
 	} {
 		selectRow(p, pv, "group:g1")
 		p.look(func(*Model) { pv.setGroupOpen("g1", state.open) })
-		for _, key := range []string{"r", "y", "n", "s", "m", "a", "D"} {
+		for _, key := range []string{"r", "y", "n", "s", "m", "a", "D", "A", "X", "c"} {
 			p.look(func(m *Model) { m.msg = message{} })
 			p.keys(key)
 			waitMessage(p, state.want)
@@ -416,7 +416,7 @@ func TestTicketGroupKeys(t *testing.T) {
 			})
 		}
 		p.look(func(*Model) {
-			for _, h := range []string{"reply", "approve", "deny", "stop", "mark-done", "attach", "diff", "dispatch"} {
+			for _, h := range []string{"reply", "approve", "deny", "stop", "mark-done", "attach", "diff", "dispatch", "archive", "remove", "clean-up"} {
 				if slices.Contains(pv.Hints(), h) {
 					t.Errorf("the hints offer %s on a group's row", h)
 				}

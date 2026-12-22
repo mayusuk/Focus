@@ -329,17 +329,38 @@ func TestArchiveWhenTheAgentCantBeStopped(t *testing.T) {
 func TestLifecycleRefusesASessionElsewhere(t *testing.T) {
 	f := newLifeFixture(t)
 	f.change(func(s *store.Session) { s.Host = "build-box" })
+	_, runs := f.d.AgentRuns(ctx, f.id)
 	_, archive := f.d.Archive(ctx, f.id)
 	_, check := f.d.CheckRemoval(ctx, f.id)
 	_, remove := f.d.Remove(ctx, f.id, RemoveOptions{})
 	_, clean := f.d.CleanUp(ctx, f.id, RemoveOptions{})
-	for name, err := range map[string]error{"Archive": archive, "CheckRemoval": check, "Remove": remove, "CleanUp": clean} {
+	for name, err := range map[string]error{"AgentRuns": runs, "Archive": archive, "CheckRemoval": check, "Remove": remove, "CleanUp": clean} {
 		if !errors.Is(err, ErrUnreachable) {
 			t.Errorf("%s: %v, want ErrUnreachable", name, err)
 		}
 	}
 	if len(f.host.stops) != 0 || f.work.removes != 0 {
 		t.Errorf("stops %v, removes %d", f.host.stops, f.work.removes)
+	}
+}
+
+// TestAgentRuns: it says whether an archive would stop the agent, and a pane
+// that can't be read is an error, not a no.
+func TestAgentRuns(t *testing.T) {
+	f := newLifeFixture(t)
+	if runs, err := f.d.AgentRuns(ctx, f.id); err != nil || !runs {
+		t.Errorf("a running agent: %v, %v", runs, err)
+	}
+	f.host.running["fs-1"] = false
+	if runs, err := f.d.AgentRuns(ctx, f.id); err != nil || runs {
+		t.Errorf("an ended agent: %v, %v", runs, err)
+	}
+	f.host.exitErr = errors.New("tmux: boom")
+	if _, err := f.d.AgentRuns(ctx, f.id); err == nil {
+		t.Error("a pane that can't be read gave no error")
+	}
+	if _, err := f.d.AgentRuns(ctx, "none"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("an unknown session: %v, want ErrNotFound", err)
 	}
 }
 

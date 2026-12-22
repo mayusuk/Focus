@@ -104,6 +104,9 @@ func (p *Pane) Page() *Page {
 // PageIndex returns the index of the page the pane shows.
 func (p *Pane) PageIndex() int { return p.page }
 
+// ShowPage shows the page at index i.
+func (p *Pane) ShowPage(i int) { p.page = i }
+
 // Turn moves to the next page, or back when delta is negative, wrapping
 // around.
 func (p *Pane) Turn(delta int) {

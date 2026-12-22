@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
-│ Sessions  Backlog stale 1h: gh: HTTP 502 Bad Gateway                                                                 ││ Peek                                                                         │
+│ Sessions │ Archived (0)  Backlog stale 1h: gh: HTTP 502 Bad Gateway                                                  ││ Peek                                                                         │
 │   Ready for review (1)                                                                                               ││ Enter peeks at the selected session: its latest output, or the question or   │
 │ › ● Ready for review  #18 Show the PR's checks  PR #31 open ✓  acme/api  Opened PR #31 with the checks column        ││ permission it waits on.                                                      │
 │   Backlog (7)                                                                                                        ││                                                                              │
@@ -26,5 +26,5 @@
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
-Enter peek  r reply  s stop  m mark done  b next blocked  f filter backlog  R refresh backlog  j down  k up  / search  z zoom  Esc back  : command
+Enter peek  r reply  s stop  m mark done  b next blocked  f filter backlog  R refresh backlog  A archive  X remove  Tab next page  j down  k up  / search  z zoom  Esc back  : command
  NORMAL  api                                                                                                                                                                        Blocked 0 · Review 1

@@ -137,7 +137,18 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
     - **Two chosen repos with the same name, such as `acme/web` and `other/web`, are refused** before anything is made: their worktrees would be the same folder.
     - **A session that never got a worktree has neither a path nor a branch.** That tells it from one whose worktree is gone. Without `StartOver`, `Resume` refuses it with `ErrNoConversation`, so `u` asks whether to make its worktree. When making it carried on past a problem, such as a base it couldn't fetch, `Resume` returns a `ResumeWarning` though the agent started, and the message area shows it as it does a dispatch's.
 
-25. **Choosing several repos (`tui-repo-picker`).** These came up while building the picker in `internal/tui/dispatch.go`.
+25. **The keys to archive, remove and clean up (`tui-lifecycle`).** These came up while building `internal/tui/lifecycle.go` and `merged.go`.
+    - **`A` asks tmux whether the agent runs, not the session's state.** A session that is Done or Ready for review can still have a running agent, and only then is there something to ask about. `AgentRuns` in core says so.
+    - **`c` works on the Archived page too,** as `X` does: neither needs the session back. The other session keys say that `A` brings it back first.
+    - **Only the check is dropped when the developer moves on, never a command already confirmed.** A late check after `A`, `X` or `c` says that nothing was done and which key tries again; a late offer after `m` says nothing, since the hints keep offering.
+    - **One thing at a time per session.** While a check, an archive, a removal, a cleanup or a resume of a session runs, these keys say so and start nothing.
+    - **Enter alone on the branch question keeps the branch and removes the rest,** as n does. Only Esc calls it all off.
+    - **A merge is announced whatever view shows,** with the project's name when it isn't the one shown. The message waits while text is typed or another message shows, and merges that come meanwhile share one. A session marked done, brought back, or with no worktree is not announced.
+    - **At 80 columns the questions and messages keep what matters.** A removal or cleanup question that doesn't fit gives way to a shorter one, such as `Remove #42: worktree, branch? 12 ignored files go, agent stops. [y/N]`, with the agent last, where it is never cut. In the status line the session and the key come first: `#42 Done: c cleans up`, and `Kept #42: A archives it`.
+    - **A click on the notification of an archived session** says that it is on its project's Archived page, and moves nothing.
+    - **When the last session in the list goes, the selection moves to the session before it,** not on to the backlog.
+
+26. **Choosing several repos (`tui-repo-picker`).** These came up while building the picker in `internal/tui/dispatch.go`.
     - **`h` and `l` move the cursor, and only Space chooses.** Before, `l` on the Repo field changed the repo. Working in another repo now takes Space on it, then Space on the ticket's own to drop it.
     - **The repos stay on one line,** with `[x]` or `[ ]` before each. When they don't all fit, `…` stands for the ones out of sight; the footer names every chosen one, also when it is the only one chosen. In a project with one repo the footer reads as before.
     - **The ticket's row stays in the backlog, at its place, while several repos start,** although the store's backlog drops the ticket with its first session. Sessions that are already there show as well, so for a moment the ticket shows twice. A dispatch into one repo is as before.

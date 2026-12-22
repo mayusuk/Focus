@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────╮
-│ Sessions                                                                                     ││ Peek                                                         │
+│ Sessions │ Archived (0)                                                                      ││ Peek                                                         │
 │   Needs you (2)                                                                              ││ Enter peeks at the selected session: its latest output, or   │
 │ › ◆ Blocked: question 10m  #101   acme/old  focus                                            ││ the question or permission it waits on.                      │
 │     Asks:                                                                                    ││                                                              │
@@ -26,5 +26,5 @@
 │                                                                                              ││                                                              │
 │                                                                                              ││                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────╯
-Enter peek  r reply  a attach  s stop  m mark done  D diff  b next blocked  j down  k up  / search  z zoom  Esc back  : command
+Enter peek  r reply  a attach  s stop  m mark done  D diff  b next blocked  A archive  X remove  Tab next page  j down  k up  / search  z zoom  Esc back
  NORMAL  Projects › old                                                                                                          Blocked 2 (1 failed) · Review 1

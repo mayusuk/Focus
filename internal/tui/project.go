@@ -32,6 +32,12 @@ const (
 	NoSessionsLeftText = "No sessions left."
 )
 
+// The pages of the first pane.
+const (
+	sessionsPage = iota
+	archivedPage
+)
+
 // noAssignee is the filter's word for tickets with no assignee, as GitHub's
 // search writes it.
 const noAssignee = "no:assignee"
@@ -66,12 +72,14 @@ type ProjectOptions struct {
 
 // ProjectView is the Project view (spec.md, Views): one project's sessions
 // in state order (FR-014), each with its row (FR-011), then its backlog
-// (FR-003), which a filter narrows (FR-004). The peek panel's pane sits
-// beside the list.
+// (FR-003), which a filter narrows (FR-004). Its archived sessions have a
+// page of their own beside those. The peek panel's pane sits beside the list.
 type ProjectView struct {
-	opts  ProjectOptions
-	list  *List
-	panes []*Pane
+	opts ProjectOptions
+	// list is the Sessions page's list, and archived the Archived page's.
+	list     *List
+	archived *List
+	panes    []*Pane
 
 	// mu guards project, which Load reads off the UI goroutine.
 	mu      sync.Mutex
@@ -105,6 +113,9 @@ type ProjectView struct {
 	attachGen int
 	// resuming holds the sessions whose resume is running.
 	resuming map[string]bool
+	// busy says what is being done to a session: a check, an archive, a
+	// removal or a cleanup, one at a time.
+	busy map[string]string
 
 	// peek is the peek panel's state.
 	peek peekState
@@ -116,6 +127,8 @@ type ProjectView struct {
 type projectData struct {
 	project  string
 	sessions []sessionData
+	// archived are the project's archived sessions, the latest first.
+	archived []sessionData
 	backlog  store.TicketSet
 }
 
@@ -137,11 +150,13 @@ func NewProjectView(opts ProjectOptions) *ProjectView {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	v := &ProjectView{opts: opts, list: &List{Empty: "Loading…"}}
+	v := &ProjectView{opts: opts, list: &List{Empty: "Loading…"}, archived: &List{Empty: "Loading…"}}
 	v.peek.requests = &List{}
-	page := &Page{Title: "Sessions", List: v.list, Above: v.above, Status: v.status}
 	v.panes = []*Pane{
-		{Weight: 3, Pages: []*Page{page}},
+		{Weight: 3, Pages: []*Page{
+			{Title: "Sessions", List: v.list, Above: v.above, Status: v.status},
+			{Title: "Archived", List: v.archived},
+		}},
 		// The peek panel: what the selected session shows, above the
 		// permission requests it holds.
 		{Weight: 2, Pages: []*Page{{Title: "Peek", List: v.peek.requests, Above: v.peekAbove}}},
@@ -163,14 +178,18 @@ func (v *ProjectView) Title() string {
 // List returns the list of sessions and tickets.
 func (v *ProjectView) List() *List { return v.list }
 
-// SelectedSession returns the selected row's session, and false when the
-// selection is not a session.
+// onArchived reports whether the Archived page shows.
+func (v *ProjectView) onArchived() bool { return v.panes[0].PageIndex() == archivedPage }
+
+// shown is the list on the page shown, whose selection the keys, the hints
+// and the peek panel go by.
+func (v *ProjectView) shown() *List { return v.panes[0].Page().List }
+
+// SelectedSession returns the selected row's session on the page shown, and
+// false when the selection is not a session.
 func (v *ProjectView) SelectedSession() (store.Session, bool) {
-	r, _ := v.list.Selected()
-	if row, ok := r.(sessionRow); ok {
-		return row.sd.session, true
-	}
-	return store.Session{}, false
+	r, ok := v.selectedSession()
+	return r.sd.session, ok
 }
 
 // Project returns the name of the project shown.
@@ -193,16 +212,20 @@ func (v *ProjectView) ShowProject(name string) {
 	v.data, v.loaded, v.filter, v.choosing = projectData{}, false, backlogFilter{}, false
 	v.openGroups = nil
 	v.closePeek()
-	v.list.SetRows(nil)
-	v.list.Select(0)
+	for _, l := range []*List{v.list, v.archived} {
+		l.SetRows(nil)
+		l.Select(0)
+	}
+	v.panes[0].ShowPage(sessionsPage)
 }
 
 // Actions are the view's own: dispatch a ticket, or a finished session's
 // ticket again; close a ticket group; filter and refresh the backlog; the
-// peek panel's; attach; and b, which jumps to the next blocked session from any view.
+// peek panel's; archive, remove and clean up; attach; and b, which jumps to
+// the next blocked session from any view.
 func (v *ProjectView) Actions() []Action {
 	in := []ViewID{Project}
-	actions := append(v.peekActions(), v.attachActions()...)
+	actions := append(append(v.peekActions(), v.lifecycleActions()...), v.attachActions()...)
 	return append(actions,
 		Action{Name: "dispatch", Views: in, Keys: []string{"d"}, Hint: "dispatch", Run: v.dispatch},
 		Action{Name: "dispatch-again", Views: in, Keys: []string{"ctrl+d"}, Hint: "dispatch again", Run: v.dispatchAgain},
@@ -212,14 +235,23 @@ func (v *ProjectView) Actions() []Action {
 	)
 }
 
-// Hints puts the view's own actions first: on a session's row, the peek
-// panel's and attach when they apply to its state, dispatch once the
-// session is Stopped or Done, and diff; on a ticket group's row, Enter, and
+// Hints puts the view's own actions first: on a session's row, clean up when
+// it is Done and has a worktree, the peek panel's and attach when they apply
+// to its state, dispatch once the session is Stopped or Done, diff, and
+// archive and remove, which come early once the agent has ended; on a ticket group's row, Enter, and
 // dispatch once every session is Stopped or Done; on a ticket, dispatch. The
-// jump to the next blocked session follows.
+// jump to the next blocked session follows. The Archived page's hints leave
+// out what works only on the Sessions page.
 func (v *ProjectView) Hints() []string {
 	out := v.peekHints()
 	r, isSession := v.selectedSession()
+	if v.onArchived() {
+		if isSession {
+			out = append(out, "archive", "remove", "diff")
+		}
+		return append(out, "next-page", "jump-next-blocked", "down", "up", "search", "zoom", "back", "command-line")
+	}
+	tail := []string{"jump-next-blocked", "filter", "refresh"}
 	if g, isGroup := v.selectedGroup(); isGroup {
 		if g.g.finished() {
 			out = append(out, "dispatch")
@@ -232,8 +264,14 @@ func (v *ProjectView) Hints() []string {
 		if r.member != "" {
 			out = append(out, "close-group")
 		}
+		switch st, _ := r.status(); st.State {
+		case rules.Stopped, rules.Failed, rules.Done:
+			tail = append([]string{"archive", "remove"}, tail...)
+		default:
+			tail = append(tail, "archive", "remove")
+		}
 	}
-	out = append(out, "jump-next-blocked", "filter", "refresh", "down", "up", "search", "zoom", "back", "command-line")
+	out = append(append(out, tail...), "next-page", "down", "up", "search", "zoom", "back", "command-line")
 	if v.notInConfig() {
 		out = slices.DeleteFunc(out, func(name string) bool { return name == "dispatch" || name == "filter" || name == "refresh" })
 	}
@@ -248,8 +286,8 @@ func (v *ProjectView) notInConfig() bool {
 	return name != "" && v.cfg != nil && v.cfgErr == nil && v.cfg.Project(name) == nil
 }
 
-// Load reads the project's sessions, each with its ticket and pull
-// request, and its backlog.
+// Load reads the project's sessions and archived sessions, each with its
+// ticket and pull request, and its backlog.
 func (v *ProjectView) Load(ctx context.Context, st *store.Store) (any, error) {
 	name := v.Project()
 	d := projectData{project: name}
@@ -260,10 +298,29 @@ func (v *ProjectView) Load(ctx context.Context, st *store.Store) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if d.sessions, err = loadSessions(ctx, st, sessions); err != nil {
+		return nil, err
+	}
+	archived, err := st.ArchivedSessions(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if d.archived, err = loadSessions(ctx, st, archived); err != nil {
+		return nil, err
+	}
+	if d.backlog, err = st.Backlog(ctx, name); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// loadSessions reads what the rows of sessions show beside them.
+func loadSessions(ctx context.Context, st *store.Store, sessions []store.Session) ([]sessionData, error) {
+	var out []sessionData
 	for _, s := range sessions {
 		sd := sessionData{session: s}
 		if s.TicketNumber != 0 {
-			t, err := st.Ticket(ctx, name, s.TicketRepoName(), s.TicketNumber)
+			t, err := st.Ticket(ctx, s.Project, s.TicketRepoName(), s.TicketNumber)
 			switch {
 			case err == nil:
 				sd.ticket = &t
@@ -284,16 +341,15 @@ func (v *ProjectView) Load(ctx context.Context, st *store.Store) (any, error) {
 		// than failing the whole view.
 		sd.waiting, _ = core.ReadWaiting(s.Waiting)
 		if status, ok := core.ParseStatus(s.State, s.Reason); ok && status.State == rules.Blocked && status.Reason == rules.Permission {
-			if sd.held, err = core.HeldPermissions(ctx, st, s.ID); err != nil {
+			held, err := core.HeldPermissions(ctx, st, s.ID)
+			if err != nil {
 				return nil, err
 			}
+			sd.held = held
 		}
-		d.sessions = append(d.sessions, sd)
+		out = append(out, sd)
 	}
-	if d.backlog, err = st.Backlog(ctx, name); err != nil {
-		return nil, err
-	}
-	return d, nil
+	return out, nil
 }
 
 // Show takes in what Load read, unless it is another project's.
@@ -309,7 +365,8 @@ func (v *ProjectView) Show(data any) {
 
 // Clear closes the peek panel, or else clears an active filter, so Esc
 // does that before it goes back. A ticket group's row looks the same with
-// the panel open or closed, so there Esc closes it and carries on.
+// the panel open or closed, so there Esc closes it and carries on. The
+// filter is the Sessions page's, so on the Archived page Esc leaves it.
 func (v *ProjectView) Clear(m *Model) bool {
 	if v.peek.open {
 		v.closePeek()
@@ -317,7 +374,7 @@ func (v *ProjectView) Clear(m *Model) bool {
 			return true
 		}
 	}
-	if v.filter.empty() {
+	if v.filter.empty() || v.onArchived() {
 		return false
 	}
 	v.filter = backlogFilter{}
@@ -348,6 +405,10 @@ func (v *ProjectView) refresh(m *Model) tea.Cmd {
 func (v *ProjectView) openFilter(m *Model) tea.Cmd {
 	if v.notInConfig() {
 		m.Inform(NoBacklogText)
+		return nil
+	}
+	if v.onArchived() {
+		m.Inform("The filter narrows the backlog, on the Sessions page: Tab goes there")
 		return nil
 	}
 	before := v.filter
@@ -585,6 +646,7 @@ func (v *ProjectView) repos() []config.Repo {
 // each place under its heading, then the backlog under its own. An open
 // group's sessions follow its row, whatever their own state.
 func (v *ProjectView) setRows() {
+	v.setArchived()
 	if !v.loaded {
 		v.list.Empty = "Loading…"
 		v.list.SetRows(nil)
@@ -630,6 +692,7 @@ func (v *ProjectView) setRows() {
 	was, had := v.list.Selected()
 	v.list.SetRows(rows)
 	if had {
+		v.selectSession(was)
 		v.selectRelated(was)
 	}
 	if v.selectKey == "" {
@@ -661,6 +724,29 @@ func (v *ProjectView) wanted(r Row) bool {
 		}
 	}
 	return true
+}
+
+// setArchived rebuilds the Archived page: each archived session with the same
+// row as the others (US13.6), and how many there are in the page's title.
+func (v *ProjectView) setArchived() {
+	page := v.panes[0].Pages[archivedPage]
+	if !v.loaded {
+		page.Title = "Archived"
+		v.archived.SetRows(nil)
+		return
+	}
+	page.Title = fmt.Sprintf("Archived (%d)", len(v.data.archived))
+	rows := []Row{}
+	cols := &sessionColumns{}
+	for _, sd := range v.data.archived {
+		r := newSessionRow(sd, cols, v.opts.Now)
+		cols.measure(r)
+		rows = append(rows, r)
+	}
+	if len(rows) == 0 {
+		rows = append(rows, NoteRow{ID: "note:archived", Label: NoArchivedText})
+	}
+	v.archived.SetRows(rows)
 }
 
 // groupOpen reports whether group g's sessions show. A session about to be

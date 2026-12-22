@@ -82,9 +82,12 @@ func newTestServer(t *testing.T) *testServer {
 	}
 	log := filepath.Join(dir, "focus.log")
 	focus := filepath.Join(bin, "focus")
+	// tmux runs hooks and the status bar's command at the same time, so each
+	// call appends its whole line at once: lines written in parts would mix.
 	script := "#!/bin/sh\n" +
-		"for a in \"$@\"; do printf '[%s]' \"$a\"; done >> " + shellQuote(log) + "\n" +
-		"echo >> " + shellQuote(log) + "\n" +
+		"line=\n" +
+		"for a in \"$@\"; do line=\"${line}[${a}]\"; done\n" +
+		"printf '%s\\n' \"$line\" >> " + shellQuote(log) + "\n" +
 		"if [ \"$1\" = status ]; then echo 'Blocked 0'; fi\n"
 	if err := os.WriteFile(focus, []byte(script), 0o755); err != nil {
 		t.Fatal(err)

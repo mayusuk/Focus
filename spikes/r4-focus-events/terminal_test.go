@@ -321,7 +321,11 @@ func TestTmuxPassesFocusEvents(t *testing.T) {
 	write(t, master, focusOut)
 	waitLogAfter(t, logPath, before, srcProgram, "blur")
 	evidence(t, "blur reached the program in the pane %v after the terminal sent it", time.Since(start).Round(time.Microsecond))
-	time.Sleep(500 * time.Millisecond) // hooks run in the background (run-shell -b)
+	// Hooks run in the background (run-shell -b), so they may log after the
+	// program does. The client hook must come; the pane hook may not, so it
+	// gets a fixed time after that.
+	waitLogAfter(t, logPath, before, srcTmuxHook, "client-focus-out")
+	time.Sleep(500 * time.Millisecond)
 	out := mustReadLog(t, logPath)[before:]
 	before += len(out)
 
@@ -329,6 +333,7 @@ func TestTmuxPassesFocusEvents(t *testing.T) {
 	write(t, master, focusIn)
 	waitLogAfter(t, logPath, before, srcProgram, "focus")
 	evidence(t, "focus reached the program in the pane %v after the terminal sent it", time.Since(start).Round(time.Microsecond))
+	waitLogAfter(t, logPath, before, srcTmuxHook, "client-focus-in")
 	time.Sleep(500 * time.Millisecond)
 	in := mustReadLog(t, logPath)[before:]
 
