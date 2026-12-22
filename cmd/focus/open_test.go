@@ -70,7 +70,7 @@ func (h *home) asked() []string {
 	h.t.Helper()
 	st := h.open()
 	defer st.Close()
-	reqs, err := st.TakeUIRequests(context.Background(), time.Now())
+	reqs, err := st.TakeUIRequests(context.Background(), time.Now(), store.Away{})
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func TestTUIOpensAtASession(t *testing.T) {
 	var got []store.Request
 	fake.during = func() {
 		var err error
-		if got, err = fake.opts.Store.TakeUIRequests(context.Background(), time.Now()); err != nil {
+		if got, err = fake.opts.Store.TakeUIRequests(context.Background(), time.Now(), store.Away{}); err != nil {
 			t.Error(err)
 		}
 	}

@@ -39,10 +39,10 @@ type SessionOpener interface {
 	OpenSession(m *Model, s store.Session) tea.Cmd
 }
 
-// takeAsked claims what focus open asked, and looks up its session. It runs
-// off the UI goroutine.
-func takeAsked(ctx context.Context, st *store.Store, now time.Time) ([]asked, error) {
-	reqs, err := st.TakeUIRequests(ctx, now)
+// takeAsked claims what focus open asked, and looks up its session. A click
+// made while the TUI was away still counts. It runs off the UI goroutine.
+func takeAsked(ctx context.Context, st *store.Store, now time.Time, away store.Away) ([]asked, error) {
+	reqs, err := st.TakeUIRequests(ctx, now, away)
 	if err != nil {
 		return nil, err
 	}

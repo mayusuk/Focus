@@ -33,7 +33,7 @@ func requirePayloads(t *testing.T, got []Request, want ...string) {
 
 func take(t *testing.T, s *Store, now time.Time) []Request {
 	t.Helper()
-	got, err := s.TakeUIRequests(ctx, now)
+	got, err := s.TakeUIRequests(ctx, now, Away{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,6 +84,37 @@ func TestTakeUIRequestsIgnoresOldOnes(t *testing.T) {
 	requirePayloads(t, take(t, s, t0.Add(UIRequestTTL)), "open fresh")
 }
 
+// TestTakeUIRequestsAfterAway: the time the TUI couldn't take requests
+// doesn't age them; the rest of their wait does.
+func TestTakeUIRequestsAfterAway(t *testing.T) {
+	away := Away{From: t0, Until: t0.Add(time.Hour)}
+	for name, c := range map[string]struct {
+		held, now time.Duration // from t0
+		want      bool
+	}{
+		"clicked while away":              {time.Minute, time.Hour + time.Second, true},
+		"clicked just before":             {-time.Second, time.Hour + time.Second, true},
+		"a minute's wait after":           {time.Minute, time.Hour + UIRequestTTL, true},
+		"too long a wait after":           {time.Minute, time.Hour + UIRequestTTL + 1, false},
+		"too long a wait before":          {-UIRequestTTL - 1, time.Hour, false},
+		"too long before and after":       {-UIRequestTTL / 2, time.Hour + UIRequestTTL/2 + 1, false},
+		"clicked after, and fresh":        {2 * time.Hour, 2*time.Hour + UIRequestTTL, true},
+		"clicked after, and too old":      {2 * time.Hour, 2*time.Hour + UIRequestTTL + 1, false},
+		"too old before the TUI was away": {-2 * time.Hour, -time.Hour, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStore(t)
+			if err := s.RequestOpen(ctx, "s", t0.Add(c.held)); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.TakeUIRequests(ctx, t0.Add(c.now), away)
+			if err != nil || (len(got) == 1) != c.want {
+				t.Errorf("took %q, %v; want it taken: %v", payloads(got), err, c.want)
+			}
+		})
+	}
+}
+
 // TestTakeUIRequestsOpensTheLastClick: of several clicks, only the last
 // opens its session.
 func TestTakeUIRequestsOpensTheLastClick(t *testing.T) {
@@ -110,7 +141,7 @@ func TestTakeUIRequestsOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			got, err := s.TakeUIRequests(ctx, t0)
+			got, err := s.TakeUIRequests(ctx, t0, Away{})
 			if err != nil {
 				t.Error(err)
 			}

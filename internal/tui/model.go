@@ -127,6 +127,9 @@ type Model struct {
 	focusAnswered   bool
 	focusWait       time.Duration
 	frontW, reportW *uiWriter
+	// away is when an editor last had the terminal. The TUI could take no
+	// open request then, so that time doesn't age one (RunEditor).
+	away store.Away
 }
 
 // message is the status line's message: a confirmation, or an error.
@@ -335,7 +338,7 @@ func (m *Model) readStore(force, tick bool) tea.Cmd {
 		}
 		return nil
 	}
-	last, known := m.changes, m.read
+	last, known, away := m.changes, m.read, m.away
 	v := m.Current()
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
@@ -351,7 +354,7 @@ func (m *Model) readStore(force, tick bool) tea.Cmd {
 			out.unchanged = true
 			return out
 		}
-		out.asked, out.askErr = takeAsked(ctx, st, m.now())
+		out.asked, out.askErr = takeAsked(ctx, st, m.now(), away)
 		out.totals, out.countsErr = core.Counts(ctx, st)
 		out.data, out.viewErr = v.Load(ctx, st)
 		return out

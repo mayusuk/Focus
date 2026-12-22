@@ -27,8 +27,32 @@ const (
 const RequestDone = "done"
 
 // UIRequestTTL is how old a request to the TUI may be when the TUI takes it.
-// An older one is ignored: the developer has moved on since the click.
+// An older one is ignored: the developer has moved on since the click. Time
+// the TUI was Away doesn't count.
 const UIRequestTTL = time.Minute
+
+// Away is a time during which the TUI couldn't take requests, as while an
+// editor had its terminal. The zero value is none.
+type Away struct{ From, Until time.Time }
+
+// age is how long a request held at heldAt has waited at now, less the part
+// of the wait the TUI was away for.
+func (a Away) age(heldAt, now time.Time) time.Duration {
+	// Round drops the monotonic clock, which stops while a Mac sleeps:
+	// held times come from the database and have only the wall clock.
+	from, until, now := a.From.Round(0), a.Until.Round(0), now.Round(0)
+	if from.Before(heldAt) {
+		from = heldAt
+	}
+	if until.After(now) {
+		until = now
+	}
+	age := now.Sub(heldAt)
+	if until.After(from) {
+		age -= until.Sub(from)
+	}
+	return age
+}
 
 // RequestOpen asks the running TUI to open session, which need not exist: the
 // TUI says so when it doesn't. at defaults to now.
@@ -68,10 +92,10 @@ func (s *Store) requestUI(ctx context.Context, kind, payload string, at time.Tim
 // TakeUIRequests claims the requests waiting for the TUI and returns those
 // to act on, oldest first. It settles every one it finds in one
 // transaction, so of several TUIs only one gets a request. Requests older
-// than UIRequestTTL at now are left out, and so is every open request but
-// the newest, the last click. With none waiting it writes nothing and takes
+// than UIRequestTTL at now, not counting the time in away, are left out, and
+// so is every open request but the newest, the last click. With none waiting it writes nothing and takes
 // no write lock.
-func (s *Store) TakeUIRequests(ctx context.Context, now time.Time) ([]Request, error) {
+func (s *Store) TakeUIRequests(ctx context.Context, now time.Time, away Away) ([]Request, error) {
 	now = s.orNow(now)
 	waiting, err := waitingUIRequests(ctx, s.db)
 	if err != nil {
@@ -98,7 +122,7 @@ func (s *Store) TakeUIRequests(ctx context.Context, now time.Time) ([]Request, e
 		}
 		for i, r := range waiting {
 			r.Status, r.AnsweredAt = RequestDone, now
-			if now.Sub(r.HeldAt) > UIRequestTTL || (r.Kind == RequestKindOpen && i != lastOpen) {
+			if away.age(r.HeldAt, now) > UIRequestTTL || (r.Kind == RequestKindOpen && i != lastOpen) {
 				r.Status = RequestReleased
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE requests SET status = ?, answered_at = ? WHERE id = ?`,

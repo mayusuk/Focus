@@ -1,13 +1,17 @@
 package tui
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/store"
 )
 
@@ -182,6 +186,43 @@ func TestOldOpenRequestIsIgnored(t *testing.T) {
 			t.Errorf("the notice shows for %v more, want about %v", left, NoticeFor)
 		}
 	})
+}
+
+// TestOpenRequestWhileTheEditorRuns: a click made while the editor has the
+// terminal opens its session when the editor exits, however long the edit
+// took (US9.4, FR-039).
+func TestOpenRequestWhileTheEditorRuns(t *testing.T) {
+	for name, pid := range map[string]int{"with a ui row": testPID, "without one": 0} {
+		t.Run(name, func(t *testing.T) {
+			editDir := t.TempDir()
+			load := configOf("api", 1, "web", 1)
+			script := blockingEditor(t, editDir)
+			st := uiStore(t)
+			seedProjects(t, st, jumpSessions...)
+			// ahead moves the TUI's clock on, as a long edit would.
+			var ahead atomic.Int64
+			now := func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
+			v := NewProjectsView(ProjectsOptions{Dir: t.TempDir(), LoadConfig: func(dir string) (*config.Config, error) {
+				cfg, err := load(dir)
+				cfg.Defaults.Editor = script
+				return cfg, err
+			}, Now: func() time.Time { return tNow }})
+			pv := NewProjectView(ProjectOptions{Now: func() time.Time { return tNow }, PeekEvery: time.Hour})
+			p := start(t, Options{Store: st, Views: Views(v, pv, nil), PID: pid, Now: now, FocusReportWait: time.Hour}, 160, 30)
+			p.waitSettled(v)
+
+			p.keys("e")
+			waitFile(t, filepath.Join(editDir, "started"))
+			if err := st.RequestOpen(ctx, "w-fail", now()); err != nil {
+				t.Fatal(err)
+			}
+			ahead.Store(int64(10 * store.UIRequestTTL))
+			if err := os.WriteFile(filepath.Join(editDir, "release"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			waitJump(p, pv, "web", "w-fail")
+		})
+	}
 }
 
 // TestOpenRequestWaitingAtStart: focus --open leaves its request before the
