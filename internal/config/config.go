@@ -221,6 +221,8 @@ type loader struct {
 
 type workflowResult struct {
 	wf *Workflow
+	// closingWarned is set once the file's closing word was warned about.
+	closingWarned bool
 }
 
 func (l *loader) add(project, msg, fix string) {
@@ -331,7 +333,25 @@ func (l *loader) project(label string, rp rawProject, d Defaults) Project {
 			p.Repos = append(p.Repos, r)
 		}
 	}
+	if len(p.Repos) > 1 {
+		l.warnClosingNumber(label, rp.Workflow)
+	}
 	return p
+}
+
+// warnClosingNumber warns about a workflow file of a project with several
+// repos that closes the ticket by its bare number: once a file, for the first
+// such project that names it. The built-in workflow doesn't.
+func (l *loader) warnClosingNumber(label, name string) {
+	res := l.workflows[name]
+	if res == nil || res.wf == nil || res.closingWarned {
+		return
+	}
+	if w, ok := res.wf.closingNumberWarning(); ok {
+		w.Project = label
+		l.warnings = append(l.warnings, w)
+		res.closingWarned = true
+	}
 }
 
 var workflowNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)

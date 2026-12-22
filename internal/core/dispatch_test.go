@@ -648,6 +648,61 @@ func TestDispatchAcrossRepos(t *testing.T) {
 	}
 }
 
+// TestDispatchNamesTheTicketFromTheWorkRepo: acme/web#7 worked on in acme/api
+// is named in full, and is closed by the pull request only when no unarchived
+// session works on it in a different repo (#132).
+func TestDispatchNamesTheTicketFromTheWorkRepo(t *testing.T) {
+	web := config.GitHubRepo{Owner: "acme", Name: "web"}
+	api := config.GitHubRepo{Owner: "acme", Name: "api"}
+	session := func(project, repo string, archived bool) *store.Session {
+		return &store.Session{ID: "earlier", Project: project, Repo: repo, TicketRepo: "acme/web", TicketNumber: 7, Archived: archived}
+	}
+	otherTicket := session("demo", "acme/web", false)
+	otherTicket.TicketNumber = 8
+	for _, tt := range []struct {
+		name    string
+		repo    config.GitHubRepo // where the session works
+		earlier *store.Session
+		want    string
+	}{
+		{"its own repo", web, nil, "Fixes #7"},
+		{"its own repo in another case", config.GitHubRepo{Owner: "acme", Name: "Web"}, nil, "Fixes #7"},
+		{"another repo", api, nil, "Fixes acme/web#7"},
+		{"a session in a different repo", api, session("demo", "acme/web", false), "Part of acme/web#7"},
+		{"its own repo, a session in a different one", web, session("demo", "acme/api", false), "Part of #7"},
+		{"a different repo's session in another project", api, session("side", "acme/web", false), "Part of acme/web#7"},
+		{"a session in the same repo", api, session("demo", "acme/api", false), "Fixes acme/web#7"},
+		{"a session in the same repo in another case", api, session("demo", "Acme/API", false), "Fixes acme/web#7"},
+		{"an archived session in a different repo", api, session("demo", "acme/web", true), "Fixes acme/web#7"},
+		{"another ticket's session in a different repo", api, otherTicket, "Fixes acme/web#7"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newDispatchFixture(t)
+			f.project.Repos[0].GitHub = tt.repo
+			id := tracker.TicketID{Repo: "acme/web", Number: 7}
+			f.tracker.tickets[id] = tracker.Ticket{Repo: "acme/web", Number: 7, Title: "Web's ticket"}
+			if tt.earlier != nil {
+				insert(t, f.st, *tt.earlier)
+			}
+			f.dispatch(DispatchRequest{Project: f.project, Ticket: id, Repo: f.project.Repos[0], Again: true})
+			argv := f.host.starts[0].argv
+			want := "Work on acme/web#7: Web's ticket\n\n" +
+				"When done, commit, push the branch and open a draft PR whose body says \"" + tt.want + "\".\n"
+			if got := argv[len(argv)-1]; got != want {
+				t.Errorf("first prompt\n%s\nwant\n%s", got, want)
+			}
+		})
+	}
+}
+
+// TestDispatchInAnotherProjectIsNotRefused: a ticket's session in one project
+// doesn't refuse its dispatch in another.
+func TestDispatchInAnotherProjectIsNotRefused(t *testing.T) {
+	f := newDispatchFixture(t)
+	insert(t, f.st, store.Session{ID: "side", Project: "side", Repo: "acme/demo", TicketNumber: 7})
+	f.dispatch(f.request())
+}
+
 func TestPromptTakesANewMark(t *testing.T) {
 	f := newDispatchFixture(t)
 	s := f.dispatch(f.request()).Session
