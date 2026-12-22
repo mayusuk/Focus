@@ -40,8 +40,11 @@ func TestLoadPlanExample(t *testing.T) {
 	if got := cfg.Attached.DetachWindow(); got != 500*time.Millisecond {
 		t.Errorf("DetachWindow = %v", got)
 	}
-	if len(cfg.Warnings) != 0 {
-		t.Errorf("Warnings = %v", cfg.Warnings)
+	// The example's "Fixes #{{ticket.number}}" is warned about in its project
+	// with two repos (#132), until plan.md takes {{ticket.closing}}.
+	if len(cfg.Warnings) != 1 || cfg.Warnings[0].Project != "acme-checkout" ||
+		!strings.Contains(cfg.Warnings[0].Fix, "{{ticket.closing}}") {
+		t.Errorf("Warnings = %v, want one, about acme-checkout's closing word", cfg.Warnings)
 	}
 	if len(cfg.Projects) != 2 {
 		t.Fatalf("got %d projects, want 2", len(cfg.Projects))
@@ -452,6 +455,53 @@ repos    = [{ path = "` + good + `" }]
 			}
 			if cfg.Projects[0].Workflow.Finish != FinishDone {
 				t.Errorf("Finish = %q", cfg.Projects[0].Workflow.Finish)
+			}
+		})
+	}
+}
+
+// TestLoadWarnsClosingWordBeforeNumber: with several repos, a workflow that
+// closes the ticket by its bare number is warned about, and still loads (#132).
+func TestLoadWarnsClosingWordBeforeNumber(t *testing.T) {
+	home := fakeHome(t)
+	for _, r := range []string{"web", "api"} {
+		gitRepo(t, filepath.Join(home, r), "git@github.com:acme/"+r+".git")
+	}
+	const web, api = `{ path = "~/web" }`, `{ path = "~/api" }`
+	project := func(name, workflow, repos string) string {
+		s := "[[project]]\nname = \"" + name + "\"\ntracker = { kind = \"github\" }\nrepos = [" + repos + "]\n"
+		if workflow != "" {
+			s += "workflow = \"" + workflow + "\"\n"
+		}
+		return s
+	}
+	const fixes = "Say Fixes #{{ticket.number}}.\n"
+	for _, tt := range []struct {
+		name, config, text string
+		want               []string // the projects warned about
+	}{
+		{"two repos", project("p", "w", web+","+api), fixes, []string{"p"}},
+		{"one repo", project("p", "w", web), fixes, nil},
+		{"the closing field", project("p", "w", web+","+api), "Say {{ticket.closing}}.\n", nil},
+		{"the built-in workflow", project("p", "", web+","+api), fixes, nil},
+		{"shared, one repo first", project("one", "w", web) + project("two", "w", web+","+api), fixes, []string{"two"}},
+		{"shared by two, once a file", project("a", "w", web+","+api) + project("b", "w", web+","+api), fixes, []string{"a"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := Load(dataDir(t, tt.config, map[string]string{"w": tt.text}))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			var got []string
+			for _, w := range cfg.Warnings {
+				got = append(got, w.Project)
+				if filepath.Base(w.File) != "w.md" || !strings.Contains(w.Message, "Fixes #{{ticket.number}}") ||
+					!strings.Contains(w.Fix, "{{ticket.closing}}") {
+					t.Errorf("warning = %+v", w)
+				}
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("warned about %v, want %v", got, tt.want)
 			}
 		})
 	}

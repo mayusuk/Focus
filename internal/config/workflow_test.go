@@ -159,8 +159,8 @@ func TestRenderKeepsInlineEmptyFieldAndOwnBlankLines(t *testing.T) {
 
 func TestRenderDoesNotExpandValues(t *testing.T) {
 	wf := mustParse(t, "{{ticket.body}}\n\n{{note}}\n")
-	got := wf.Render(Ticket{Body: "Mention {{note}} and {{ticket.title}} literally."}, "")
-	if want := "Mention {{note}} and {{ticket.title}} literally.\n"; got != want {
+	got := wf.Render(Ticket{Body: "Mention {{note}}, {{ticket.closing}} and {{ticket.ref}} literally."}, "")
+	if want := "Mention {{note}}, {{ticket.closing}} and {{ticket.ref}} literally.\n"; got != want {
 		t.Errorf("Render = %q, want %q", got, want)
 	}
 }
@@ -175,12 +175,14 @@ func TestDefaultWorkflow(t *testing.T) {
 	}
 
 	// The built-in text is plan.md's ship-feature example, after its front
-	// matter and the comment that names the file.
+	// matter and the comment that names the file, with {{ticket.closing}} for
+	// the example's closing words (#132).
 	example, _, problems := LoadWorkflow(filepath.Join("testdata", "plan-example", "workflows", "ship-feature.md"), "ship-feature")
 	if len(problems) > 0 {
 		t.Fatal(problems)
 	}
 	_, exampleText, _ := strings.Cut(example.Template, "-->\n")
+	exampleText = strings.Replace(exampleText, "Fixes #{{ticket.number}}", "{{ticket.closing}}", 1)
 	if exampleText != wf.Template {
 		t.Errorf("built-in template differs from plan.md's example:\n%q\n%q", wf.Template, exampleText)
 	}
@@ -206,6 +208,101 @@ When done, commit, push the branch and open a draft PR whose body says "Fixes #4
 	withNote := wf.Render(sampleTicket, "Mind the tests.")
 	if !strings.Contains(withNote, "From an import, with no author.\n\nMind the tests.\n\nWhen done") {
 		t.Errorf("note not in its paragraph:\n%s", withNote)
+	}
+}
+
+func TestTicketRefAndClosing(t *testing.T) {
+	for _, tt := range []struct {
+		name         string
+		workRepo     string
+		keepOpen     bool
+		ref, closing string
+	}{
+		{"no work repo", "", false, "#7", "Fixes #7"},
+		{"its own repo", "acme/web", false, "#7", "Fixes #7"},
+		{"its own repo in another case", "Acme/Web", false, "#7", "Fixes #7"},
+		{"another repo", "acme/api", false, "acme/web#7", "Fixes acme/web#7"},
+		{"the same name under another owner", "other/web", false, "acme/web#7", "Fixes acme/web#7"},
+		{"its own repo, kept open", "acme/web", true, "#7", "Part of #7"},
+		{"another repo, kept open", "acme/api", true, "acme/web#7", "Part of acme/web#7"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ticket := Ticket{Repo: "acme/web", Number: 7, Title: "T", WorkRepo: tt.workRepo, KeepOpen: tt.keepOpen}
+			got := mustParse(t, "{{ticket.ref}}|{{ ticket.closing }}\n").Render(ticket, "")
+			if want := tt.ref + "|" + tt.closing + "\n"; got != want {
+				t.Errorf("Render = %q, want %q", got, want)
+			}
+			if got := DefaultWorkflow().Render(ticket, ""); !strings.HasSuffix(got, "whose body says \""+tt.closing+"\".\n") {
+				t.Errorf("the built-in prompt doesn't say %q:\n%s", tt.closing, got)
+			}
+		})
+	}
+}
+
+// TestRenderKeepsCustomClosingWords: a workflow that writes its own closing
+// words renders them as it did, wherever the session works.
+func TestRenderKeepsCustomClosingWords(t *testing.T) {
+	wf := mustParse(t, "{{ticket.repo}}: say \"Fixes #{{ticket.number}}\".\n")
+	got := wf.Render(Ticket{Repo: "acme/web", Number: 7, WorkRepo: "acme/api", KeepOpen: true}, "")
+	if want := "acme/web: say \"Fixes #7\".\n"; got != want {
+		t.Errorf("Render = %q, want %q", got, want)
+	}
+}
+
+func TestClosingNumberWarning(t *testing.T) {
+	for _, tt := range []struct {
+		text string
+		want bool
+	}{
+		{"Fixes #{{ticket.number}}", true},
+		{"closes #{{ ticket.number }}", true},
+		{"Resolved #{{ticket.number}}", true},
+		{"close #{{ticket.number}}", true},
+		{"closed #{{ticket.number}}", true},
+		{"fix #{{ticket.number}}", true},
+		{"FIXED #{{ticket.number}}", true},
+		{"resolve #{{ticket.number}}", true},
+		{"resolves: #{{ticket.number}}", true},
+		{"{{ticket.closing}}", false},
+		{"Fixes {{ticket.ref}}", false},
+		{"Fixes {{ticket.repo}}#{{ticket.number}}", false},
+		{"Part of #{{ticket.number}}", false},
+		{"prefixes #{{ticket.number}}", false},
+		{"Fixes #12", false},
+	} {
+		if _, got := mustParse(t, "Say \""+tt.text+"\".\n").closingNumberWarning(); got != tt.want {
+			t.Errorf("%q: warning %v, want %v", tt.text, got, tt.want)
+		}
+	}
+}
+
+func TestGroupParagraph(t *testing.T) {
+	ticket := Ticket{Repo: "acme/web", Number: 7, WorkRepo: "acme/api"}
+	for _, tt := range []struct {
+		name     string
+		workRepo string
+		others   []string
+		want     []string
+	}{
+		{"one other", "acme/api", []string{"acme/web"},
+			[]string{"works in acme/api:", "acme/web has a session of its own"}},
+		{"several others", "acme/api", []string{"acme/web", "acme/ios", "acme/docs"},
+			[]string{"works in acme/api:", "acme/web, acme/ios and acme/docs have sessions of their own"}},
+		{"the ticket's own repo", "", []string{"acme/api"},
+			[]string{"works in acme/web:", "acme/api has a session of its own"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ticket.WorkRepo = tt.workRepo
+			got := GroupParagraph(ticket, tt.others)
+			for _, w := range append(tt.want, "only that repository's part", `must say "Part of acme/web#7"`, "must not use a closing word") {
+				if !strings.Contains(got, w) {
+					t.Errorf("the paragraph doesn't say %q:\n%s", w, got)
+				}
+			}
+			if strings.Count(got, "\n") != 1 || !strings.HasSuffix(got, "\n") {
+				t.Errorf("not one paragraph: %q", got)
+			}
+		})
 	}
 }
 
