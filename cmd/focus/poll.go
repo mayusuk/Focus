@@ -22,8 +22,8 @@ import (
 // polls GitHub and the clock while the TUI runs (plan.md K3). The config
 // runs git for every repo, so Start reads it in the background and starts
 // the poller once it has; until then, and when it doesn't load, the TUI
-// runs without polling the tracker. It reads the config once: a project
-// added while Focus runs is polled after a restart.
+// runs without polling the tracker. SetProjects then keeps it on the
+// projects of the config the Projects view last read.
 type poller struct {
 	// build reads the config and makes the poller.
 	build func() (*core.Poller, error)
@@ -34,6 +34,10 @@ type poller struct {
 	p      *core.Poller
 	cancel context.CancelFunc
 	done   chan struct{}
+	// projects are what SetProjects last gave, and set whether it gave any,
+	// for a poller that is still being built.
+	projects []config.Project
+	set      bool
 }
 
 // Start reads the config and starts the poller in the background, and
@@ -59,13 +63,16 @@ func (b *poller) Start(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return
 		}
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if b.set {
+			p.SetProjects(b.projects)
+		}
 		if err := p.Start(ctx); err != nil {
 			b.report(err)
 			return
 		}
-		b.mu.Lock()
 		b.p = p
-		b.mu.Unlock()
 	}()
 	return nil
 }
@@ -83,6 +90,7 @@ func (b *poller) Stop() {
 	b.mu.Lock()
 	p := b.p
 	b.p, b.cancel, b.done = nil, nil, nil
+	b.projects, b.set = nil, false
 	b.mu.Unlock()
 	if p != nil {
 		p.Stop()
@@ -97,6 +105,18 @@ func (b *poller) Refresh() {
 	b.mu.Unlock()
 	if p != nil {
 		p.Refresh()
+	}
+}
+
+// SetProjects gives the poller the projects of a config that loaded, whose
+// tickets it lists at once when they changed. A poller still being built
+// takes them before it starts. It never waits for a pass.
+func (b *poller) SetProjects(projects []config.Project) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.projects, b.set = projects, true
+	if b.p != nil {
+		b.p.SetProjects(projects)
 	}
 }
 

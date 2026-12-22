@@ -173,6 +173,22 @@ func TestSteerForTheTUI(t *testing.T) {
 		t.Errorf("Approve of a request never held: %v, want ErrNotWaiting", err)
 	}
 
+	// None of these gets as far as the tmux server.
+	if _, err := s.CleanUp(ctx, "s1", core.RemoveOptions{}); !errors.Is(err, core.ErrCleanedUp) {
+		t.Errorf("CleanUp of a session with no worktree: %v, want ErrCleanedUp", err)
+	}
+	if out, err := s.Unarchive(ctx, "s1"); err != nil || out.ID != "s1" {
+		t.Errorf("Unarchive of a listed session gave %+v, %v", out, err)
+	}
+	_, archiveErr := s.Archive(ctx, "none")
+	_, checkErr := s.CheckRemoval(ctx, "none")
+	_, removeErr := s.Remove(ctx, "none", core.RemoveOptions{})
+	for name, err := range map[string]error{"Archive": archiveErr, "CheckRemoval": checkErr, "Remove": removeErr} {
+		if !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("%s of an unknown session: %v, want ErrNotFound", name, err)
+		}
+	}
+
 	b, _, _ := testApp("")
 	b.focusBin = func() (string, error) { return "", errors.New("no executable") }
 	none := b.newTUISteer(paths, st, nil, func() *config.Config { return nil })

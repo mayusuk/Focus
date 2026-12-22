@@ -331,9 +331,12 @@ func (d *Dispatcher) planDispatch(ctx context.Context, req DispatchRequest) ([]*
 // once made says that another repo has one.
 func (d *Dispatcher) start(ctx context.Context, st *repoStart, made *anyWorktree) {
 	// The worktree, on a branch no one has used.
-	wt, warnings, err := d.newWorktree(ctx, st.wsRepo, st.session.TicketNumber)
+	wt, warnings, err := d.newWorktree(ctx, st.wsRepo, st.session.Repo, st.session.TicketNumber)
 	st.warnings = warnings
 	made.settle(err == nil)
+	// Stored but not started yet, the session can be neither archived nor
+	// removed: the agent would start all the same.
+	defer lockSession(st.session.ID)()
 	if err != nil {
 		st.err = err
 		if made.wait() {
@@ -405,9 +408,18 @@ func (d *Dispatcher) storeUnstarted(ctx context.Context, st *repoStart) {
 }
 
 // newWorktree makes a worktree in repo for ticket number, on a branch no one
-// has used. The warnings are the problems it carried on past.
-func (d *Dispatcher) newWorktree(ctx context.Context, repo workspace.Repo, number int) (wt workspace.Worktree, warnings []string, err error) {
-	branch, err := d.Workspaces.BranchName(repo, number)
+// has used. workRepo is the repo's name, as sessions store it. The warnings
+// are the problems it carried on past.
+//
+// A session cleaned up or removed may have taken its branch with it, but not
+// the pull request, which GitHub finds by the branch's name: a new session
+// under that name would be Done as soon as it was idle (rule 3).
+func (d *Dispatcher) newWorktree(ctx context.Context, repo workspace.Repo, workRepo string, number int) (wt workspace.Worktree, warnings []string, err error) {
+	used, err := d.Store.UsedBranches(ctx, workRepo)
+	if err != nil {
+		return wt, nil, err
+	}
+	branch, err := d.Workspaces.BranchName(repo, number, used...)
 	switch {
 	case errors.Is(err, workspace.ErrStale):
 		warnings = append(warnings, "chose the branch name without asking origin: "+err.Error())

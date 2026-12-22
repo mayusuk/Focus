@@ -1009,3 +1009,117 @@ func TestPollerStopCancelsACallInFlight(t *testing.T) {
 	waitFor(t, "a pass after restarting", func() bool { return tr.Listed("demo") == 2 })
 	p.Stop()
 }
+
+// TestPollerSetProjects: a running poller takes new projects and lists their
+// tickets at once, stops listing one taken out, starts no pass for projects
+// polled as before, and doesn't check the panes again.
+func TestPollerSetProjects(t *testing.T) {
+	f := newFixture(t, config.FinishPR)
+	panes := &fakePanes{}
+	tr := newTracker()
+	tr.set("demo", openTickets("acme/demo", 1), nil)
+	tr.set("web", openTickets("acme/web", 2, 3), nil)
+	p := f.poller(tr, "demo")
+	p.Panes = panes
+	p.Every = Intervals{Tickets: time.Hour, PRs: time.Hour, Time: time.Hour}
+	if err := p.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer p.Stop()
+	waitFor(t, "the first pass", func() bool { return tr.Listed("demo") == 1 })
+
+	p.SetProjects([]config.Project{{Name: "demo"}, {Name: "web"}})
+	waitFor(t, "web's tickets", func() bool {
+		set, _ := f.st.Tickets(ctx, "web")
+		return len(set.Tickets) == 2
+	})
+	if got := tr.Listed("demo"); got != 2 {
+		t.Errorf("demo listed %d times, want twice", got)
+	}
+
+	// The same projects, one with another agent, are polled as before.
+	p.SetProjects([]config.Project{{Name: "demo", Agent: "codex"}, {Name: "web"}})
+	time.Sleep(50 * time.Millisecond)
+	if d, w := tr.Listed("demo"), tr.Listed("web"); d != 2 || w != 1 {
+		t.Errorf("unchanged projects started a pass: demo listed %d times, web %d", d, w)
+	}
+
+	// A project's own change, such as another repo, does start one.
+	p.SetProjects([]config.Project{{Name: "demo"}, {Name: "web", Repos: []config.Repo{{Path: "/src/web"}}}})
+	waitFor(t, "a pass for web's new repo", func() bool { return tr.Listed("web") == 2 })
+
+	p.SetProjects([]config.Project{{Name: "web", Repos: []config.Repo{{Path: "/src/web"}}}})
+	waitFor(t, "a pass without demo", func() bool { return tr.Listed("web") == 3 })
+	p.Refresh()
+	waitFor(t, "another", func() bool { return tr.Listed("web") == 4 })
+	if got := tr.Listed("demo"); got != 3 {
+		t.Errorf("demo listed %d times, want 3: it was taken out", got)
+	}
+	panes.mu.Lock()
+	defer panes.mu.Unlock()
+	if got := len(panes.asked); got != 1 {
+		t.Errorf("the panes were asked about %d times, want once, at start-up", got)
+	}
+}
+
+// gatedTracker holds each List until the test lets it go or its context
+// ends.
+type gatedTracker struct {
+	*pollTracker
+	gate chan struct{}
+}
+
+func (g gatedTracker) List(ctx context.Context, p config.Project) ([]tracker.Ticket, error) {
+	list, err := g.pollTracker.List(ctx, p)
+	select {
+	case <-g.gate:
+		return list, err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// TestPollerSetProjectsDuringAPass: a pass that is running ends with the
+// projects it started with, and one with the new projects follows; Stop
+// still returns promptly while projects change.
+func TestPollerSetProjectsDuringAPass(t *testing.T) {
+	f := newFixture(t, config.FinishPR)
+	tr := gatedTracker{newTracker(), make(chan struct{})}
+	p := f.poller(tr, "one", "two")
+	p.Every = Intervals{Tickets: time.Hour, PRs: time.Hour, Time: time.Hour}
+	if err := p.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the pass to start", func() bool { return tr.Listed("one") == 1 })
+	p.SetProjects([]config.Project{{Name: "three"}})
+	tr.gate <- struct{}{}
+	waitFor(t, "the pass to go on to two", func() bool { return tr.Listed("two") == 1 })
+	if tr.Listed("three") != 0 {
+		t.Error("the running pass took the new projects")
+	}
+	tr.gate <- struct{}{}
+	waitFor(t, "a pass with the new projects", func() bool { return tr.Listed("three") == 1 })
+	if one, two := tr.Listed("one"), tr.Listed("two"); one != 1 || two != 1 {
+		t.Errorf("the next pass listed the old projects: one %d times, two %d", one, two)
+	}
+
+	var changing sync.WaitGroup
+	changing.Add(1)
+	go func() {
+		defer changing.Done()
+		for i := range 200 {
+			p.SetProjects([]config.Project{{Name: fmt.Sprint("p", i)}})
+		}
+	}()
+	stopped := make(chan struct{})
+	go func() {
+		p.Stop()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Stop waited while the projects changed")
+	}
+	changing.Wait()
+}

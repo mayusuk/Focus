@@ -38,7 +38,8 @@ type Request struct {
 }
 
 // InsertRequest records a held request. Its status is always held; HeldAt
-// defaults to now and Kind to permission.
+// defaults to now and Kind to permission. A session that doesn't exist gives
+// ErrNotFound.
 func (s *Store) InsertRequest(ctx context.Context, r Request) (Request, error) {
 	if r.ID == "" || r.Session == "" {
 		return Request{}, errors.New("store: a request needs an ID and a session")
@@ -52,7 +53,10 @@ func (s *Store) InsertRequest(ctx context.Context, r Request) (Request, error) {
 		_, err := tx.ExecContext(ctx, `INSERT INTO requests (id, session, kind, payload, status, note, held_at, answered_at)
 			VALUES (?, ?, ?, ?, ?, '', ?, NULL)`,
 			r.ID, r.Session, r.Kind, r.Payload, r.Status, stamp(r.HeldAt))
-		return err
+		if err != nil {
+			return orNoSession(ctx, tx, r.Session, err)
+		}
+		return nil
 	})
 	if err != nil {
 		return Request{}, fmt.Errorf("store: insert request %s: %w", r.ID, err)

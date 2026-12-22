@@ -28,14 +28,14 @@ type faultyWorkspaces struct {
 	onBranch, onCreate   func(repo string)
 }
 
-func (w *faultyWorkspaces) BranchName(r workspace.Repo, issue int) (string, error) {
+func (w *faultyWorkspaces) BranchName(r workspace.Repo, issue int, used ...string) (string, error) {
 	if w.onBranch != nil {
 		w.onBranch(r.Name)
 	}
 	if err := w.branchErr[r.Name]; err != nil {
 		return "", err
 	}
-	return w.Workspaces.BranchName(r, issue)
+	return w.Workspaces.BranchName(r, issue, used...)
 }
 
 func (w *faultyWorkspaces) Create(r workspace.Repo, branch string) (workspace.Worktree, error) {

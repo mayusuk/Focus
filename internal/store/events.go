@@ -28,7 +28,8 @@ type Event struct {
 	Details json.RawMessage
 }
 
-// AppendEvent records an event and returns its ID. Time defaults to now.
+// AppendEvent records an event and returns its ID. Time defaults to now. A
+// session that doesn't exist, such as one just removed, gives ErrNotFound.
 func (s *Store) AppendEvent(ctx context.Context, e Event) (int64, error) {
 	return s.appendEvent(ctx, e, nil)
 }
@@ -95,9 +96,19 @@ func insertEvent(ctx context.Context, tx *sql.Tx, e Event) (int64, error) {
 		`INSERT INTO events (session, time, source, kind, details) VALUES (?, ?, ?, ?, ?)`,
 		e.Session, stamp(e.Time), e.Source, e.Kind, details)
 	if err != nil {
-		return 0, err
+		return 0, orNoSession(ctx, tx, e.Session, err)
 	}
 	return res.LastInsertId()
+}
+
+// orNoSession is err, from inserting a row that belongs to session, or
+// ErrNotFound when it failed because there is no such session.
+func orNoSession(ctx context.Context, tx *sql.Tx, session string, err error) error {
+	var one int
+	if errors.Is(tx.QueryRowContext(ctx, `SELECT 1 FROM sessions WHERE id = ?`, session).Scan(&one), sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
 }
 
 // EventsSince returns a session's events at or after since, oldest first.

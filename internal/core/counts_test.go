@@ -43,25 +43,25 @@ func TestCounts(t *testing.T) {
 			name:     "blocked-only",
 			sessions: []stateRow{blocked("demo"), blocked("demo"), {project: "demo", state: rules.Blocked, reason: rules.Permission}},
 			want: Totals{Count: Count{Blocked: 3},
-				Projects: []ProjectCount{{Project: "demo", Count: Count{Blocked: 3}}}},
+				Projects: []ProjectCount{{Project: "demo", Count: Count{Blocked: 3}, Sessions: 3}}},
 		},
 		{
 			name:     "failed-only",
 			sessions: []stateRow{failed("demo")},
 			want: Totals{Count: Count{Blocked: 1, Failed: 1},
-				Projects: []ProjectCount{{Project: "demo", Count: Count{Blocked: 1, Failed: 1}}}},
+				Projects: []ProjectCount{{Project: "demo", Count: Count{Blocked: 1, Failed: 1}, Sessions: 1}}},
 		},
 		{
 			name:     "blocked-and-failed",
 			sessions: []stateRow{blocked("demo"), {project: "demo", state: rules.Blocked, reason: rules.LimitOrLogin}, failed("demo")},
 			want: Totals{Count: Count{Blocked: 3, Failed: 1},
-				Projects: []ProjectCount{{Project: "demo", Count: Count{Blocked: 3, Failed: 1}}}},
+				Projects: []ProjectCount{{Project: "demo", Count: Count{Blocked: 3, Failed: 1}, Sessions: 3}}},
 		},
 		{
 			name:     "ready-for-review",
 			sessions: []stateRow{review("demo"), review("demo")},
 			want: Totals{Count: Count{Review: 2},
-				Projects: []ProjectCount{{Project: "demo", Count: Count{Review: 2}}}},
+				Projects: []ProjectCount{{Project: "demo", Count: Count{Review: 2}, Sessions: 2}}},
 		},
 		{
 			name: "several-projects",
@@ -72,9 +72,9 @@ func TestCounts(t *testing.T) {
 			},
 			want: Totals{Count: Count{Working: 3, Blocked: 4, Failed: 3, Review: 2},
 				Projects: []ProjectCount{
-					{Project: "api", Count: Count{Working: 1, Blocked: 2, Failed: 1, Review: 1}},
-					{Project: "docs", Count: Count{Review: 1}},
-					{Project: "web", Count: Count{Working: 2, Blocked: 2, Failed: 2}},
+					{Project: "api", Count: Count{Working: 1, Blocked: 2, Failed: 1, Review: 1}, Sessions: 4},
+					{Project: "docs", Count: Count{Review: 1}, Sessions: 1},
+					{Project: "web", Count: Count{Working: 2, Blocked: 2, Failed: 2}, Sessions: 4},
 				}},
 		},
 		{
@@ -88,7 +88,7 @@ func TestCounts(t *testing.T) {
 				{project: "gone", state: rules.Failed, archived: true},
 			},
 			want: Totals{Count: Count{Blocked: 1},
-				Projects: []ProjectCount{{Project: "demo", Count: Count{Blocked: 1}}}},
+				Projects: []ProjectCount{{Project: "demo", Count: Count{Blocked: 1}, Sessions: 1}}},
 		},
 		{
 			name: "stopped-done-and-fresh-not-counted",
@@ -99,7 +99,7 @@ func TestCounts(t *testing.T) {
 				{project: "demo", fresh: true},
 			},
 			want: Totals{Count: Count{Working: 1},
-				Projects: []ProjectCount{{Project: "demo", Count: Count{Working: 1}}}},
+				Projects: []ProjectCount{{Project: "demo", Count: Count{Working: 1}, Sessions: 4}}},
 		},
 		{
 			name: "backlog",
@@ -115,7 +115,7 @@ func TestCounts(t *testing.T) {
 			tickets: map[string][]int{"api": {1, 2, 3, 4, 5}, "web": {1, 2}, "empty": {}},
 			want: Totals{Count: Count{Working: 1, Blocked: 1},
 				Projects: []ProjectCount{
-					{Project: "api", Count: Count{Working: 1, Blocked: 1}, Backlog: 3},
+					{Project: "api", Count: Count{Working: 1, Blocked: 1}, Sessions: 3, Backlog: 3},
 					{Project: "web", Backlog: 2},
 				}},
 		},

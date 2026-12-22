@@ -158,6 +158,44 @@ func (s *tuiSteer) MarkDone(ctx context.Context, id string) (store.Session, erro
 	return s.run(func(d *core.Dispatcher) (store.Session, error) { return d.MarkDone(ctx, id) })
 }
 
+// Archive puts a session out of the lists, stopping its agent first.
+func (s *tuiSteer) Archive(ctx context.Context, id string) (store.Session, error) {
+	return s.run(func(d *core.Dispatcher) (store.Session, error) { return d.Archive(ctx, id) })
+}
+
+// Unarchive brings an archived session back.
+func (s *tuiSteer) Unarchive(ctx context.Context, id string) (store.Session, error) {
+	return s.run(func(d *core.Dispatcher) (store.Session, error) { return d.Unarchive(ctx, id) })
+}
+
+// CheckRemoval says what Remove or CleanUp would stop and lose, for the
+// question before either.
+func (s *tuiSteer) CheckRemoval(ctx context.Context, id string) (core.Removal, error) {
+	d, err := s.make()
+	if err != nil {
+		return core.Removal{}, err
+	}
+	return d.CheckRemoval(ctx, id)
+}
+
+// Remove deletes a session with its worktree and branch.
+func (s *tuiSteer) Remove(ctx context.Context, id string, opts core.RemoveOptions) (core.Removed, error) {
+	d, err := s.make()
+	if err != nil {
+		return core.Removed{}, err
+	}
+	return d.Remove(ctx, id, opts)
+}
+
+// CleanUp deletes a Done session's worktree and branch, and keeps the session.
+func (s *tuiSteer) CleanUp(ctx context.Context, id string, opts core.RemoveOptions) (core.Removed, error) {
+	d, err := s.make()
+	if err != nil {
+		return core.Removed{}, err
+	}
+	return d.CleanUp(ctx, id, opts)
+}
+
 func (s *tuiSteer) CheckAttach(ctx context.Context, id string) (store.Session, error) {
 	return s.run(func(d *core.Dispatcher) (store.Session, error) { return d.CheckAttach(ctx, id) })
 }
