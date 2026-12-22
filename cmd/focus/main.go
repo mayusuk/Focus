@@ -1,13 +1,9 @@
 // Command focus is the Focus binary. Phase 1 builds it up a command at a
 // time (plan.md, Source layout; Commands): so far it has the TUI (focus
-// with no arguments), --version, the hooks that agents and tmux call (focus
-// hook claude, focus hook codex, focus hook tmux), focus done, focus status, focus doctor,
-// and focus hooks install and remove. The other subcommands come with their
-// tasks.
 // with no arguments, or focus --open <session>), --version, the hooks that
-// agents and tmux call (focus hook claude, focus hook tmux), focus done,
-// focus status, focus open, focus doctor, and focus hooks install and
-// remove. The other subcommands come with their tasks.
+// agents and tmux call (focus hook claude, focus hook codex, focus hook
+// tmux), focus done, focus status, focus open, focus doctor, and focus hooks
+// install and remove. The other subcommands come with their tasks.
 package main
 
 import (
