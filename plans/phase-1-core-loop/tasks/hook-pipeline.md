@@ -18,6 +18,6 @@ Part of plan `phase-1-core-loop`. Source: `specs/001-focus-v1/plan.md`, Architec
 - [ ] Integration tests (with `-tags integration`) start `test/fakeagent` in real tmux, with the hooks pointing at a freshly built `focus` and a temporary `FOCUS_HOME`, and check the stored state after each script step: prompt → Working; ask → Blocked: question, with its text; permission → Blocked: permission; limit → Blocked: limit or login; crash → Failed with last output (through pane-died); exit with no signal → Stopped; push with `finish = "push"` → Ready for review; `focus done` with `finish = "done"` → Ready for review; a follow-up after Ready for review → Working, then Blocked: question when it asks with no new push (US2.5).
 - [ ] Each of those states is stored within 10 seconds of the step (SC-002); the test records the times.
 - [ ] Unit tests with a fake `CodeHost`: the `pr` signal with a PR opened after the mark → Ready for review; `PRForBranch` timing out → Blocked: unclear with its reason.
-- [ ] A hook call with no `FOCUS_SESSION` writes nothing, prints nothing, exits 0, and takes under 50 ms in a test.
+- [ ] A hook call with no `FOCUS_SESSION` writes nothing, prints nothing, exits 0, and takes under 50 ms in a test (200 ms for the built binary where the `CI` variable is set: #188).
 - [ ] A hook run with a malformed payload exits non-zero and writes nothing.
 - [ ] `scripts/check.sh --unit` passes, and CI's `test` job passes.

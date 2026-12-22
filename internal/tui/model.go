@@ -248,12 +248,18 @@ func (m *Model) Open(id ViewID) tea.Cmd {
 }
 
 // Back returns to the view shown before, and reports false when there is
-// none.
+// none. A list of projects then selects the project the developer was in.
 func (m *Model) Back() (tea.Cmd, bool) {
 	if len(m.stack) < 2 {
 		return nil, false
 	}
+	left := m.Current()
 	m.stack = m.stack[:len(m.stack)-1]
+	if s, ok := m.Current().(ProjectSelector); ok {
+		if p, ok := left.(ProjectNamer); ok && p.Project() != "" {
+			s.SelectProject(p.Project())
+		}
+	}
 	return m.reload(false), true
 }
 

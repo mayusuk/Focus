@@ -194,7 +194,11 @@ func TestProjectsGolden(t *testing.T) {
 		for _, size := range [][2]int{{80, 24}, {160, 48}} {
 			t.Run(fmt.Sprintf("%s-%dx%d", tc.name, size[0], size[1]), func(t *testing.T) {
 				st := newStore(t)
-				seedCounts(t, st)
+				if tc.name != "no-projects" {
+					// On first use there are no sessions either, which would
+					// show as not in the config.
+					seedCounts(t, st)
+				}
 				d := &fakeDoctor{results: [][]core.Check{tc.checks}}
 				opts := ProjectsOptions{Dir: goldenDir, LoadConfig: tc.config, Doctor: d.run}
 				if tc.hooks {

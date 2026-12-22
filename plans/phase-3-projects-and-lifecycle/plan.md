@@ -125,7 +125,19 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
     - **A dispatch holds its session's lock until the agent has started,** so a session can't be archived or removed in between and then get an agent.
     - **A hook call whose session is removed while it runs** ends quietly with exit 0, as one for an unknown session does.
 
-23. **The keys to archive, remove and clean up (`tui-lifecycle`).** These came up while building `internal/tui/lifecycle.go` and `merged.go`.
+23. **Moving between projects (`project-switching`).** These came up while building decision 18.
+    - **What counts as a changed project for polling** is its name, tracker or repos. A new agent, model or workflow starts no pass.
+    - **A row under "Not in the config" has no backlog count,** since nothing refreshes that backlog any more. A project with only cached tickets, or only archived sessions, has no row. A project whose sessions are all Stopped or Done has one, with zeros.
+    - **In such a project's view, `f` and `R` say why they do nothing,** and the hints leave them and `d` out. `d` on a finished session says why too, before it would ask to dispatch again.
+    - **With every project taken out of the config,** one line says how to add one, in place of the example block, so the sessions that are left have room.
+
+24. **A dispatch into several repos (`group-dispatch-core`).** These came up while building `internal/core/dispatch.go`.
+    - **The repos start at the same time,** so each has the whole of the dispatch's time, and one that hangs only holds up the result. What happened is still recorded once the time is up, so a worktree always has its session. A repo that got no worktree is recorded as soon as any other has one, not when the last repo finishes.
+    - **`Dispatch` returns an error when any repo didn't start,** naming each. `Dispatched.Repos` has every repo's session, warnings and error.
+    - **Two chosen repos with the same name, such as `acme/web` and `other/web`, are refused** before anything is made: their worktrees would be the same folder.
+    - **A session that never got a worktree has neither a path nor a branch.** That tells it from one whose worktree is gone. Without `StartOver`, `Resume` refuses it with `ErrNoConversation`, so `u` asks whether to make its worktree. When making it carried on past a problem, such as a base it couldn't fetch, `Resume` returns a `ResumeWarning` though the agent started, and the message area shows it as it does a dispatch's.
+
+25. **The keys to archive, remove and clean up (`tui-lifecycle`).** These came up while building `internal/tui/lifecycle.go` and `merged.go`.
     - **`A` asks tmux whether the agent runs, not the session's state.** A session that is Done or Ready for review can still have a running agent, and only then is there something to ask about. `AgentRuns` in core says so.
     - **`c` works on the Archived page too,** as `X` does: neither needs the session back. The other session keys say that `A` brings it back first.
     - **Only the check is dropped when the developer moves on, never a command already confirmed.** A late check after `A`, `X` or `c` says that nothing was done and which key tries again; a late offer after `m` says nothing, since the hints keep offering.

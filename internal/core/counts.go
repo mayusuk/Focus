@@ -19,12 +19,13 @@ type Count struct {
 	Review  int
 }
 
-// ProjectCount is one project's Count and its backlog: the cached tickets
-// no unarchived session works on.
+// ProjectCount is one project's Count, how many unarchived sessions it has
+// in any state, and its backlog: the cached tickets none of them works on.
 type ProjectCount struct {
 	Project string
 	Count
-	Backlog int
+	Sessions int
+	Backlog  int
 }
 
 // Totals is the Count across all projects, and each project's own.
@@ -61,6 +62,9 @@ func Counts(ctx context.Context, st *store.Store) (Totals, error) {
 		p.Failed = t.States[StateName(rules.Failed)]
 		p.Blocked = t.States[StateName(rules.Blocked)] + p.Failed
 		p.Review = t.States[StateName(rules.ReadyForReview)]
+		for _, n := range t.States {
+			p.Sessions += n
+		}
 		out.Projects = append(out.Projects, p)
 		out.add(p.Count)
 	}

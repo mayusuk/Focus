@@ -209,7 +209,7 @@ func TestDispatchDefaults(t *testing.T) {
 			reqs := waitRequests(p, f, 1)
 			r := reqs[0]
 			if r.Project.Name != "api" || r.Ticket != tc.id || r.Agent != "claude" || r.Model != "opus" ||
-				r.Repo.Path != tc.repoPath || r.Note != "" || r.Again {
+				r.Repos[0].Path != tc.repoPath || r.Note != "" || r.Again {
 				t.Errorf("request %+v, want api's %v with claude, opus and %s, no note", r, tc.id, tc.repoPath)
 			}
 			waitMessage(p, fmt.Sprintf("Started Claude Code · opus on #%d in a new worktree, on pr-#%d.", tc.id.Number, tc.id.Number))
@@ -250,7 +250,7 @@ func TestDispatchChangesAndNote(t *testing.T) {
 		}
 		p.keys("enter")
 		r := waitRequests(p, f, 1)[0]
-		if r.Model != "sonnet" || r.Note != "Keep it small." || r.Agent != "claude" || r.Repo.Path != "/src/api" {
+		if r.Model != "sonnet" || r.Note != "Keep it small." || r.Agent != "claude" || r.Repos[0].Path != "/src/api" {
 			t.Errorf("request %+v, want sonnet with the note", r)
 		}
 	})
@@ -277,7 +277,7 @@ func TestDispatchChangesAndNote(t *testing.T) {
 		p, v, f := startDispatch(t, dispatchSetup{status: readyClaude})
 		selectRow(p, v, "ticket:acme/api#3")
 		p.keys("d", "j", "j", "l", "enter")
-		if r := waitRequests(p, f, 1)[0]; r.Repo.Path != "/src/web" || r.Ticket.Repo != "acme/api" {
+		if r := waitRequests(p, f, 1)[0]; r.Repos[0].Path != "/src/web" || r.Ticket.Repo != "acme/api" {
 			t.Errorf("request %+v, want acme/api#3 in /src/web", r)
 		}
 	})
@@ -623,7 +623,7 @@ func TestDispatchAgain(t *testing.T) {
 			p.keys("enter")
 			r := waitRequests(p, f, 1)[0]
 			if !r.Again || r.Ticket != (tracker.TicketID{Repo: "acme/api", Number: 20}) || r.Agent != "claude" ||
-				r.Model != "opus" || r.Repo.Path != "/src/api" {
+				r.Model != "opus" || r.Repos[0].Path != "/src/api" {
 				t.Errorf("request %+v, want acme/api#20 again with claude and opus", r)
 			}
 		})
@@ -672,7 +672,7 @@ func TestDispatchAgainUsesTheTicketsRepo(t *testing.T) {
 	}
 	p.keys("enter")
 	r := waitRequests(p, f, 1)[0]
-	if !r.Again || r.Ticket != (tracker.TicketID{Repo: "acme/web", Number: 4}) || r.Repo.Path != "/src/web" {
+	if !r.Again || r.Ticket != (tracker.TicketID{Repo: "acme/web", Number: 4}) || r.Repos[0].Path != "/src/web" {
 		t.Errorf("request %+v, want acme/web#4 again in /src/web", r)
 	}
 }
@@ -816,12 +816,19 @@ func TestDispatchWithoutConfigOrDispatcher(t *testing.T) {
 		p.keys("d")
 		waitMessage(p, "Focus can't dispatch while the config has problems")
 	})
-	t.Run("project gone", func(t *testing.T) {
-		p, v, _ := startDispatch(t, dispatchSetup{status: readyClaude, cfg: &config.Config{}})
-		selectRow(p, v, "ticket:acme/api#3")
-		p.keys("d")
-		waitMessage(p, `the config has no project called "api" any more`)
-	})
+	// Its backlog doesn't show, but a finished session's row does: there the
+	// refusal comes before the dispatch-again question.
+	for _, key := range []string{"d", "ctrl+d"} {
+		t.Run("project gone, "+key, func(t *testing.T) {
+			p, v, _ := startDispatch(t, dispatchSetup{status: readyClaude, cfg: &config.Config{}, sessions: peekStates()})
+			selectRow(p, v, "session:stopped")
+			p.keys(key)
+			waitMessage(p, `the config has no project called "api" any more`)
+			if s := p.screen(); strings.Contains(s, AgainQuestion) {
+				t.Errorf("asks to dispatch again in a project that can't:\n%s", s)
+			}
+		})
+	}
 	t.Run("no dispatcher", func(t *testing.T) {
 		st := newStore(t)
 		seedBacklog(t, st, tNow.Add(-time.Minute))

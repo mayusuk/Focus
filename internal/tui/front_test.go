@@ -79,9 +79,11 @@ func TestFocusEventsUpdateTheRow(t *testing.T) {
 		p.tm.Send(tea.BlurMsg{})
 	}
 	p.tm.Send(tea.FocusMsg{})
-	p.look(func(*Model) {})
+	// The row is in front after some of the earlier changes too, so wait
+	// until the last write has landed before checking it.
+	p.waitFor(5*time.Second, "the last front state isn't in the ui row", func(m *Model) bool { return m.frontW.settled() })
 	waitUI(t, st, "in front after quick changes", isFront(true, store.FrontFocusEvent))
-	time.Sleep(50 * time.Millisecond)
+	time.Sleep(50 * time.Millisecond) // an older write that isn't dropped would land by now
 	if u := waitUI(t, st, "read", func(store.UI) bool { return true }); !u.Front {
 		t.Errorf("after quick changes ending in front, ui row = %+v", u)
 	}
