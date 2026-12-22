@@ -110,7 +110,7 @@ func recompute(r store.Reader, sum transcriptSummary, ss *store.Session, now tim
 	ss.State, ss.Reason = StateName(status.State), ReasonName(status.Reason)
 	ss.Waiting = nil
 	ss.LastOutput = ""
-	if w, ok := waitingFor(status, f, evs, pending, hint); ok {
+	if w, ok := waitingFor(status, f, evs, pending, hint, noHooksHint(*ss)); ok {
 		ss.Waiting = mustJSON(w)
 	}
 	if status.State == rules.Failed {
@@ -205,8 +205,9 @@ func checkHint(d Details) string {
 // waitingFor is what a Blocked or Failed session waits on; false for any
 // other state.
 // A permission names the oldest request still held, or else the latest
-// asked.
-func waitingFor(status rules.Status, f rules.Facts, evs []decoded, held []store.Request, hint string) (Waiting, bool) {
+// asked. hint is why Focus can't tell, when a finish check failed, and noHooks
+// the hint when no hook call came.
+func waitingFor(status rules.Status, f rules.Facts, evs []decoded, held []store.Request, hint, noHooks string) (Waiting, bool) {
 	var w Waiting
 	switch status.State {
 	case rules.Failed:
@@ -242,7 +243,7 @@ func waitingFor(status rules.Status, f rules.Facts, evs []decoded, held []store.
 		if w.Hint == "" {
 			w.Hint = HintUnknown
 			if !heardFromAgent(evs) {
-				w.Hint = HintNoHooks
+				w.Hint = noHooks
 			}
 		}
 	}

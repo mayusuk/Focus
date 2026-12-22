@@ -83,7 +83,7 @@ type DoctorConfig struct {
 	// (config.Load's error); Config is nil then.
 	Config    *config.Config
 	ConfigErr error
-	// Agents are the agent drivers to check: Claude Code in Phase 1.
+	// Agents are the agent drivers to check.
 	Agents []agent.AgentDriver
 	// Run runs git and tmux; ExecCommand when nil.
 	Run CommandRunner

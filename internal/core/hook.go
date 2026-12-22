@@ -58,7 +58,8 @@ func (h *Hook) now() time.Time {
 }
 
 // Agent records a hook call from the agent of session id, as its driver
-// parsed it. A turn that ended, or an agent that exited cleanly, gets its
+// parsed it, with the agent's session ID when the session has none yet. A
+// turn that ended, or an agent that exited cleanly, gets its
 // finish signal checked before the recompute. A PermissionRequest to be held
 // for the panel goes through Permission, which calls Agent.
 //
@@ -73,7 +74,7 @@ func (h *Hook) Agent(ctx context.Context, id string, e agent.Event) (Result, err
 			return res, err
 		}
 	}
-	if _, err := h.Store.AppendEvent(ctx, AgentEvent(id, e, at)); err != nil {
+	if _, err := h.Store.AppendAgentEvent(ctx, AgentEvent(id, e, at), e.AgentSessionID); err != nil {
 		return res, err
 	}
 	if e.Kind == rules.KindTurnEnded || (e.Kind == rules.KindExit && e.Exit.Clean()) {
