@@ -83,7 +83,7 @@ func newTmuxDispatch(t *testing.T, script string, wf *config.Workflow) *tmuxDisp
 	}
 	// The tmux server starts with this environment, and the agent and its
 	// hooks inherit it; Dispatch adds FOCUS_SESSION and PATH.
-	for _, k := range []string{"TMUX", "TMUX_PANE", SessionEnv, "FAKEAGENT_FOCUS", "FAKEAGENT_SETTINGS",
+	for _, k := range []string{"TMUX", "TMUX_PANE", SessionEnv, "FAKEAGENT_FOCUS", "FAKEAGENT_SETTINGS", "CODEX_HOME",
 		"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"} {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
