@@ -1,0 +1,69 @@
+version: 1
+plan: phase-3-projects-and-lifecycle
+tasks:
+  - key: resume-core
+    type: feature
+    title: Resume a Stopped or Failed session in its own worktree with its earlier conversation, also after the Mac restarts
+    body: tasks/resume-core.md
+    depends_on: []
+  - key: tui-resume
+    type: feature
+    title: A key resumes the selected Stopped or Failed session, with an optional prompt
+    body: tasks/tui-resume.md
+    depends_on: [resume-core]
+  - key: workspace-remove
+    type: feature
+    title: Remove a worktree and its local branch, refusing uncommitted work and reporting unpushed commits
+    body: tasks/workspace-remove.md
+    depends_on: []
+  - key: lifecycle-core
+    type: feature
+    title: Archive, bring back, remove and clean up sessions in core and the store
+    body: tasks/lifecycle-core.md
+    depends_on: [workspace-remove]
+  - key: tui-lifecycle
+    type: feature
+    title: Keys to archive, remove and clean up sessions, the Archived page, and the offer when a session becomes Done
+    body: tasks/tui-lifecycle.md
+    depends_on: [lifecycle-core]
+  - key: workflow-ticket-ref
+    type: feature
+    title: "The first prompt names the right ticket from another repo, and several pull requests don't close it early (#132)"
+    body: tasks/workflow-ticket-ref.md
+    depends_on: []
+  - key: group-dispatch-core
+    type: feature
+    title: Dispatch one ticket into several repositories, one grouped session each, and handle those that don't start
+    body: tasks/group-dispatch-core.md
+    depends_on: [resume-core, workflow-ticket-ref]
+  - key: tui-repo-picker
+    type: feature
+    title: Choose several of the project's repositories in the dispatch picker
+    body: tasks/tui-repo-picker.md
+    depends_on: [group-dispatch-core, "#143"]
+  - key: tui-group-rows
+    type: feature
+    title: Show a ticket group as one row in its group state, opened to its sessions, and name grouped sessions by repo
+    body: tasks/tui-group-rows.md
+    depends_on: ["#144"]
+  - key: project-switching
+    type: feature
+    title: "Moving between projects: tests for US6, polling of projects added while Focus runs, and projects no longer in the config"
+    body: tasks/project-switching.md
+    depends_on: []
+  - key: phase-3-acceptance
+    type: feature
+    title: Phase 3 end-to-end tests with two projects, one spanning two repos, and the owner's release check
+    body: tasks/phase-3-acceptance.md
+    depends_on:
+      - resume-core
+      - tui-resume
+      - workspace-remove
+      - lifecycle-core
+      - tui-lifecycle
+      - workflow-ticket-ref
+      - group-dispatch-core
+      - tui-repo-picker
+      - tui-group-rows
+      - project-switching
+      - "#147"
