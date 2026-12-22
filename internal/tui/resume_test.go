@@ -321,6 +321,22 @@ func TestStartInANewWorktree(t *testing.T) {
 	waitMessage(p, "Started #17 again with its first prompt")
 }
 
+// TestResumeShowsWarnings: a resume that made a worktree from a stale base
+// worked, and says so with the warning, as a dispatch does.
+func TestResumeShowsWarnings(t *testing.T) {
+	p, v, f, _ := startPeek(t, peekSetup{size: []int{200, 30}})
+	selectRow(p, v, "session:failed")
+	f.setErr(noConversation("failed"))
+	p.keys("u", "enter")
+	waitQuestion(p, "#17")
+	f.setErr(&core.ResumeWarning{SessionID: "failed", Warnings: []string{"could not fetch main", "chose the name offline"}})
+	p.typeText("y")
+	p.keys("enter")
+	if waitMessage(p, "Started #17 in a new worktree with its first prompt. could not fetch main; chose the name offline") {
+		t.Error("a resume that worked shows as a failure")
+	}
+}
+
 // TestStartOverQuestionAt80Columns: the question is wider than the line, and
 // still shows its [y/N] and the answer typed.
 func TestStartOverQuestionAt80Columns(t *testing.T) {

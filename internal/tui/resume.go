@@ -101,7 +101,11 @@ func (v *ProjectView) forgetOutput(id string) tea.Cmd {
 func (v *ProjectView) receiveResume(m *Model, msg resumeDone) tea.Cmd {
 	delete(v.resuming, msg.id)
 	cmds := []tea.Cmd{v.forgetOutput(msg.id), m.Reload()}
+	var warned *core.ResumeWarning
 	switch {
+	case errors.As(msg.err, &warned):
+		// It did start, so this is no failure, as with a dispatch's warnings.
+		m.Inform(fmt.Sprintf("Started %s in a new worktree with its first prompt. %s", msg.name, strings.Join(warned.Warnings, "; ")))
 	case msg.err == nil && msg.opts.StartOver:
 		m.Inform("Started " + msg.name + " again with its first prompt")
 	case msg.err == nil && msg.opts.Prompt != "":

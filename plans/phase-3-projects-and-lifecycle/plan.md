@@ -121,7 +121,7 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
     - **The repos start at the same time,** so each has the whole of the dispatch's time, and one that hangs only holds up the result. What happened is still recorded once the time is up, so a worktree always has its session. A repo that got no worktree is recorded as soon as any other has one, not when the last repo finishes.
     - **`Dispatch` returns an error when any repo didn't start,** naming each. `Dispatched.Repos` has every repo's session, warnings and error.
     - **Two chosen repos with the same name, such as `acme/web` and `other/web`, are refused** before anything is made: their worktrees would be the same folder.
-    - **A session that never got a worktree has neither a path nor a branch.** That tells it from one whose worktree is gone. Without `StartOver`, `Resume` refuses it with `ErrNoConversation`, so `u` asks whether to make its worktree.
+    - **A session that never got a worktree has neither a path nor a branch.** That tells it from one whose worktree is gone. Without `StartOver`, `Resume` refuses it with `ErrNoConversation`, so `u` asks whether to make its worktree. When making it carried on past a problem, such as a base it couldn't fetch, `Resume` returns a `ResumeWarning` though the agent started, and the message area shows it as it does a dispatch's.
 
 ## Left to later phases
 

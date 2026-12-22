@@ -43,6 +43,18 @@ var (
 // since its agent takes none when it resumes.
 var ErrPromptNotSent = errors.New("the session is resumed, but the text was not sent: its agent takes none when it resumes; reply to it instead")
 
+// ResumeWarning is the error of a resume that did start the agent, but made
+// its worktree past problems the developer should know of, such as a fetch
+// that failed so the worktree starts from what was last fetched.
+type ResumeWarning struct {
+	SessionID string
+	Warnings  []string
+}
+
+func (e *ResumeWarning) Error() string {
+	return fmt.Sprintf("session %s is resumed in a new worktree, but: %s", e.SessionID, strings.Join(e.Warnings, "; "))
+}
+
 // ResumeOptions are how to resume a session.
 type ResumeOptions struct {
 	// Prompt is what the agent starts on; blank resumes without one.
@@ -70,32 +82,46 @@ type ResumeOptions struct {
 //
 // StartOver on a session that never had a worktree makes it, after the
 // checks. If that fails, nothing changes; once made, it is the session's,
-// whatever fails after it.
+// whatever fails after it. The problems that making it carried on past come
+// back as a *ResumeWarning when the agent started, and in the error when it
+// didn't.
 func (d *Dispatcher) Resume(ctx context.Context, id string, opts ResumeOptions) (store.Session, error) {
+	s, warnings, err := d.resume(ctx, id, opts)
+	switch {
+	case len(warnings) == 0:
+		return s, err
+	case err != nil:
+		return s, fmt.Errorf("%w (about its new worktree: %s)", err, strings.Join(warnings, "; "))
+	}
+	return s, &ResumeWarning{SessionID: id, Warnings: warnings}
+}
+
+// resume is Resume, with the warnings about the worktree it made apart.
+func (d *Dispatcher) resume(ctx context.Context, id string, opts ResumeOptions) (_ store.Session, warnings []string, _ error) {
 	// Another resume or a stop of the session must not stop the pane this one
 	// starts.
 	defer lockSession(id)()
 
 	s, err := d.Store.GetSession(ctx, id)
 	if err != nil {
-		return store.Session{}, err
+		return store.Session{}, warnings, err
 	}
 	if err := d.resumable(s); err != nil {
-		return store.Session{}, err
+		return store.Session{}, warnings, err
 	}
 	r, err := d.planResume(ctx, s, opts)
 	if err != nil {
-		return store.Session{}, err
+		return store.Session{}, warnings, err
 	}
 
 	getPR := func(repo, branch string) (store.PullRequest, error) { return d.Store.GetPR(ctx, repo, branch) }
 	if err := r.checkMerged(getPR, s); err != nil {
-		return store.Session{}, err
+		return store.Session{}, warnings, err
 	}
 
 	if NeverHadWorktree(s) {
-		if s, err = d.giveWorktree(ctx, s); err != nil {
-			return store.Session{}, fmt.Errorf("can't resume session %s: %w", id, err)
+		if s, warnings, err = d.giveWorktree(ctx, s); err != nil {
+			return store.Session{}, warnings, fmt.Errorf("can't resume session %s: %w", id, err)
 		}
 	}
 
@@ -105,12 +131,12 @@ func (d *Dispatcher) Resume(ctx context.Context, id string, opts ResumeOptions) 
 	if r.prompt != "" {
 		local, pushed, err = d.Workspaces.Heads(WorktreeOf(s))
 		if err != nil && !errors.Is(err, workspace.ErrStale) {
-			return store.Session{}, fmt.Errorf("can't resume session %s: read the heads for the prompt mark: %w", id, err)
+			return store.Session{}, warnings, fmt.Errorf("can't resume session %s: read the heads for the prompt mark: %w", id, err)
 		}
 	}
 
 	if err := d.Host.Stop(host.Target(targetOf(s))); err != nil {
-		return store.Session{}, fmt.Errorf("can't resume session %s: clear its old pane: %w", id, err)
+		return store.Session{}, warnings, fmt.Errorf("can't resume session %s: clear its old pane: %w", id, err)
 	}
 
 	started, err := d.Store.UpdateSessionWriting(ctx, id, func(w store.Writer, ss *store.Session) error {
@@ -143,24 +169,25 @@ func (d *Dispatcher) Resume(ctx context.Context, id string, opts ResumeOptions) 
 		return recompute(w.Reader, transcriptSummary{}, ss, at)
 	})
 	if err != nil {
-		return store.Session{}, err
+		return store.Session{}, warnings, err
 	}
 
 	target, err := d.Host.Start(id, s.WorktreePath, r.argv, d.agentEnv(id))
 	if err != nil {
-		return d.failed(ctx, started, "", fmt.Errorf("start %s: %w", AgentLabel(s.Agent), err))
+		out, err := d.failed(ctx, started, "", fmt.Errorf("start %s: %w", AgentLabel(s.Agent), err))
+		return out, warnings, err
 	}
 	out, err := d.notified(ctx)(d.Store.UpdateSession(ctx, id, func(ss *store.Session) error {
 		ss.TmuxTarget = string(target)
 		return nil
 	}))
 	if err != nil {
-		return started, err
+		return started, warnings, err
 	}
 	if r.unsent {
-		return out, fmt.Errorf("session %s: %w", id, ErrPromptNotSent)
+		return out, warnings, fmt.Errorf("session %s: %w", id, ErrPromptNotSent)
 	}
-	return out, nil
+	return out, warnings, nil
 }
 
 // resumable refuses a session that can't be resumed as its row stands.
@@ -286,11 +313,11 @@ func NeverHadWorktree(s store.Session) bool {
 
 // giveWorktree makes the worktree that session s never had, on a new branch
 // from its base, and returns the session as stored with it. A fetch that
-// failed doesn't stop it, as in Dispatch.
-func (d *Dispatcher) giveWorktree(ctx context.Context, s store.Session) (store.Session, error) {
-	wt, _, err := d.newWorktree(ctx, sessionWorkspace(s), s.TicketNumber)
+// failed doesn't stop it, as in Dispatch, but is in the warnings.
+func (d *Dispatcher) giveWorktree(ctx context.Context, s store.Session) (_ store.Session, warnings []string, _ error) {
+	wt, warnings, err := d.newWorktree(ctx, sessionWorkspace(s), s.TicketNumber)
 	if err != nil {
-		return store.Session{}, err
+		return store.Session{}, warnings, err
 	}
 	ctx, cancel := recording(ctx)
 	defer cancel()
@@ -302,9 +329,9 @@ func (d *Dispatcher) giveWorktree(ctx context.Context, s store.Session) (store.S
 		return nil
 	})
 	if err != nil {
-		return store.Session{}, fmt.Errorf("store its worktree (%s is kept): %w", wt.Path, err)
+		return store.Session{}, warnings, fmt.Errorf("store its worktree (%s is kept): %w", wt.Path, err)
 	}
-	return out, nil
+	return out, warnings, nil
 }
 
 // sessionWorkspace is the repo of session s as workspace.RepoFrom made it

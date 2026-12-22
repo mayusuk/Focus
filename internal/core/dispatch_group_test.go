@@ -419,6 +419,48 @@ func TestResumeKeepsAWorktreeItMade(t *testing.T) {
 	}
 }
 
+// TestResumeWarnsOfAStaleBase: a worktree made while origin can't be reached
+// starts from what was last fetched, and Resume says so whether or not the
+// agent then starts.
+func TestResumeWarnsOfAStaleBase(t *testing.T) {
+	for name, startErr := range map[string]error{"the agent starts": nil, "the agent doesn't start": errors.New("no tmux")} {
+		t.Run(name, func(t *testing.T) {
+			f := newGroupFixture(t, "web")
+			f.ws.createErr["web"] = errors.New("disk full")
+			out, _ := f.d.Dispatch(ctx, f.all())
+			id := out.Repos[1].Session.ID
+			clear(f.ws.createErr)
+			if startErr != nil {
+				f.host.errIn["web"] = startErr
+			}
+			origin := filepath.Join(filepath.Dir(f.dev), "web.git")
+			if err := os.Rename(origin, origin+".away"); err != nil {
+				t.Fatal(err)
+			}
+
+			s, err := f.d.Resume(ctx, id, ResumeOptions{StartOver: true})
+			if err == nil || !strings.Contains(err.Error(), "could not fetch trunk") ||
+				!strings.Contains(err.Error(), "chose the branch name without asking origin") {
+				t.Fatalf("Resume: %v, want both warnings", err)
+			}
+			if s.ID != id || s.WorktreePath == "" {
+				t.Errorf("session %+v, want %s with a worktree", s, id)
+			}
+			var warned *ResumeWarning
+			if startErr != nil {
+				if errors.As(err, &warned) || !errors.Is(err, startErr) || statusOf(t, s) != failed {
+					t.Errorf("Resume: %v, %v; want it Failed with the start's error", err, statusOf(t, s))
+				}
+				return
+			}
+			if !errors.As(err, &warned) || len(warned.Warnings) != 2 || statusOf(t, s) != working {
+				t.Errorf("Resume: %#v, %v; want it Working with two warnings", err, statusOf(t, s))
+			}
+			f.startOf(id)
+		})
+	}
+}
+
 func TestGroupDispatchAgain(t *testing.T) {
 	f := newGroupFixture(t, "web")
 	first := f.dispatch(f.all())
