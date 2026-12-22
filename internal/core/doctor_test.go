@@ -13,8 +13,10 @@ import (
 
 	"github.com/mayusuk/focus/internal/agent"
 	"github.com/mayusuk/focus/internal/agent/claude"
+	"github.com/mayusuk/focus/internal/agent/codex"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/ghcli"
+	"github.com/mayusuk/focus/internal/store"
 )
 
 const doctorFocusBin = "/opt/homebrew/bin/focus"
@@ -598,5 +600,199 @@ func TestDoctorCancelledDuringTheAgentCheck(t *testing.T) {
 	_, err := Doctor(ctx, DoctorConfig{Config: f.cfg, Agents: []agent.AgentDriver{drv}, Run: f.run, GH: ghcli.RunnerFunc(f.runGH)})
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Doctor = %v, want context.Canceled", err)
+	}
+}
+
+const codexTrustFix = "Codex asks once to trust these hooks: open Codex, run /hooks and trust Focus's entries."
+
+// codexDoctor runs Doctor against the fake with both agents' real drivers,
+// Codex's on a temporary CODEX_HOME, whose hooks run hooksBin (none when
+// empty).
+func (f *doctorFake) codexDoctor(hooksBin string, seen func(context.Context, string) (bool, error)) []Check {
+	f.t.Helper()
+	f.t.Setenv("CODEX_HOME", f.t.TempDir())
+	cl := &claude.Driver{SettingsFile: filepath.Join(f.t.TempDir(), "settings.json"), FocusBin: doctorFocusBin, Run: claude.Runner(f.run)}
+	if err := cl.HookPatch(doctorFocusBin).Write(); err != nil {
+		f.t.Fatal(err)
+	}
+	cx := codex.New(doctorFocusBin, nil)
+	cx.Run = codex.Runner(f.run)
+	if hooksBin != "" {
+		if err := cx.HookPatch(hooksBin).Write(); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	checks, err := Doctor(context.Background(), DoctorConfig{Config: f.cfg, Agents: []agent.AgentDriver{cl, cx},
+		HooksSeen: seen, Run: f.run, GH: ghcli.RunnerFunc(f.runGH)})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return checks
+}
+
+// withCodex adds a ready Codex to a healthy fake.
+func withCodex(t *testing.T) *doctorFake {
+	f := healthyFake(t)
+	f.cmds["codex --version"] = cmdResult{out: "codex-cli 0.179.0\n"}
+	f.cmds["codex login status"] = cmdResult{}
+	return f
+}
+
+func TestDoctorCodex(t *testing.T) {
+	loggedOut := &exec.ExitError{Stderr: []byte("Not logged in\n")}
+	seen := func(context.Context, string) (bool, error) { return true, nil }
+	for _, tc := range []struct {
+		name     string
+		setup    func(f *doctorFake)
+		hooksBin string
+		seen     func(context.Context, string) (bool, error)
+		row      string
+		status   CheckStatus
+		detail   string
+		fix      string
+		fails    bool
+		// rows are Codex's rows.
+		rows []string
+	}{
+		{name: "trust seen", hooksBin: doctorFocusBin, seen: seen, row: "Codex hook trust", status: CheckOK, detail: "seen",
+			rows: []string{"Codex", "Codex login", "Codex hooks", "Codex hook trust"}},
+		{name: "trust unknown", hooksBin: doctorFocusBin, row: "Codex hook trust", status: CheckWarning, detail: "unknown", fix: codexTrustFix,
+			rows: []string{"Codex", "Codex login", "Codex hooks", "Codex hook trust"}},
+		{name: "trust can't be read", hooksBin: doctorFocusBin,
+			seen: func(context.Context, string) (bool, error) { return false, errors.New("disk I/O error") },
+			row:  "Codex hook trust", status: CheckWarning, detail: "couldn't read its events: disk I/O error", fix: codexTrustFix,
+			rows: []string{"Codex", "Codex login", "Codex hooks", "Codex hook trust"}},
+		{name: "not installed, Claude Code ready", setup: func(f *doctorFake) { f.cmds["codex --version"] = cmdResult{err: notFound} },
+			row: "Codex", status: CheckWarning, detail: "Codex is not installed (no `codex` on PATH); Focus works with Claude Code alone",
+			fix: "Install Codex 0.124 or later: npm install -g @openai/codex", rows: []string{"Codex"}},
+		{name: "neither ready", setup: func(f *doctorFake) {
+			f.cmds["codex --version"] = cmdResult{err: notFound}
+			f.cmds["claude auth status --json"] = cmdResult{out: `{"loggedIn": false}`}
+		}, row: "Codex", status: CheckMissing, detail: "Codex is not installed", fails: true,
+			fix: "Install Codex 0.124 or later: npm install -g @openai/codex", rows: []string{"Codex"}},
+		{name: "0.123", setup: func(f *doctorFake) { f.cmds["codex --version"] = cmdResult{out: "codex-cli 0.123.0\n"} },
+			hooksBin: doctorFocusBin, seen: seen, row: "Codex", status: CheckMissing, detail: "Codex 0.123.0 is older than 0.124", fails: true,
+			fix:  "Upgrade Codex to 0.124 or later: npm install -g @openai/codex@latest, or brew upgrade codex if Homebrew installed it",
+			rows: []string{"Codex", "Codex login", "Codex hooks", "Codex hook trust"}},
+		{name: "logged out", setup: func(f *doctorFake) { f.cmds["codex login status"] = cmdResult{err: loggedOut} },
+			hooksBin: doctorFocusBin, seen: seen, row: "Codex login", status: CheckMissing, detail: "Codex is not logged in", fix: "Run `codex login`", fails: true,
+			rows: []string{"Codex", "Codex login", "Codex hooks", "Codex hook trust"}},
+		{name: "hooks missing", seen: seen, row: "Codex hooks", status: CheckMissing, detail: "Focus's hooks are not all in", fails: true,
+			fix: "Run `focus hooks install` to add Focus's hooks", rows: []string{"Codex", "Codex login", "Codex hooks"}},
+		{name: "hooks for another focus", hooksBin: "/usr/local/bin/focus", row: "Codex hooks", status: CheckMissing, fails: true,
+			detail: "run /usr/local/bin/focus, not this focus (/opt/homebrew/bin/focus)",
+			fix:    "Run `focus hooks install` to point them at this focus", rows: []string{"Codex", "Codex login", "Codex hooks"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := withCodex(t)
+			if tc.setup != nil {
+				tc.setup(f)
+			}
+			checks := f.codexDoctor(tc.hooksBin, tc.seen)
+			wantRow(t, row(t, checks, tc.row), tc.status, tc.detail, tc.fix)
+			if got := AnyMissing(checks); got != tc.fails {
+				t.Errorf("AnyMissing = %v, want %v: %+v", got, tc.fails, checks)
+			}
+			var rows []string
+			for _, n := range names(checks) {
+				if strings.HasPrefix(n, "Codex") {
+					rows = append(rows, n)
+				}
+			}
+			if !slices.Equal(rows, tc.rows) {
+				t.Errorf("rows = %q, want %q", rows, tc.rows)
+			}
+		})
+	}
+}
+
+// Claude Code missing with Codex ready is a warning too, with no hooks row,
+// since focus hooks install would skip it.
+func TestDoctorCodexAlone(t *testing.T) {
+	f := withCodex(t)
+	f.cmds["claude --version"] = cmdResult{err: notFound}
+	checks := f.codexDoctor(doctorFocusBin, nil)
+	wantRow(t, row(t, checks, "Claude Code"), CheckWarning, "Focus works with Codex alone", "Install Claude Code: curl -fsSL https://claude.ai/install.sh | bash")
+	if AnyMissing(checks) || slices.Contains(names(checks), "Claude Code hooks") {
+		t.Errorf("rows %+v; want nothing missing and no Claude Code hooks row", checks)
+	}
+}
+
+// The timeout bounds Codex's check as it bounds Claude Code's.
+func TestDoctorCodexCheckStalls(t *testing.T) {
+	f := withCodex(t)
+	drv := &codex.Driver{HooksFile: filepath.Join(t.TempDir(), "hooks.json"), FocusBin: doctorFocusBin,
+		Run: func(c context.Context, _ string, _ ...string) ([]byte, error) {
+			<-c.Done()
+			return nil, c.Err()
+		}}
+	checks, err := Doctor(context.Background(), DoctorConfig{Config: f.cfg, Agents: []agent.AgentDriver{drv},
+		Run: f.run, GH: ghcli.RunnerFunc(f.runGH), Timeout: 100 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRow(t, row(t, checks, "Codex"), CheckWarning, "didn't finish within 100ms", FixDoctorAgain)
+}
+
+// An agent whose check timed out isn't known to work, so it doesn't soften the
+// other one's "not installed", whichever of the two it is.
+func TestDoctorOneAgentStallsTheOtherIsMissing(t *testing.T) {
+	stall := func(c context.Context, _ string, _ ...string) ([]byte, error) {
+		<-c.Done()
+		return nil, c.Err()
+	}
+	missing := func(context.Context, string, ...string) ([]byte, error) { return nil, notFound }
+	for _, tc := range []struct {
+		name             string
+		claude, codex    func(context.Context, string, ...string) ([]byte, error)
+		stalled, missing string
+	}{
+		{"Claude Code stalls", stall, missing, "Claude Code", "Codex"},
+		{"Codex stalls", missing, stall, "Codex", "Claude Code"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := healthyFake(t)
+			checks, err := Doctor(context.Background(), DoctorConfig{Config: f.cfg, Agents: []agent.AgentDriver{
+				&claude.Driver{SettingsFile: filepath.Join(t.TempDir(), "settings.json"), FocusBin: doctorFocusBin, Run: tc.claude},
+				&codex.Driver{HooksFile: filepath.Join(t.TempDir(), "hooks.json"), FocusBin: doctorFocusBin, Run: tc.codex},
+			}, Run: f.run, GH: ghcli.RunnerFunc(f.runGH), Timeout: 100 * time.Millisecond})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantRow(t, row(t, checks, tc.stalled), CheckWarning, "didn't finish within 100ms", FixDoctorAgain)
+			c := row(t, checks, tc.missing)
+			if c.Status != CheckMissing || !strings.Contains(c.Detail, "is not installed") || strings.Contains(c.Detail, "Focus works with") {
+				t.Errorf("%s = %s %q; want missing, with no claim that Focus works with %s", c.Name, c.Status, c.Detail, tc.stalled)
+			}
+			if !AnyMissing(checks) {
+				t.Error("AnyMissing = false with no agent known to be ready")
+			}
+		})
+	}
+}
+
+// focus done is the agent's own command, not a hook, so it shows no trust.
+func TestHooksSeen(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "focus.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.InsertSession(ctx, store.Session{ID: "s", Project: "p", Agent: codex.Name}); err != nil {
+		t.Fatal(err)
+	}
+	h := &Hook{Store: st}
+	if _, err := h.Done(ctx, "s"); err != nil {
+		t.Fatal(err)
+	}
+	if seen, err := HooksSeen(ctx, st, codex.Name); err != nil || seen {
+		t.Errorf("after focus done: HooksSeen = %v, %v; want false", seen, err)
+	}
+	if _, err := st.AppendEvent(ctx, AgentEvent("s", agent.Event{Hook: "PostModelRequest"}, time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	if seen, err := HooksSeen(ctx, st, codex.Name); err != nil || !seen {
+		t.Errorf("after a hook event: HooksSeen = %v, %v; want true", seen, err)
 	}
 }

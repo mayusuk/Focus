@@ -76,9 +76,11 @@ func (a *app) openTUI(session string) int {
 		Dir:        paths.Dir,
 		LoadConfig: cfgs.load,
 		Doctor: func(ctx context.Context, cfg *config.Config, cfgErr error) ([]core.Check, error) {
-			return core.Doctor(ctx, a.doctorConfig(paths.Config(), cfg, cfgErr))
+			return core.Doctor(ctx, a.doctorConfig(paths.Config(), cfg, cfgErr, func(ctx context.Context, agent string) (bool, error) {
+				return core.HooksSeen(ctx, st, agent)
+			}))
 		},
-		HooksPatch: a.hooksPatch,
+		HookOffers: a.hookOffers,
 		Getenv:     a.getenv,
 	})
 	// One set of drivers serves the poller, the picker, dispatch and steering.

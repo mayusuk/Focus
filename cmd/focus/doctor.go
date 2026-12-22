@@ -2,15 +2,16 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"text/tabwriter"
 
-	"github.com/mayusuk/focus/internal/agent"
-	"github.com/mayusuk/focus/internal/agent/claude"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
+	"github.com/mayusuk/focus/internal/store"
 )
 
 // executable is this focus binary's absolute path, as it was run. Symbolic
@@ -30,10 +31,10 @@ func (a *app) doctor() int {
 	var in core.DoctorConfig
 	paths, err := config.DefaultPaths()
 	if err != nil {
-		in = a.doctorConfig("", nil, err)
+		in = a.doctorConfig("", nil, err, nil)
 	} else {
 		cfg, cfgErr := config.Load(paths.Dir)
-		in = a.doctorConfig(paths.Config(), cfg, cfgErr)
+		in = a.doctorConfig(paths.Config(), cfg, cfgErr, hooksSeenIn(paths))
 	}
 
 	checks, err := core.Doctor(context.Background(), in)
@@ -48,16 +49,32 @@ func (a *app) doctor() int {
 	return exitOK
 }
 
+// hooksSeenIn answers core.DoctorConfig.HooksSeen from the data directory's
+// database. With none yet, no session has run, so it has seen nothing, and it
+// never creates one.
+func hooksSeenIn(paths config.Paths) func(context.Context, string) (bool, error) {
+	return func(ctx context.Context, agent string) (bool, error) {
+		if _, err := os.Stat(paths.DB()); errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		st, err := store.Open(ctx, paths.DB())
+		if err != nil {
+			return false, err
+		}
+		defer st.Close()
+		return core.HooksSeen(ctx, st, agent)
+	}
+}
+
 // doctorConfig is what focus doctor and the TUI's checks look at: the
-// config file as it loaded, or why it didn't, and the agent drivers.
-func (a *app) doctorConfig(file string, cfg *config.Config, cfgErr error) core.DoctorConfig {
-	drivers := a.drivers(func() *config.Config { return cfg })
+// config file as it loaded, or why it didn't, the agent drivers, and whether
+// an agent's hooks have been seen to run.
+func (a *app) doctorConfig(file string, cfg *config.Config, cfgErr error, hooksSeen func(context.Context, string) (bool, error)) core.DoctorConfig {
 	return core.DoctorConfig{
 		ConfigFile: file, Config: cfg, ConfigErr: cfgErr,
-		// Codex's rows, and which agents a Mac may do without, come with the
-		// doctor-and-hooks-codex task (#142).
-		Agents: []agent.AgentDriver{drivers[claude.Name]},
-		Run:    a.runCmd, GH: a.gh,
+		Agents:    inOrder(a.drivers(func() *config.Config { return cfg })),
+		HooksSeen: hooksSeen,
+		Run:       a.runCmd, GH: a.gh,
 	}
 }
 

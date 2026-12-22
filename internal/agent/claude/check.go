@@ -24,10 +24,7 @@ const (
 // hooks are in its settings. Everything wrong is a Problem with a fix; Check
 // returns an error only when ctx ends.
 func (d *Driver) Check(ctx context.Context) (agent.AgentStatus, error) {
-	run := d.Run
-	if run == nil {
-		run = ExecRunner
-	}
+	run := d.runner()
 	st := agent.AgentStatus{Models: d.models()}
 	area := agent.AreaInstall
 	problem := func(msg, fix string) {
@@ -94,6 +91,19 @@ func (d *Driver) Check(ctx context.Context) (agent.AgentStatus, error) {
 		st.HooksInstalled = true
 	}
 	return st, nil
+}
+
+// Installed reports whether Claude Code is on PATH (agent.InstallChecker).
+func (d *Driver) Installed(ctx context.Context) bool {
+	_, err := d.runner()(ctx, d.bin(), "--version")
+	return !errors.Is(err, exec.ErrNotFound)
+}
+
+func (d *Driver) runner() Runner {
+	if d.Run == nil {
+		return ExecRunner
+	}
+	return d.Run
 }
 
 // models is the aliases, then the config's models (ModelsFrom's, when

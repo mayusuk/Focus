@@ -14,7 +14,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/mayusuk/focus/internal/agent"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/editor"
@@ -33,9 +32,9 @@ type ProjectsOptions struct {
 	// Doctor runs focus doctor's checks for the config as it loaded, or
 	// for why it didn't (cfgErr); nil runs none.
 	Doctor func(ctx context.Context, cfg *config.Config, cfgErr error) ([]core.Check, error)
-	// HooksPatch works out the change that adds Focus's hooks, as focus
-	// hooks install does; nil offers no install.
-	HooksPatch func() agent.SettingsPatch
+	// HookOffers works out the changes that add Focus's hooks, an agent
+	// each, as focus hooks install does; nil offers no install.
+	HookOffers func() ([]core.HookOffer, error)
 	// Getenv reads $EDITOR when the config doesn't load; os.Getenv when nil.
 	Getenv func(string) string
 	// Now is the clock, for a stale backlog's age; time.Now when nil.
@@ -61,9 +60,19 @@ type ProjectsView struct {
 	checks   []core.Check
 	checking bool
 	asked    bool
-	data     projectsData
+	// showWarnings lists the checks' warnings even when nothing is missing:
+	// the developer asked for the checks, so they see all that came back, such
+	// as the step to trust Codex's hooks. It ends when the developer opens a
+	// project or installs the hooks again.
+	showWarnings bool
+	data         projectsData
 	// hooks is the hooks change waiting for the developer's answer.
-	hooks *agent.SettingsPatch
+	hooks *core.HookOffer
+	// hookNotes says how the last hooks install went, a line or more for
+	// each agent. It stays above the projects, since the status line has no
+	// room for it, until the developer opens a project, checks again or
+	// installs again.
+	hookNotes []string
 }
 
 // projectsData is what Load reads from the store.
@@ -179,11 +188,16 @@ type (
 		err    error
 	}
 	editorDone  struct{ err error }
-	hooksWorked struct{ patch agent.SettingsPatch }
-	hooksDone   struct {
-		patch  agent.SettingsPatch
-		backup string
+	hooksWorked struct {
+		offers []core.HookOffer
 		err    error
+	}
+	hooksDone struct {
+		notes  []string
+		failed bool
+		// declined says the developer declined every change, so there is
+		// nothing new to check.
+		declined bool
 	}
 )
 
@@ -206,16 +220,14 @@ func (v *ProjectsView) Receive(m *Model, msg tea.Msg) tea.Cmd {
 		}
 		v.checks = msg.checks
 		if v.asked {
-			v.asked = false
-			n := 0
-			for _, c := range v.problems() {
-				if c.Status == core.CheckMissing {
-					n++
-				}
-			}
-			if n > 0 {
+			v.asked, v.showWarnings = false, true
+			ps := v.problems()
+			switch n := countMissing(ps); {
+			case n > 0:
 				m.Fail(fmt.Sprintf("Focus is missing %s; the fixes are above the projects", plural(n, "thing")))
-			} else {
+			case len(ps) > 0:
+				m.Inform(nothingMissing(len(ps)))
+			default:
 				m.Inform("Everything Focus needs is in place")
 			}
 		}
@@ -226,17 +238,27 @@ func (v *ProjectsView) Receive(m *Model, msg tea.Msg) tea.Cmd {
 		// Whatever the editor did, show the config as it is now (US12.4).
 		return tea.Batch(v.loadConfig(false), m.Reload())
 	case hooksWorked:
-		return v.askHooks(m, msg.patch)
-	case hooksDone:
 		if msg.err != nil {
-			m.Fail(msg.err.Error())
+			m.Fail(fmt.Sprintf("%v. Focus changed nothing.", msg.err))
 			return nil
 		}
-		text := fmt.Sprintf("Added Focus's hooks to %s. focus hooks remove takes them out.", msg.patch.File)
-		if msg.backup != "" {
-			text += " The file as it was is in " + msg.backup + "."
+		if m.Mode() != Normal || m.Overlay() != nil || m.Current().ID() != Projects {
+			// Finding the agents took a moment, and the developer went on to
+			// something else: a question now would take their typing.
+			m.Inform("Press H in the Projects view to add Focus's hooks")
+			return nil
 		}
-		m.Inform(text)
+		return v.askHooks(m, msg.offers, make([]bool, len(msg.offers)), 0)
+	case hooksDone:
+		v.hookNotes = msg.notes
+		if text := strings.Join(msg.notes, " "); msg.failed {
+			m.Fail(text)
+		} else {
+			m.Inform(text)
+		}
+		if msg.declined {
+			return nil
+		}
 		return v.loadConfig(true)
 	}
 	return nil
@@ -291,28 +313,42 @@ func (v *ProjectsView) setRows() {
 }
 
 // problems are the checks the panel lists: every one that isn't ok, but
-// the config's, which the view shows itself. They show only when one of
-// them is missing.
+// the config's, which the view shows itself. Warnings alone show only when
+// the developer asked for the checks (showWarnings).
 func (v *ProjectsView) problems() []core.Check {
 	var out []core.Check
-	missing := false
 	for _, c := range v.checks {
 		if c.Name == core.CheckConfig || c.Status == core.CheckOK {
 			continue
 		}
 		out = append(out, c)
-		missing = missing || c.Status == core.CheckMissing
 	}
-	if !missing {
+	if countMissing(out) == 0 && !v.showWarnings {
 		return nil
 	}
 	return out
 }
 
+// countMissing is how many of the checks are missing.
+func countMissing(checks []core.Check) int {
+	n := 0
+	for _, c := range checks {
+		if c.Status == core.CheckMissing {
+			n++
+		}
+	}
+	return n
+}
+
+// nothingMissing sums up checks that found only warnings, as focus doctor does.
+func nothingMissing(warnings int) string {
+	return fmt.Sprintf("Nothing is missing; %s to look at", plural(warnings, "warning"))
+}
+
 // hooksMissing reports whether the checks found an agent's hooks missing,
 // and the view can add them.
 func (v *ProjectsView) hooksMissing() bool {
-	if v.opts.HooksPatch == nil {
+	if v.opts.HookOffers == nil {
 		return false
 	}
 	for _, c := range v.checks {
@@ -330,6 +366,7 @@ func (v *ProjectsView) openProject(m *Model) tea.Cmd {
 		m.Inform("There is no project to open yet: press e to add one")
 		return nil
 	}
+	v.hookNotes, v.showWarnings = nil, false
 	name := r.(projectRow).name
 	if pv, ok := m.ViewNamed(Project); ok {
 		if s, ok := pv.(ProjectShower); ok {
@@ -394,75 +431,106 @@ func (v *ProjectsView) runDoctor(m *Model) tea.Cmd {
 		return nil
 	}
 	v.checking, v.asked = true, true
+	v.hookNotes = nil
 	m.Inform("Checking what Focus needs…")
 	return v.loadConfig(true)
 }
 
-// installHooks works out the hooks change, then shows it and asks, as
-// focus hooks install does (FR-044).
+// installHooks works out the hooks changes, then shows and asks for each
+// agent's in turn, as focus hooks install does (FR-044).
 func (v *ProjectsView) installHooks(m *Model) tea.Cmd {
-	work := v.opts.HooksPatch
+	work := v.opts.HookOffers
 	if work == nil {
 		m.Inform("Run focus hooks install to add Focus's hooks")
 		return nil
 	}
-	return func() tea.Msg { return hooksWorked{patch: work()} }
+	v.hookNotes, v.showWarnings = nil, false
+	m.Inform("Finding the agents on this Mac…")
+	return func() tea.Msg {
+		offers, err := work()
+		return hooksWorked{offers: offers, err: err}
+	}
 }
 
-// askHooks shows the change in the panel and asks on the input line. Only
-// y or yes is a yes; anything else, or Esc, declines.
-func (v *ProjectsView) askHooks(m *Model, p agent.SettingsPatch) tea.Cmd {
-	if p.Err != nil {
-		// With no file, as when Focus can't find its own binary, there is
-		// no file to name.
-		if p.File == "" {
-			m.Fail(fmt.Sprintf("%v. Focus changed nothing.", p.Err))
-		} else {
-			m.Fail(fmt.Sprintf("%v. Focus left %s as it is.", p.Err, p.File))
-		}
-		return nil
+// askHooks shows the next change at or after offers[i] in the panel and asks
+// for it on the input line. accepted holds the answers so far. Only y or yes
+// is a yes. Nothing is written until every agent's change has its answer, so
+// Esc, which stops the install, leaves every file as it is.
+func (v *ProjectsView) askHooks(m *Model, offers []core.HookOffer, accepted []bool, i int) tea.Cmd {
+	v.hooks = nil
+	for i < len(offers) && !offers[i].Asks() {
+		i++
 	}
-	if !p.Changed() {
-		m.Inform(p.Summary)
-		return v.loadConfig(true)
+	if i == len(offers) {
+		return func() tea.Msg { return applyHooks(offers, accepted) }
 	}
-	v.hooks = &p
-	decline := func(m *Model) {
-		v.hooks = nil
-		m.Fail(core.HooksDeclined)
-	}
+	v.hooks = &offers[i]
 	return m.StartInput(Prompt{
-		Label: "Add Focus's hooks? [y/N] ",
+		Label: offers[i].Question() + " [y/N] ",
 		OnSubmit: func(m *Model, text string) tea.Cmd {
 			switch strings.ToLower(strings.TrimSpace(text)) {
 			case "y", "yes":
-			default:
-				decline(m)
-				return nil
+				accepted[i] = true
 			}
-			v.hooks = nil
-			return func() tea.Msg {
-				backup, err := p.Backup()
-				if err != nil {
-					return hooksDone{patch: p, err: fmt.Errorf("couldn't save a backup of %s, so Focus left it as it is: %w", p.File, err)}
-				}
-				if err := p.Write(); err != nil {
-					return hooksDone{patch: p, err: fmt.Errorf("couldn't write %s: %w", p.File, err)}
-				}
-				return hooksDone{patch: p, backup: backup}
-			}
+			return v.askHooks(m, offers, accepted, i+1)
 		},
-		OnCancel: decline,
+		OnCancel: func(m *Model) {
+			v.hooks = nil
+			var notes []string
+			for _, o := range offers {
+				if o.Asks() {
+					notes = append(notes, o.Declined())
+				}
+			}
+			v.hookNotes = notes
+			m.Fail(strings.Join(notes, " "))
+		},
 	})
 }
 
+// applyHooks makes the accepted changes, and says how each offer went.
+func applyHooks(offers []core.HookOffer, accepted []bool) hooksDone {
+	var done hooksDone
+	asked, yes := 0, 0
+	for i, o := range offers {
+		if o.Asks() {
+			asked++
+		}
+		switch {
+		case !o.Asks():
+			text, failed := o.Note()
+			done.notes = append(done.notes, text)
+			done.failed = done.failed || failed
+		case !accepted[i]:
+			done.notes = append(done.notes, o.Declined())
+			done.failed = true
+		default:
+			yes++
+			did, err := o.Apply()
+			if err != nil {
+				did, done.failed = []string{err.Error()}, true
+			}
+			done.notes = append(done.notes, did...)
+		}
+	}
+	done.declined = asked > 0 && yes == 0
+	return done
+}
+
 // above draws what sits over the projects: the change waiting for an
-// answer, the checks' problems, and the config's state when it has no
-// projects to show.
+// answer, how the last hooks install went, the checks' problems, and the
+// config's state when it has no projects to show.
 func (v *ProjectsView) above(width, _ int) string {
 	var blocks [][]string
 	if v.hooks != nil {
-		blocks = append(blocks, strings.Split(v.hooks.Summary, "\n"))
+		blocks = append(blocks, strings.Split(v.hooks.Patch.Summary, "\n"))
+	}
+	if len(v.hookNotes) > 0 {
+		var lines []string
+		for _, n := range v.hookNotes {
+			lines = append(lines, wrapItem(styles.muted.Render("•")+" ", n, width)...)
+		}
+		blocks = append(blocks, lines)
 	}
 	if ps := v.problems(); len(ps) > 0 {
 		blocks = append(blocks, v.problemLines(ps, width))
@@ -489,7 +557,11 @@ func (v *ProjectsView) above(width, _ int) string {
 }
 
 func (v *ProjectsView) problemLines(ps []core.Check, width int) []string {
-	lines := []string{styles.blocked.Render("Focus is missing something it needs:")}
+	title := "Focus is missing something it needs:"
+	if countMissing(ps) == 0 {
+		title = nothingMissing(len(ps)) + ":"
+	}
+	lines := []string{styles.blocked.Render(title)}
 	for _, c := range ps {
 		mark := styles.failure.Render("✗")
 		if c.Status == core.CheckWarning {
@@ -503,7 +575,7 @@ func (v *ProjectsView) problemLines(ps []core.Check, width int) []string {
 		if c.Fix != "" {
 			lines = append(lines, wrapItem("  ", styles.muted.Render("fix: ")+c.Fix, width)...)
 		}
-		if strings.HasSuffix(c.Name, core.CheckHooksSuffix) && c.Status == core.CheckMissing && v.opts.HooksPatch != nil {
+		if strings.HasSuffix(c.Name, core.CheckHooksSuffix) && c.Status == core.CheckMissing && v.opts.HookOffers != nil {
 			lines = append(lines, wrapItem("  ", styles.muted.Render("or press ")+"H"+styles.muted.Render(" to add them now"), width)...)
 		}
 	}

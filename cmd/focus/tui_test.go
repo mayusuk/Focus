@@ -143,20 +143,27 @@ func TestActionLogIgnoresAFileItCannotWrite(t *testing.T) {
 	actionLog(filepath.Join(t.TempDir(), "no-such-dir", "actions.log"))("down")
 }
 
-// TestTUIHooksPatch: the TUI's hooks offer is focus hooks install's
-// change, and says so when Focus can't find its own path.
-func TestTUIHooksPatch(t *testing.T) {
+// TestTUIHookOffers: the TUI's hooks offer is focus hooks install's
+// changes, one for each agent, and says so when Focus can't find its own path.
+func TestTUIHookOffers(t *testing.T) {
 	file := settingsHome(t, "")
 	a, _, _ := testApp("")
 	a.focusBin = func() (string, error) { return testFocusBin, nil }
-	p := a.hooksPatch()
-	if p.Err != nil || p.File != file || !p.Changed() || !strings.Contains(p.Summary, "Focus adds its hooks to "+file) {
-		t.Errorf("hooksPatch = %+v, want the install's change to %s", p, file)
+	a.runCmd = agentsOnPath(t, "claude", "codex")
+	offers, err := a.hookOffers()
+	if err != nil || len(offers) != 2 {
+		t.Fatalf("hookOffers = %+v, %v; want one for each agent", offers, err)
+	}
+	for i, want := range []struct{ label, file, trust string }{
+		{"Claude Code", file, ""}, {"Codex", codexHooks(t, ""), trustMessage},
+	} {
+		if o := offers[i]; o.Label != want.label || o.Patch.File != want.file || o.TrustStep != want.trust || !o.Asks() {
+			t.Errorf("offer %d = %+v, want the install's change to %s", i, o, want.file)
+		}
 	}
 	a.focusBin = func() (string, error) { return "", os.ErrNotExist }
-	p = a.hooksPatch()
-	if p.Err == nil || !strings.Contains(p.Err.Error(), "can't tell where this focus binary is") || p.Changed() {
-		t.Errorf("hooksPatch without a path = %+v, want an error and no change", p)
+	if offers, err = a.hookOffers(); err == nil || !strings.Contains(err.Error(), "can't tell where this focus binary is") || offers != nil {
+		t.Errorf("hookOffers without a path = %+v, %v; want an error and no offer", offers, err)
 	}
 }
 
