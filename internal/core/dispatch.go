@@ -188,10 +188,17 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (Dispatc
 	workRepo := sessionRepo(repo, t)
 	firstPrompt := wf.Render(workflowTicket(t, workRepo, worksElsewhere(sessions, workRepo)), req.Note)
 
-	// 4. The worktree, on a branch no one has used.
+	// 4. The worktree, on a branch no one has used. A session cleaned up or
+	// removed may have taken its branch with it, but not the pull request,
+	// which GitHub finds by the branch's name: a new session under that name
+	// would be Done as soon as it was idle (rule 3).
 	var out Dispatched
 	wsRepo := workspace.RepoFrom(p, repo)
-	branch, err := d.Workspaces.BranchName(wsRepo, t.Number)
+	used, err := d.Store.UsedBranches(ctx, workRepo)
+	if err != nil {
+		return Dispatched{}, err
+	}
+	branch, err := d.Workspaces.BranchName(wsRepo, t.Number, used...)
 	switch {
 	case errors.Is(err, workspace.ErrStale):
 		out.Warnings = append(out.Warnings, "chose the branch name without asking origin: "+err.Error())
@@ -223,6 +230,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (Dispatc
 		BaseBranch:     repo.Base,
 		Finish:         string(wf.Finish),
 	}
+	// Stored but not started yet, the session can be neither archived nor
+	// removed: the agent would start all the same.
+	defer lockSession(s.ID)()
 	if _, err := d.Store.InsertSession(ctx, s); err != nil {
 		return out, fmt.Errorf("store the session (its worktree %s is kept): %w", wt.Path, err)
 	}
