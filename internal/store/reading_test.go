@@ -7,6 +7,7 @@ import (
 	"errors"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -84,6 +85,48 @@ func TestMigrationFromVersion1KeepsSessions(t *testing.T) {
 	}
 	if got.State != "working" || got.Waiting != nil || got.Finish != "" {
 		t.Errorf("migrated session: state %q, waiting %q, finish %q; want working and the new columns empty", got.State, got.Waiting, got.Finish)
+	}
+}
+
+// TestMigrationFromPhase1KeepsTheUIRow: a Phase 1 database (version 5)
+// with a running TUI's row keeps it, with the new fields empty, unknown
+// focus reporting and no front source, which is never in front.
+func TestMigrationFromPhase1KeepsTheUIRow(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "focus.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queries := append([]string(nil), migrations[:5]...)
+	queries = append(queries,
+		`PRAGMA user_version = 5`,
+		`INSERT INTO ui (id, pid, heartbeat, front) VALUES (1, 4242, `+strconv.FormatInt(t0.UnixNano(), 10)+`, 1)`,
+	)
+	for _, q := range queries {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%.40s: %v", q, err)
+		}
+	}
+	db.Close()
+
+	s := open(t, path)
+	if got := pragma[int](t, s, "user_version"); got != SchemaVersion() {
+		t.Errorf("user_version = %d, want %d", got, SchemaVersion())
+	}
+	got, err := s.GetUI(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := UI{PID: 4242, Heartbeat: t0, FocusReporting: FocusReportingUnknown, Front: true}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("migrated ui row = %+v\nwant %+v", got, want)
+	}
+	if got.InFront(t0, time.Second) {
+		t.Error("a migrated row with no front source counts as in front")
+	}
+	// The TUI's next writes work on the migrated row.
+	if ok, err := s.SetFront(ctx, 4242, true, FrontFocusEvent); err != nil || !ok {
+		t.Errorf("SetFront on the migrated row = %v, %v", ok, err)
 	}
 }
 

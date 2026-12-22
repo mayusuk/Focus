@@ -57,6 +57,14 @@ func TestEveryWriteBumpsTheCounterOnce(t *testing.T) {
 			return err
 		}},
 		{"PutUI", 1, func() error { return s.PutUI(ctx, UI{PID: 1}) }},
+		{"Beat", 1, func() error { return wantOK(s.Beat(ctx, 1, t0.Add(time.Second))) }},
+		{"SetFront", 1, func() error { return wantOK(s.SetFront(ctx, 1, true, FrontFocusEvent)) }},
+		{"SetFront, new source", 1, func() error { return wantOK(s.SetFront(ctx, 1, true, FrontTmux)) }},
+		{"SetFocusReporting", 1, func() error { return wantOK(s.SetFocusReporting(ctx, 1, FocusReportingYes)) }},
+		{"SetFront, same state", 0, func() error { return wantNotOK(s.SetFront(ctx, 1, true, FrontTmux)) }},
+		{"SetFocusReporting, same", 0, func() error { return wantNotOK(s.SetFocusReporting(ctx, 1, FocusReportingYes)) }},
+		{"SetFront, another pid", 0, func() error { _, err := s.SetFront(ctx, 2, false, FrontEditor); return wantNotFound(err) }},
+		{"Beat, another pid", 0, func() error { return wantNotOK(s.Beat(ctx, 2, t0)) }},
 		{"ClearUI", 1, func() error { return wantOK(s.ClearUI(ctx, 1)) }},
 
 		// Reads.

@@ -340,6 +340,109 @@ func TestHookPaneDied(t *testing.T) {
 	}
 }
 
+// ui returns the TUI's record, failing when there is none.
+func (h *home) ui() store.UI {
+	h.t.Helper()
+	st := h.open()
+	defer st.Close()
+	u, err := st.GetUI(context.Background())
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return u
+}
+
+// TestHookClientFocus: tmux's client-focus hooks record the TUI's front
+// state, with source tmux, when the client's tty is the TUI's, and change
+// nothing for another client (plan decision 8).
+func TestHookClientFocus(t *testing.T) {
+	h := newHome(t)
+	st := h.open()
+	if err := st.PutUI(context.Background(), store.UI{PID: 4242, TTY: "/dev/ttys003",
+		Front: true, FrontSource: store.FrontFocusEvent}); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+
+	hook := func(event, tty string) {
+		t.Helper()
+		a, stdout, stderr := testApp("")
+		if code := a.run([]string{"hook", "tmux", event, tty}); code != 0 {
+			t.Fatalf("%s %s: exit %d, stderr %q", event, tty, code, stderr)
+		}
+		if stdout.Len()+stderr.Len() != 0 {
+			t.Errorf("%s %s printed %q %q, want nothing", event, tty, stdout, stderr)
+		}
+	}
+	front := func(want bool, src store.FrontSource) {
+		t.Helper()
+		if u := h.ui(); u.Front != want || u.FrontSource != src || u.PID != 4242 || u.TTY != "/dev/ttys003" {
+			t.Errorf("ui row = %+v, want front %v from %q", u, want, src)
+		}
+	}
+
+	hook("client-focus-out", "/dev/ttys003")
+	front(false, store.FrontTmux)
+	hook("client-focus-in", "/dev/ttys003")
+	front(true, store.FrontTmux)
+
+	// The same state again, and another client's focus, write nothing.
+	before := h.changes()
+	hook("client-focus-in", "/dev/ttys003")
+	hook("client-focus-out", "/dev/ttys009")
+	front(true, store.FrontTmux)
+	if after := h.changes(); after != before {
+		t.Errorf("the store changed (%d to %d)", before, after)
+	}
+
+	lines := h.logLines()
+	want := []string{
+		"hook tmux event=client-focus-out tty=/dev/ttys003 outcome=behind",
+		"hook tmux event=client-focus-in tty=/dev/ttys003 outcome=front",
+		"hook tmux event=client-focus-in tty=/dev/ttys003 outcome=front,unchanged",
+		"hook tmux event=client-focus-out tty=/dev/ttys009 outcome=other-client",
+	}
+	if len(lines) != len(want) {
+		t.Fatalf("log %q, want %d lines", lines, len(want))
+	}
+	for i, w := range want {
+		if !strings.Contains(lines[i], w) {
+			t.Errorf("log line %d = %q, want %q", i, lines[i], w)
+		}
+	}
+
+	// With no TUI, nothing is recorded.
+	st = h.open()
+	if _, err := st.ClearUI(context.Background(), 4242); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	before = h.changes()
+	hook("client-focus-in", "/dev/ttys003")
+	if after := h.changes(); after != before {
+		t.Errorf("with no TUI, the store changed (%d to %d)", before, after)
+	}
+	if lines := h.logLines(); !strings.Contains(lines[len(lines)-1], "outcome=no-tui") {
+		t.Errorf("last log line %q, want outcome=no-tui", lines[len(lines)-1])
+	}
+}
+
+// TestHookClientFocusWithNoDatabase: with no database the hook creates
+// nothing, not even the data directory.
+func TestHookClientFocusWithNoDatabase(t *testing.T) {
+	h := newHome(t)
+	a, stdout, stderr := testApp("")
+	if code := a.run([]string{"hook", "tmux", "client-focus-in", "/dev/ttys003"}); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	if stdout.Len()+stderr.Len() != 0 {
+		t.Errorf("printed %q %q, want nothing", stdout, stderr)
+	}
+	if _, err := os.Stat(h.dir); !os.IsNotExist(err) {
+		t.Errorf("the data directory was created (%v)", err)
+	}
+}
+
 func TestDone(t *testing.T) {
 	h := newHome(t, focusSession("fs-1", config.FinishDone))
 	a, stdout, _ := testApp("")

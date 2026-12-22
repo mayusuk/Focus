@@ -16,8 +16,8 @@ var configTemplate = template.Must(template.New("tmux.conf").Parse(configText))
 
 // Settings are what the rendered config depends on.
 type Settings struct {
-	// Focus is the absolute path of the focus binary, which the status bar
-	// and the pane-died hook run.
+	// Focus is the absolute path of the focus binary, which the status bar,
+	// the pane-died hook and the client-focus hooks run.
 	Focus string
 	// DetachWindowMS is how soon a second Ctrl-C must follow the first to
 	// detach ([attached] detach_window_ms).
@@ -50,6 +50,10 @@ func RenderConfig(s Settings) (string, error) {
 	// run-shell expand formats), then sh -c.
 	focus := formatEscape(shellQuote(s.Focus))
 	paneDied := focus + " hook tmux pane-died '#{session_name}' '#{pane_dead_status}' '#{pane_dead_signal}'"
+	// The client-focus-* hooks carry the client's tty, which is the TUI's
+	// when the TUI's terminal is attached (FINDINGS, internal/host/tmux).
+	focusIn := focus + " hook tmux client-focus-in '#{client_tty}'"
+	focusOut := focus + " hook tmux client-focus-out '#{client_tty}'"
 
 	var b strings.Builder
 	err = configTemplate.Execute(&b, struct {
@@ -57,6 +61,8 @@ func RenderConfig(s Settings) (string, error) {
 		WindowMS    int
 		DetachKey   string
 		PaneDied    string
+		FocusIn     string
+		FocusOut    string
 	}{
 		StatusRight: tmuxQuote("#(" + focus + " status)"),
 		WindowMS:    s.DetachWindowMS,
@@ -64,6 +70,8 @@ func RenderConfig(s Settings) (string, error) {
 		// The hook's value is a tmux command, parsed when the hook runs, so
 		// run-shell's argument is quoted once for it and once for this file.
 		PaneDied: tmuxQuote("run-shell -b " + tmuxQuote(paneDied)),
+		FocusIn:  tmuxQuote("run-shell -b " + tmuxQuote(focusIn)),
+		FocusOut: tmuxQuote("run-shell -b " + tmuxQuote(focusOut)),
 	})
 	return b.String(), err
 }

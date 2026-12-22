@@ -32,7 +32,7 @@ const SessionEnv = core.SessionEnv
 // maxPayload bounds a hook payload read from stdin.
 const maxPayload = 64 << 20
 
-const hookUsage = "usage: focus hook claude | focus hook tmux pane-died <session> <status> <signal>"
+const hookUsage = "usage: focus hook claude | focus hook tmux pane-died <session> <status> <signal> | focus hook tmux client-focus-in|client-focus-out <client tty>"
 
 // hookCommand is focus hook: it records what an agent's or tmux's hook
 // reports, checks the finish signal when the event calls for it, and
@@ -43,6 +43,8 @@ func (a *app) hookCommand(args []string) int {
 		return a.hookClaude()
 	case len(args) == 5 && args[0] == "tmux" && args[1] == "pane-died":
 		return a.hookPaneDied(args[2], args[3], args[4])
+	case len(args) == 3 && args[0] == "tmux" && (args[1] == clientFocusIn || args[1] == clientFocusOut):
+		return a.hookClientFocus(args[1], args[2])
 	}
 	fmt.Fprintln(a.stderr, hookUsage)
 	return exitError
@@ -57,9 +59,12 @@ type run struct {
 	event   string
 	logPath string
 	// request and outcome are a held permission request's ID, and what
-	// became of it: held, allow, deny, or released and why.
+	// became of it: held, allow, deny, or released and why. For a
+	// client-focus hook, outcome is what it recorded.
 	request string
 	outcome string
+	// tty is the tmux client's tty, for a client-focus hook.
+	tty string
 	// quiet keeps a failure to write the log off stderr, for focus status,
 	// whose stderr tmux shows nowhere and which must print nothing there.
 	quiet bool
@@ -217,6 +222,67 @@ func (a *app) hookPaneDied(id, status, signal string) int {
 	return exitOK
 }
 
+// The tmux hooks that say the attached terminal's window gained or lost
+// focus.
+const (
+	clientFocusIn  = "client-focus-in"
+	clientFocusOut = "client-focus-out"
+)
+
+// hookClientFocus is focus hook tmux client-focus-in and client-focus-out,
+// which Focus's tmux server runs when the terminal window a client is
+// attached from comes to the front or goes behind, with the client's tty.
+// When that tty is the running TUI's, as while the TUI's terminal is
+// attached to a session, it records whether the TUI is in front, with
+// source tmux (plan decision 8). Another client, or no TUI, changes
+// nothing. With no database it does nothing at all, creating nothing.
+func (a *app) hookClientFocus(event, tty string) int {
+	r := &run{a: a, start: a.now(), command: "hook tmux", event: event, tty: tty}
+	paths, err := config.DefaultPaths()
+	if err != nil {
+		return r.fail(paths, err)
+	}
+	if _, err := os.Stat(paths.DB()); errors.Is(err, fs.ErrNotExist) {
+		return exitOK
+	}
+	ctx := context.Background()
+	st, err := store.Open(ctx, paths.DB())
+	if err != nil {
+		return r.fail(paths, fmt.Errorf("open the store: %w", err))
+	}
+	defer st.Close()
+	r.logPath = paths.Log()
+	u, err := st.GetUI(ctx)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		r.outcome = "no-tui"
+	case err != nil:
+		return r.fail(paths, fmt.Errorf("read the TUI's record: %w", err))
+	case u.TTY == "" || u.TTY != tty:
+		r.outcome = "other-client"
+	default:
+		front := event == clientFocusIn
+		changed, err := st.SetFront(ctx, u.PID, front, store.FrontTmux)
+		if errors.Is(err, store.ErrNotFound) {
+			// The TUI quit, or another took its place, since the read.
+			r.outcome = "no-tui"
+			break
+		}
+		if err != nil {
+			return r.fail(paths, err)
+		}
+		r.outcome = "behind"
+		if front {
+			r.outcome = "front"
+		}
+		if !changed {
+			r.outcome += ",unchanged"
+		}
+	}
+	r.log(core.Result{}, nil)
+	return exitOK
+}
+
 // done is focus done, which a workflow's prompt tells the agent to run as
 // its last step, for the done finish signal.
 func (a *app) done() int {
@@ -292,6 +358,9 @@ func (r *run) log(res core.Result, err error) {
 	}
 	if r.event != "" {
 		fmt.Fprintf(&b, " event=%s", quote(r.event))
+	}
+	if r.tty != "" {
+		fmt.Fprintf(&b, " tty=%s", quote(r.tty))
 	}
 	if r.request != "" {
 		fmt.Fprintf(&b, " request=%s", quote(r.request))
