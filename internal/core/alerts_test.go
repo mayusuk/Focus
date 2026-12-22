@@ -460,6 +460,36 @@ func TestANotifierThatFailsOrHangs(t *testing.T) {
 	}
 }
 
+// TestARepostThatHangsNamesTheWholeLimit: a post made again, for a session
+// that joined meanwhile, has less than the limit left, and the log still
+// names the limit.
+func TestARepostThatHangsNamesTheWholeLimit(t *testing.T) {
+	f := newAlertFixture(t)
+	f.add("s1", 1, "")
+	f.add("s2", 2, "")
+	hang := make(chan struct{})
+	t.Cleanup(func() { close(hang) })
+	other := &Hook{Store: f.st, Now: f.clock.Now} // another process, whose own post doesn't matter here
+	f.notes.before = func(n int) error {
+		if n > 0 {
+			<-hang
+			return errors.New("late")
+		}
+		time.Sleep(20 * time.Millisecond) // uses up some of the limit
+		if _, err := other.Agent(ctx, "s2", stop("Which?")); err != nil {
+			return err
+		}
+		_, err := f.st.StartNotification(ctx, "s2", f.clock.Now(), AlertGroupWindow)
+		return err
+	}
+	f.hook.Alerts.postTimeout = time.Second
+	f.on("s1", stop("Which?"))
+	f.wantPosts("the first post", "demo · #1")
+	if len(f.errs) != 1 || !strings.Contains(f.errs[0], "wasn't posted within 1s") {
+		t.Errorf("logged %q, want one line that names the 1s limit", f.errs)
+	}
+}
+
 // TestAClickThatCantBeMadeStillNotifies.
 func TestAClickThatCantBeMadeStillNotifies(t *testing.T) {
 	f := newAlertFixture(t)

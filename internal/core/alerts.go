@@ -170,7 +170,7 @@ func (a *Alerts) post(ctx context.Context) error {
 	}
 	for {
 		if n, ok := alertFor(NeedYou(g.Members)); ok {
-			if err := a.send(n, time.Until(deadline)); err != nil {
+			if err := a.send(n, deadline, timeout); err != nil {
 				return fmt.Errorf("notify: %w", err)
 			}
 		}
@@ -188,8 +188,10 @@ func (a *Alerts) post(ctx context.Context) error {
 	}
 }
 
-// send posts n, waiting for the notifier for at most timeout.
-func (a *Alerts) send(n alert, timeout time.Duration) error {
+// send posts n, waiting for the notifier until deadline. When that passes, the
+// error names limit, the time post had in all: what was left of it for this
+// post varies, and means nothing in the log.
+func (a *Alerts) send(n alert, deadline time.Time, limit time.Duration) error {
 	click := ""
 	if a.Click != nil {
 		var err error
@@ -200,13 +202,13 @@ func (a *Alerts) send(n alert, timeout time.Duration) error {
 	}
 	sent := make(chan error, 1)
 	go func() { sent <- a.Notifier.Notify(a.Group, n.title, n.body, click) }()
-	t := time.NewTimer(timeout)
+	t := time.NewTimer(time.Until(deadline))
 	defer t.Stop()
 	select {
 	case err := <-sent:
 		return err
 	case <-t.C:
-		return fmt.Errorf("the notification wasn't posted within %v", timeout.Round(time.Millisecond))
+		return fmt.Errorf("the notification wasn't posted within %v", limit)
 	}
 }
 
