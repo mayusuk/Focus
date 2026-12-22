@@ -17,12 +17,14 @@ import (
 	"testing"
 	"time"
 
+	agentpkg "github.com/mayusuk/focus/internal/agent"
 	"github.com/mayusuk/focus/internal/agent/claude"
+	"github.com/mayusuk/focus/internal/agent/codex"
 )
 
 // The test binary plays three parts. Run with asAgentEnv set, it is the
-// fake agent. Run as "<binary> hook claude", the command Focus's installed
-// hooks run, it is the recording hook. Run as "<binary> done", it stands in
+// fake agent. Run as "<binary> hook claude" or "hook codex", the commands
+// Focus's installed hooks run, it is the recording hook. Run as "<binary> done", it stands in
 // for `focus done`. The hook and focus done check their arguments first,
 // since they inherit the agent's environment.
 const (
@@ -38,7 +40,7 @@ const (
 
 func TestMain(m *testing.M) {
 	switch {
-	case len(os.Args) == 3 && os.Args[1] == "hook" && os.Args[2] == "claude":
+	case len(os.Args) == 3 && os.Args[1] == "hook" && (os.Args[2] == "claude" || os.Args[2] == "codex"):
 		os.Exit(hookMain())
 	case len(os.Args) == 2 && os.Args[1] == "done" && os.Getenv(recordEnv) != "":
 		os.Exit(writeRecord(record{Args: os.Args[1:]}))
@@ -123,7 +125,10 @@ func hookMain() int {
 	if r.event() != "PermissionRequest" {
 		return 0
 	}
-	d := &claude.Driver{}
+	var d agentpkg.AgentDriver = &claude.Driver{}
+	if os.Args[2] == "codex" {
+		d = &codex.Driver{}
+	}
 	mode := os.Getenv(permissionEnv)
 	switch {
 	case mode == "allow":

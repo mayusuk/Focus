@@ -89,3 +89,11 @@ These are the planner's choices. The owner should check them, and in particular 
     - **The TUI's `$TMUX_TMPDIR` is in the `ui` row** (migration 8). It decides where tmux looks for the server's socket, and a click's environment doesn't have it, so without it the detach would find no server and take that as no client. `focus open` runs tmux with the recorded value in place of its own.
     - **`focus --open` never opens a window.** The lock, not the heartbeat, tells it that Focus is running, so a TUI with a stale heartbeat (just after the Mac wakes, say) gets the request instead of windows opening one another.
     - **A failed raise exits 1** after the request is written, and is in `focus.log`; terminal-notifier ignores the status.
+20. **Fake Codex details (`fakeagent-codex`).** These came up while building Codex mode in `test/fakeagent`. Its package comment describes the mode in full. It follows the `codex` package's reading of Codex, so it can't confirm that reading; the owner's R1 check does.
+    - **Choosing the mode:** the name `codex` (a symlink, or a stub that runs `exec -a codex`), or `--agent codex` as the first arguments. A stub that runs plain `exec fakeagent "$@"` changes the name, so it needs the flag.
+    - **Limits send only a failed PostModelRequest,** with no Stop after it, since whether Codex runs Stop after a failed request is unconfirmed. `limit server_error` is a dropped stream, which `ParseHook` gives no kind, so Focus shows the session as Working after it. PostModelRequest isn't sent for requests that succeed.
+    - **SIGINT sends Interrupt only during a turn,** which lasts until the hooks of its Stop or failed PostModelRequest have finished. Between turns it sends nothing, where the fake Claude Code always sends its idle prompt.
+    - **Tools take Codex's names:** a script's Write and Edit are sent as `apply_patch`, and Read as Bash.
+    - **An answer that sets a field Codex reserves** (`updatedInput`, `updatedPermissions`, `interrupt`) counts as no answer, so the fake's own dialog shows.
+    - **Transcripts stay out of the real `~/.codex`:** they go in `$CODEX_HOME/sessions`, or else beside the `FAKEAGENT_SETTINGS` file, and in `~/.codex` only when neither is set.
+    - **`nohooks` is a script step,** in both modes. As the first step it stands for untrusted hooks (R6).
