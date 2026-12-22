@@ -2,6 +2,7 @@ package tui
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -18,6 +19,9 @@ type Terminal struct {
 	TTY string
 	// ITermSession is iTerm2's session UUID, empty outside iTerm2.
 	ITermSession string
+	// TmuxTmpDir is $TMUX_TMPDIR, the folder of the tmux sockets the TUI's
+	// tmux commands use, as an absolute path. Empty when unset.
+	TmuxTmpDir string
 }
 
 // Terminal programs as $TERM_PROGRAM names them.
@@ -45,6 +49,13 @@ func DetectTerminal(getenv func(string) string, files ...*os.File) Terminal {
 		// macOS gives an app's children its bundle ID.
 		BundleID:     getenv("__CFBundleIdentifier"),
 		ITermSession: ITermSessionUUID(getenv),
+	}
+	if dir := getenv("TMUX_TMPDIR"); dir != "" {
+		// focus open uses it from another working directory.
+		if abs, err := filepath.Abs(dir); err == nil {
+			dir = abs
+		}
+		t.TmuxTmpDir = dir
 	}
 	if t.BundleID == "" {
 		t.BundleID = bundleIDs[t.Program]

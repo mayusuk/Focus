@@ -127,6 +127,9 @@ type Model struct {
 	focusAnswered   bool
 	focusWait       time.Duration
 	frontW, reportW *uiWriter
+	// away is when an editor last had the terminal. The TUI could take no
+	// open request then, so that time doesn't age one (RunEditor).
+	away store.Away
 }
 
 // message is the status line's message: a confirmation, or an error.
@@ -315,6 +318,10 @@ type readDone struct {
 	view      ViewID
 	data      any
 	viewErr   error
+	// asked is what focus open asked of the TUI, claimed by this read, and
+	// askErr a failure to read it.
+	asked  []asked
+	askErr error
 }
 
 // reload reads the counts and the current view's data whether or not the
@@ -331,7 +338,7 @@ func (m *Model) readStore(force, tick bool) tea.Cmd {
 		}
 		return nil
 	}
-	last, known := m.changes, m.read
+	last, known, away := m.changes, m.read, m.away
 	v := m.Current()
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
@@ -347,6 +354,7 @@ func (m *Model) readStore(force, tick bool) tea.Cmd {
 			out.unchanged = true
 			return out
 		}
+		out.asked, out.askErr = takeAsked(ctx, st, m.now(), away)
 		out.totals, out.countsErr = core.Counts(ctx, st)
 		out.data, out.viewErr = v.Load(ctx, st)
 		return out
@@ -409,7 +417,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.readStore(false, true)
 	case readDone:
-		return m, m.applyRead(msg)
+		cmd := m.applyRead(msg)
+		return m, tea.Batch(cmd, m.answer(msg))
 	case tea.KeyPressMsg:
 		return m, m.key(msg)
 	case tea.PasteMsg:
@@ -525,10 +534,7 @@ func (m *Model) typeKey(msg tea.KeyPressMsg) tea.Cmd {
 	p := m.input
 	switch msg.String() {
 	case "esc", "ctrl+c":
-		m.input, m.mode = nil, Normal
-		if p.OnCancel != nil {
-			p.OnCancel(m)
-		}
+		m.cancelInput()
 		return nil
 	case "enter":
 		m.input, m.mode = nil, Normal
@@ -550,6 +556,19 @@ func (m *Model) typeKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	return m.edit(msg)
+}
+
+// cancelInput leaves Insert mode as Esc does, dropping the text typed. In
+// Normal mode it does nothing.
+func (m *Model) cancelInput() {
+	p := m.input
+	if p == nil {
+		return
+	}
+	m.input, m.mode = nil, Normal
+	if p.OnCancel != nil {
+		p.OnCancel(m)
+	}
 }
 
 // edit passes a key or a paste to the text input.

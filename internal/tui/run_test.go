@@ -57,7 +57,8 @@ func TestRun(t *testing.T) {
 	in, keys := io.Pipe()
 	bg := &fakeBackground{}
 	done := make(chan error, 1)
-	term := Terminal{Program: "iTerm.app", BundleID: "com.googlecode.iterm2", TTY: "/dev/ttys003", ITermSession: testUUID}
+	term := Terminal{Program: "iTerm.app", BundleID: "com.googlecode.iterm2", TTY: "/dev/ttys003", ITermSession: testUUID,
+		TmuxTmpDir: "/Users/dev/.tmux"}
 	go func() {
 		done <- Run(ctx, RunOptions{
 			Options:        Options{Store: st},
@@ -89,7 +90,7 @@ func TestRun(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	if first.TermProgram != term.Program || first.TermBundleID != term.BundleID || first.TTY != term.TTY ||
-		first.ITermSession != term.ITermSession {
+		first.ITermSession != term.ITermSession || first.TmuxTmpDir != term.TmuxTmpDir {
 		t.Errorf("ui row at start = %+v, want the terminal %+v", first, term)
 	}
 	if first.Front || first.FrontSource != store.FrontNone {

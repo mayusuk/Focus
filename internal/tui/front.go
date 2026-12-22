@@ -181,21 +181,37 @@ func (m *Model) recordFocusReporting(r store.FocusReporting) tea.Cmd {
 // the editor exits, the TUI's own front state from before is put back,
 // before the terminal is handed back: the next focus report, which comes
 // after, then wins.
+//
+// Bubble Tea handles no messages meanwhile, so a click on a notification
+// waits. The time the editor ran is kept in m.away, so that the click still
+// opens its session however long the edit took (FR-039).
 func (m *Model) RunEditor(c *exec.Cmd, done tea.ExecCallback) tea.Cmd {
-	e := &editorExec{cmd: c}
+	// Bubble Tea runs the editor on its event loop, between messages, so the
+	// model can be read and written in before and after.
+	var from time.Time
+	e := &editorExec{
+		cmd:    c,
+		before: func() { from = m.now() },
+		after:  func() { m.away = store.Away{From: from, Until: m.now()} },
+	}
 	if m.recordsUI() {
 		st, pid, w := m.st, m.pid, m.frontW
 		set := func(f frontState) {
-			// Bubble Tea runs the editor on its own goroutine, between
-			// messages, so the model can be read here.
 			n := w.take()
 			w.write(n, func(ctx context.Context) error { //nolint:errcheck // the editor runs whatever the row says
 				_, err := st.SetFront(ctx, pid, f.front, f.source)
 				return err
 			})
 		}
-		e.before = func() { set(frontState{front: false, source: store.FrontEditor}) }
-		e.after = func() { set(m.front) }
+		began, ended := e.before, e.after
+		e.before = func() {
+			began()
+			set(frontState{front: false, source: store.FrontEditor})
+		}
+		e.after = func() {
+			ended()
+			set(m.front)
+		}
 	}
 	return tea.Exec(e, done)
 }
