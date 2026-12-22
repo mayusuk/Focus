@@ -94,7 +94,7 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
 
 19. **Group rows (`tui-group-rows`).** These came up while building `internal/tui/ticket_group.go`.
     - **`h` (or the left arrow) closes a group from one of its sessions,** and selects the group's row. Enter on a session's row peeks, so without it the developer would have to go back up to the group's row first. It is the action `close-group`.
-    - **The panel's pane lists the group's sessions even while the panel is closed.** Enter on that row opens the group, so there it can't open the panel.
+    - **The panel's pane lists the group's sessions even while the panel is closed.** Enter on that row opens the group, so there it can't open the panel. The row looks the same with the panel open or closed, so Esc there closes the panel and, in the same press, clears the filter or goes back.
     - **A session's row in an open group starts its ticket column with the repo,** as in `api #7 Add rate limits`. At 80 columns the repo column doesn't fit, and the rows would otherwise look the same.
     - **A Blocked group shows the reason of its longest-waiting Blocked session.** Its wait is the longest among its Blocked and Failed sessions, so it can be that of a failure.
     - **A session keeps its repo in messages and alerts after its group is down to one.** The alert knows only the session's group ID, and the ticket may still have other sessions.

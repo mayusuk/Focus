@@ -333,6 +333,59 @@ func TestTicketGroupJump(t *testing.T) {
 	})
 }
 
+// TestTicketGroupEsc: a group's row looks the same with the panel open or
+// closed, so one Esc there closes the panel and also clears the filter, or
+// goes back when there is none. On a session's row it only closes the panel.
+func TestTicketGroupEsc(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		key    string // pressed on session api, with the panel open
+		row    string // selected then
+		filter bool
+		view   ViewID // shown after one Esc
+	}{
+		{"group closed with h", "h", "group:g1", false, Projects},
+		{"moved up to the group", "k", "group:g1", false, Projects},
+		{"with a filter", "h", "group:g1", true, Project},
+		{"on a session", "", "session:api", false, Project},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			projects := NewProjectsView(ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1)})
+			v := NewProjectView(ProjectOptions{Now: func() time.Time { return tNow }, PeekEvery: time.Hour})
+			v.ShowProject("api")
+			v.SetConfig(apiConfig(), nil)
+			m := newModel(t, Options{Views: Views(projects, v, nil)})
+			m.Open(Project)
+			data := projectData{project: "api"}
+			for _, s := range groupList() {
+				data.sessions = append(data.sessions, sessionData{session: store.Session{
+					ID: s.id, Project: "api", Repo: s.repo, TicketNumber: s.ticket, GroupID: s.group,
+					State: core.StateName(s.status.State), Reason: core.ReasonName(s.status.Reason), StateSince: tNow.Add(-s.since)}})
+			}
+			v.Show(data)
+			v.setGroupOpen("g1", true)
+			v.list.Select(slices.IndexFunc(v.list.Rows(), func(r Row) bool { return r.Key() == "session:api" }))
+			m.Update(keyMsg("enter"))
+			if tc.key != "" {
+				m.Update(keyMsg(tc.key))
+			}
+			if r, ok := v.list.Selected(); !ok || r.Key() != tc.row || !v.PeekOpen() {
+				t.Fatalf("before Esc: rows %v, selected %v, panel open %v; want %s with the panel open",
+					rowKeys(v), ok && r.Key() == tc.row, v.PeekOpen(), tc.row)
+			}
+			if tc.filter {
+				v.filter = parseFilter("bug")
+				v.setRows()
+			}
+			m.Update(keyMsg("esc"))
+			if v.PeekOpen() || !v.filter.empty() || m.Current().ID() != tc.view {
+				t.Errorf("after one Esc: panel open %v, filter %q, view %s; want it closed, no filter, view %s",
+					v.PeekOpen(), v.filter.text, m.Current().ID(), tc.view)
+			}
+		})
+	}
+}
+
 // TestTicketGroupKeys: on a group's own row, each session key calls nothing
 // and says what to do, and the hints leave them out.
 func TestTicketGroupKeys(t *testing.T) {

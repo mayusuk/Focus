@@ -303,11 +303,14 @@ func (v *ProjectView) Show(data any) {
 }
 
 // Clear closes the peek panel, or else clears an active filter, so Esc
-// does that before it goes back.
+// does that before it goes back. A ticket group's row looks the same with
+// the panel open or closed, so there Esc closes it and carries on.
 func (v *ProjectView) Clear(m *Model) bool {
 	if v.peek.open {
 		v.closePeek()
-		return true
+		if _, ok := v.selectedGroup(); !ok {
+			return true
+		}
 	}
 	if v.filter.empty() {
 		return false
