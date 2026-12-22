@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -43,9 +45,44 @@ func (c *clock) Advance(d time.Duration) {
 	c.t = c.t.Add(d)
 }
 
+// emptyDB is the file of a new focus.db with every migration applied and
+// nothing in it. Nearly every test here opens a database of its own, and
+// migrating each one is slow under -race, so the migrations run once and each
+// test gets a copy. The store package's tests cover the migrations.
+var emptyDB = sync.OnceValues(func() (db []byte, err error) {
+	dir, err := os.MkdirTemp("", "focus-core-db-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
+	path := filepath.Join(dir, "focus.db")
+	s, err := store.Open(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	// Closing the last connection moves the write-ahead log into the file, so
+	// the file alone is the whole database.
+	if err := s.Close(); err != nil {
+		return nil, err
+	}
+	if fi, err := os.Stat(path + "-wal"); err == nil && fi.Size() > 0 {
+		return nil, errors.New("closing the store left a write-ahead log")
+	}
+	return os.ReadFile(path)
+})
+
+// newStore opens an empty store of the test's own.
 func newStore(t *testing.T) *store.Store {
 	t.Helper()
-	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "focus.db"))
+	db, err := emptyDB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "focus.db")
+	if err := os.WriteFile(path, db, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
