@@ -245,6 +245,20 @@ func TestPeekGolden(t *testing.T) {
 	}
 }
 
+// TestPeekCodexGolden snapshots the panel on a Codex session, whose header
+// names it by its label.
+func TestPeekCodexGolden(t *testing.T) {
+	p, v, _, _ := startPeek(t, peekSetup{sessions: append(peekStates(), codexSession)})
+	selectRow(p, v, "session:cx")
+	p.keys("enter")
+	out := p.screen()
+	checkSize(t, out, 120, 30)
+	if text := peekOf(out); !strings.Contains(text, "Blocked: question 6m · Codex\n") {
+		t.Errorf("the header doesn't name Codex:\n%s", text)
+	}
+	golden.RequireEqual(t, out)
+}
+
 // TestPeekShows: what the open panel says for each state, in full: the
 // question, each held request with its keys and the attach hint for more
 // choices (US3.3), the limit and its fix, the unclear hint with focus

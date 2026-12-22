@@ -1,6 +1,6 @@
 ╭──────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────╮
 │ Sessions                                                             ││ Peek                                         │
-│   Needs you (5)                                                      ││ ◆ Blocked: unclear 30m                       │
+│   Needs you (5)                                                      ││ ◆ Blocked: unclear 30m · Claude Code         │
 │   ✗ Failed 2h                    #17 Parse the new hook payload      ││ #16 Retry gh on a 502                        │
 │     Exited (exit status 3): panic: nil map                           ││                                              │
 │ › ◆ Blocked: unclear 30m         #16 Retry gh on a 502               ││ Focus can't tell what the agent is doing.    │

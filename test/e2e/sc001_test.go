@@ -71,14 +71,14 @@ func TestSC001DispatchAnswerAndReviewInOneTerminal(t *testing.T) {
 	// Tab reaches the checks, Shift-Tab goes back, and S sends the failed
 	// check to the agent, which takes the developer back to the session.
 	u.press("tab")
-	u.waitText("S sends the selected failed check to the agent.")
+	u.waitText("S sends the selected failed check to Claude Code.")
 	u.waitText("› ", "lint · CI", "failed")
 	u.press("shift+tab")
-	u.waitGone("S sends the selected failed check to the agent.")
+	u.waitGone("S sends the selected failed check to Claude Code.")
 	u.press("tab")
-	u.waitText("S sends the selected failed check to the agent.")
+	u.waitText("S sends the selected failed check to Claude Code.")
 	u.press("S")
-	u.waitStatus("Sent check lint to the agent")
+	u.waitStatus("Sent check lint to Claude Code")
 	u.waitGone("Diff #7")
 
 	// The diff opens again, and q closes it.

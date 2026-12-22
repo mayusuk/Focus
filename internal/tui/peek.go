@@ -157,6 +157,11 @@ func label(s store.Session) string {
 	return "session " + s.ID
 }
 
+// agentName names a session's agent in messages, as the developer knows it.
+func agentName(s store.Session) string {
+	return orDefault(core.AgentLabel(s.Agent), "the agent")
+}
+
 // refusal says why action doesn't apply to session r in its state, and is
 // empty when it does. The hints leave out what is refused.
 func refusal(action string, r sessionRow) string {
@@ -499,14 +504,18 @@ func (v *ProjectView) peekAbove(width, height int) string {
 	return strings.Join(append(head, body...), "\n")
 }
 
-// peekHeader is the panel's first lines: the session's state with its
-// wait, its ticket, and a blank line.
+// peekHeader is the panel's first lines: the session's state with its wait
+// and its agent, its ticket, and a blank line.
 func peekHeader(r sessionRow, width int) []string {
 	glyph, style := "◐", styles.working
 	if st, ok := r.status(); ok {
 		glyph, style = stateGlyph(st.State)
 	}
-	lines := []string{ansi.Truncate(style.Render(glyph+" "+r.stateText()), width, "…")}
+	state := style.Render(glyph + " " + r.stateText())
+	if name := core.AgentLabel(r.sd.session.Agent); name != "" {
+		state += styles.muted.Render(" · " + name)
+	}
+	lines := []string{ansi.Truncate(state, width, "…")}
 	if t := r.ticketText(); t != "" {
 		lines = append(lines, ansi.Truncate(t, width, "…"))
 	}
