@@ -128,18 +128,32 @@ func (g *Git) untracked(dir string, env []string) ([]string, error) {
 
 // copyIndex replaces dst with a copy of the index at src. A worktree with no
 // index yet leaves dst absent, which git reads as an empty index.
+//
+// The copy keeps the index's modification time. Git compares a file's content
+// when the file changed no earlier than the index was written. Under a newer
+// index it would miss an edit of the same size, made in the same second as
+// git's last write.
 func copyIndex(src, dst string) error {
 	if err := os.Remove(dst); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	data, err := os.ReadFile(src)
+	// Before the read: if git replaces the index in between, the copy's time is
+	// too old, and git only compares more files.
+	fi, err := os.Stat(src)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(dst, data, 0o600)
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(dst, data, 0o600); err != nil {
+		return err
+	}
+	return os.Chtimes(dst, fi.ModTime(), fi.ModTime())
 }
 
 // anyGone says whether any of the files, relative to dir, no longer exists.
