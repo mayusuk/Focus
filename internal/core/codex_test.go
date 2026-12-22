@@ -8,6 +8,7 @@ import (
 
 	"github.com/mayusuk/focus/internal/agent"
 	"github.com/mayusuk/focus/internal/agent/codex"
+	"github.com/mayusuk/focus/internal/codehost"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/rules"
 	"github.com/mayusuk/focus/internal/store"
@@ -105,6 +106,44 @@ func TestNoHooksHintOnceCodexHasRunHooks(t *testing.T) {
 	}
 }
 
+// TestStoreFirstStoresTheStateBeforeTheCheck: with StoreFirst, a hook killed
+// during its finish check has already stored the state without the signal;
+// without it, the old state is still stored. Either way the check's result
+// is stored after it.
+func TestStoreFirstStoresTheStateBeforeTheCheck(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		storeFirst    bool
+		e             agent.Event
+		pr            *codehost.PullRequest
+		err           error
+		during, after rules.Status
+	}{
+		{"a turn's end", true, stop("Which one?"), nil, nil, question, question},
+		{"a turn's end with the signal", true, stop("Opened #24."), openPRWithChecks("abc"), nil, question, ready},
+		{"a turn's end whose check fails", true, stop("Which one?"), nil, codehost.ErrTimeout, question, unclear},
+		{"a clean exit", true, sessionEnd(), nil, nil, stopped, stopped},
+		{"without StoreFirst", false, stop("Which one?"), nil, nil, working, question},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t, config.FinishPR)
+			f.hook.StoreFirst = c.storeFirst
+			f.prompt()
+			f.agent(turnStarted("Work"))
+			f.wantStatus(working)
+			f.host.pr = func(context.Context) (*codehost.PullRequest, error) {
+				f.wantStatus(c.during)
+				return c.pr, c.err
+			}
+			f.agent(c.e)
+			if n := f.host.Calls(); n != 1 {
+				t.Errorf("%d code host calls, want 1", n)
+			}
+			f.wantStatus(c.after)
+		})
+	}
+}
+
 // timedDriver lets its hooks run for a time.
 type timedDriver struct {
 	fakeDriver
@@ -129,9 +168,9 @@ func TestHoldDeadlineFollowsTheDriver(t *testing.T) {
 	}
 }
 
-// TestSteerCodex: a reply and Stop work on a
-// Codex session as they do on a Claude Code one, and leave its agent alone.
-func TestSteerCodex(t *testing.T) {
+// codexSteerFixture is a steerFixture whose session is a Codex one.
+func codexSteerFixture(t *testing.T) *steerFixture {
+	t.Helper()
 	f := newSteerFixture(t)
 	f.hook.Drivers[codex.Name] = &codex.Driver{}
 	if _, err := f.st.UpdateSession(ctx, f.id, func(s *store.Session) error {
@@ -140,18 +179,78 @@ func TestSteerCodex(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	f.blocked()
-	if _, err := f.d.Reply(ctx, f.id, "Use SQLite."); err != nil {
-		t.Fatalf("Reply: %v", err)
+	return f
+}
+
+// TestSteerCodex: reply, follow-up, failed-check send, approve, deny and
+// stop work on a Codex session as they do on a Claude Code one, and leave
+// its agent alone.
+func TestSteerCodex(t *testing.T) {
+	blocked := func(f *steerFixture) { f.blocked() }
+	readyWithFailedCheck := func(f *steerFixture) {
+		f.prompt()
+		f.agent(turnStarted("Work"))
+		f.heads.set("abc", "abc")
+		f.codes.setPR(openPRWithChecks("abc", codehost.Check{Name: "lint", State: "COMPLETED", Conclusion: "FAILURE"}))
+		f.codes.logs = map[string]string{"lint": "store.go:12: unused variable x"}
+		f.agent(stop("Opened #24."))
+		f.wantStatus(ready)
 	}
-	f.wantStatus(working)
-	if got := f.pastes(); len(got) != 1 || got[0] != (pasted{"fs-1", "Use SQLite."}) {
-		t.Errorf("pasted %+v, want the reply into fs-1", got)
+	held := func(f *steerFixture) {
+		f.prompt()
+		f.hold(permission("Bash", "req-1"))
+		f.wantStatus(perm)
 	}
-	if _, err := f.d.Stop(ctx, f.id); err != nil {
-		t.Fatalf("Stop: %v", err)
-	}
-	if s := f.session(); s.State != "stopped" || s.Agent != codex.Name {
-		t.Errorf("state %q, agent %q; want stopped and codex", s.State, s.Agent)
+	for _, c := range []struct {
+		name    string
+		setup   func(f *steerFixture)
+		run     func(f *steerFixture) (store.Session, error)
+		want    rules.Status
+		pasted  string // "" when nothing is
+		request string // req-1's status after, when there is one
+		note    string // req-1's note after
+	}{
+		{name: "Reply", setup: blocked, want: working, pasted: "Use SQLite.",
+			run: func(f *steerFixture) (store.Session, error) { return f.d.Reply(ctx, f.id, "Use SQLite.") }},
+		{name: "FollowUp", setup: readyWithFailedCheck, want: working, pasted: "Add tests.",
+			run: func(f *steerFixture) (store.Session, error) { return f.d.FollowUp(ctx, f.id, "Add tests.") }},
+		{name: "SendFailedCheck", setup: readyWithFailedCheck, want: working,
+			pasted: FailedCheckPrompt("lint", "store.go:12: unused variable x"),
+			run:    func(f *steerFixture) (store.Session, error) { return f.d.SendFailedCheck(ctx, f.id, "lint") }},
+		{name: "Approve", setup: held, want: working, request: store.RequestAllowed,
+			run: func(f *steerFixture) (store.Session, error) { return f.d.Approve(ctx, "req-1") }},
+		{name: "Deny", setup: held, want: working, request: store.RequestDenied, note: "not that one",
+			run: func(f *steerFixture) (store.Session, error) { return f.d.Deny(ctx, "req-1", "not that one") }},
+		{name: "Stop", setup: blocked, want: stopped,
+			run: func(f *steerFixture) (store.Session, error) { return f.d.Stop(ctx, f.id) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := codexSteerFixture(t)
+			c.setup(f)
+			s, err := c.run(f)
+			if err != nil {
+				t.Fatalf("%s: %v", c.name, err)
+			}
+			if got, _ := ParseStatus(s.State, s.Reason); got != c.want || s.Agent != codex.Name {
+				t.Errorf("returned %q %q, agent %q; want %v and codex", s.State, s.Reason, s.Agent, c.want)
+			}
+			f.wantStatus(c.want)
+			var want []pasted
+			if c.pasted != "" {
+				want = []pasted{{"fs-1", c.pasted}}
+			}
+			if got := f.pastes(); !slices.Equal(got, want) {
+				t.Errorf("pasted %+v, want %+v", got, want)
+			}
+			if c.request != "" {
+				r, err := f.st.GetRequest(ctx, "req-1")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if r.Status != c.request || r.Note != c.note {
+					t.Errorf("req-1 is %q with note %q, want %q with %q", r.Status, r.Note, c.request, c.note)
+				}
+			}
+		})
 	}
 }
