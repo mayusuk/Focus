@@ -564,7 +564,7 @@ func (v *ProjectView) peekBody(r sessionRow, width int) (lines []string, tail bo
 			text(visible(strings.TrimSpace(w.Message)))
 		}
 		lines = append(lines, "")
-		muted(limitFix(w.Limit))
+		muted(limitFix(s.Agent, w.Limit))
 		return lines, false
 	case known && st.State == rules.Blocked:
 		text(UnclearText)
@@ -658,12 +658,17 @@ func limitTitle(kind string) string {
 	return "Stopped: " + kind + "."
 }
 
-// limitFix says what to do about it.
-func limitFix(kind string) string {
+// limitFix says what to do about it. Logging in again depends on the
+// session's agent: Claude Code does it on its own screen, Codex with a
+// command in a terminal.
+func limitFix(agent, kind string) string {
 	switch kind {
 	case rules.UsageLimit.String():
 		return "Wait for the limit to reset, then press r to tell the agent to carry on."
 	case rules.LoginExpired.String():
+		if agent == "codex" {
+			return "Log in again: run `codex login` in a terminal, then press r to tell the agent to carry on."
+		}
 		return "Log in again: attach with a and run /login, then press r to tell the agent to carry on."
 	case rules.Billing.String():
 		return "Check the account's billing, then press r to tell the agent to carry on."
