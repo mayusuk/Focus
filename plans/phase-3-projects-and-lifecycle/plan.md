@@ -118,7 +118,7 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
     - **A question wider than the line loses its middle, not its end.** At 80 columns the start-over question would hide its `[y/N]` and the answer typed. This holds for every line typed in Insert mode.
 
 22. **A dispatch into several repos (`group-dispatch-core`).** These came up while building `internal/core/dispatch.go`.
-    - **The repos start at the same time,** so each has the whole of the dispatch's time, and one that hangs only holds up the result. What happened is still recorded once the time is up, so a worktree always has its session.
+    - **The repos start at the same time,** so each has the whole of the dispatch's time, and one that hangs only holds up the result. What happened is still recorded once the time is up, so a worktree always has its session. A repo that got no worktree is recorded as soon as any other has one, not when the last repo finishes.
     - **`Dispatch` returns an error when any repo didn't start,** naming each. `Dispatched.Repos` has every repo's session, warnings and error.
     - **Two chosen repos with the same name, such as `acme/web` and `other/web`, are refused** before anything is made: their worktrees would be the same folder.
     - **A session that never got a worktree has neither a path nor a branch.** That tells it from one whose worktree is gone. Without `StartOver`, `Resume` refuses it with `ErrNoConversation`, so `u` asks whether to make its worktree.

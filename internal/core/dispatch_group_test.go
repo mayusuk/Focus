@@ -494,3 +494,65 @@ func TestGroupDispatchWithARepoThatHangs(t *testing.T) {
 		})
 	}
 }
+
+// TestGroupDispatchStoresAFailureWhileARepoHangs: once one repo has a
+// worktree, a repo that got none is stored as Failed though a third still
+// hangs, whether it failed before that worktree was made or after.
+func TestGroupDispatchStoresAFailureWhileARepoHangs(t *testing.T) {
+	for _, failsFirst := range []bool{true, false} {
+		name := "it fails after the first worktree"
+		if failsFirst {
+			name = "it fails before the first worktree"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newGroupFixture(t, "web", "docs")
+			cause := errors.New("no name")
+			f.ws.branchErr["web"] = cause
+			// until waits for a session of repo that ok accepts.
+			until := func(problem, repo string, ok func(store.Session) bool) {
+				for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+					ss, err := f.st.ProjectSessions(ctx, "demo")
+					if err == nil && slices.ContainsFunc(ss, func(s store.Session) bool { return s.Repo == repo && ok(s) }) {
+						return
+					}
+					if time.Now().After(deadline) {
+						t.Errorf("%s while acme/docs hung", problem)
+						return
+					}
+				}
+			}
+			webAsked := make(chan struct{})
+			f.ws.onBranch = func(repo string) {
+				if repo != "web" {
+					return
+				}
+				if !failsFirst {
+					until("acme/demo didn't start", "acme/demo", func(s store.Session) bool { return s.TmuxTarget != "" })
+				}
+				close(webAsked)
+			}
+			f.ws.onCreate = func(repo string) {
+				switch {
+				case repo == "docs":
+					until("acme/web wasn't stored as Failed", "acme/web", func(s store.Session) bool {
+						return s.State == StateName(rules.Failed) && strings.Contains(s.LastOutput, cause.Error())
+					})
+				case failsFirst:
+					<-webAsked
+					if ss, err := f.st.ProjectSessions(ctx, "demo"); err != nil || len(ss) != 0 {
+						t.Errorf("%d sessions stored before any repo had a worktree, %v", len(ss), err)
+					}
+				}
+			}
+			out, err := f.d.Dispatch(ctx, f.all())
+			if !errors.Is(err, cause) || len(out.Repos) != 3 || len(f.sessions()) != 3 {
+				t.Fatalf("Dispatch: %v, %+v; want acme/web's error and three sessions", err, out.Repos)
+			}
+			for i, want := range []rules.Status{working, failed, working} {
+				if s := out.Repos[i].Session; statusOf(t, s) != want || s.GroupID != out.GroupID {
+					t.Errorf("%s is %v in %q, want %v in %q", s.Repo, statusOf(t, s), s.GroupID, want, out.GroupID)
+				}
+			}
+		})
+	}
+}

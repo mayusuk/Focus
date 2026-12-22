@@ -161,8 +161,9 @@ func (d *Dispatcher) now() time.Time {
 // others. Work is never deleted: a failure keeps the worktree, and records
 // the session as Failed with the error as its last output. A repo that
 // failed before it had a worktree gets such a session too, without one, for
-// Resume to try again, unless no repo got a worktree: then nothing is
-// stored, and the ticket stays in the backlog (Phase 3 plan, decision 12).
+// Resume to try again, as soon as any repo has a worktree. When no repo gets
+// one, nothing is stored, and the ticket stays in the backlog (Phase 3 plan,
+// decision 12).
 //
 // The error is nil only when every repo's agent started; Dispatched.Repos
 // says which did.
@@ -171,20 +172,45 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (Dispatc
 	if err != nil {
 		return Dispatched{}, err
 	}
+	made := newAnyWorktree(len(starts))
 	var wg sync.WaitGroup
 	for _, st := range starts {
-		wg.Go(func() { d.start(ctx, st) })
+		wg.Go(func() { d.start(ctx, st, made) })
 	}
 	wg.Wait()
-
-	if slices.ContainsFunc(starts, func(st *repoStart) bool { return st.session.WorktreePath != "" }) {
-		for _, st := range starts {
-			if st.session.WorktreePath == "" {
-				d.storeUnstarted(ctx, st)
-			}
-		}
-	}
 	return dispatched(starts)
+}
+
+// anyWorktree tells the repos of a dispatch whether any of them got a
+// worktree, as soon as that is known.
+type anyWorktree struct {
+	mu      sync.Mutex
+	pending int  // the repos that haven't settled
+	settled bool // known is closed
+	made    bool // set before known is closed, and not after
+	known   chan struct{}
+}
+
+func newAnyWorktree(repos int) *anyWorktree {
+	return &anyWorktree{pending: repos, known: make(chan struct{})}
+}
+
+// settle says whether one repo got its worktree. Each repo calls it once.
+func (a *anyWorktree) settle(made bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.pending--
+	if !a.settled && (made || a.pending == 0) {
+		a.settled, a.made = true, made
+		close(a.known)
+	}
+}
+
+// wait returns true once a repo has a worktree, and false once every repo
+// has failed to get one.
+func (a *anyWorktree) wait() bool {
+	<-a.known
+	return a.made
 }
 
 // repoStart is the start of one repo's session: what a dispatch planned, and
@@ -301,13 +327,18 @@ func (d *Dispatcher) planDispatch(ctx context.Context, req DispatchRequest) ([]*
 }
 
 // start makes st's worktree, stores its session and starts its agent. What
-// came of it is in st.
-func (d *Dispatcher) start(ctx context.Context, st *repoStart) {
+// came of it is in st. Without a worktree, the session is stored as Failed
+// once made says that another repo has one.
+func (d *Dispatcher) start(ctx context.Context, st *repoStart, made *anyWorktree) {
 	// The worktree, on a branch no one has used.
 	wt, warnings, err := d.newWorktree(ctx, st.wsRepo, st.session.TicketNumber)
 	st.warnings = warnings
+	made.settle(err == nil)
 	if err != nil {
 		st.err = err
+		if made.wait() {
+			d.storeUnstarted(ctx, st)
+		}
 		return
 	}
 	st.session.WorktreePath, st.session.Branch = wt.Path, wt.Branch
