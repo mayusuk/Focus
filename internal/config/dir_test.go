@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -77,6 +78,34 @@ func TestPaths(t *testing.T) {
 	dp, err := DefaultPaths()
 	if err != nil || dp.Dir != filepath.Join(home, "fh") {
 		t.Errorf("DefaultPaths() = %+v, %v", dp, err)
+	}
+}
+
+// TestNotifyGroup: the default data directory's group is "focus", also when
+// FOCUS_HOME names it, as a notification's click does. Any other has its own.
+func TestNotifyGroup(t *testing.T) {
+	home := fakeHome(t)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv(HomeEnv, "")
+	def, err := DefaultPaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(HomeEnv, def.Dir)
+	named, err := DefaultPaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, b := def.NotifyGroup(), named.NotifyGroup(); a != "focus" || b != "focus" {
+		t.Errorf("the default directory's group is %q, and %q through FOCUS_HOME; want focus", a, b)
+	}
+	one, two := Paths{Dir: filepath.Join(home, "one")}, Paths{Dir: filepath.Join(home, "two")}
+	a, b := one.NotifyGroup(), two.NotifyGroup()
+	if a == b || !strings.HasPrefix(a, "focus-") || !strings.HasPrefix(b, "focus-") {
+		t.Errorf("groups %q and %q, want two of their own", a, b)
+	}
+	if again := (Paths{Dir: one.Dir + "/"}).NotifyGroup(); again != a {
+		t.Errorf("the same directory gives %q, then %q", a, again)
 	}
 }
 
