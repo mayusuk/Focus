@@ -130,6 +130,37 @@ func TestArchive(t *testing.T) {
 	wantCalls(p, f, steerCall{"Archive", "stopped", ""}, steerCall{"Archive", "done", ""})
 }
 
+// TestArchiveACleanedUpSession: the message never says that the worktree and
+// branch stay, as both are gone.
+func TestArchiveACleanedUpSession(t *testing.T) {
+	cleaned := func(id string, ticket int, closed bool) seeded {
+		return seeded{id: id, ticket: ticket, title: "Trim the logs", status: rules.Status{State: rules.Done},
+			since: time.Hour, closed: closed, cleaned: true}
+	}
+	for _, tc := range []struct {
+		name string
+		more []seeded
+		want string
+	}{
+		{"its ticket is closed", []seeded{cleaned("c1", 22, true)}, "Archived #22"},
+		{"another session has its ticket", []seeded{cleaned("c1", 3, false), cleaned("c2", 3, false)}, "Archived #3"},
+		{"its ticket is open", []seeded{cleaned("c1", 3, false)}, "Archived #3; its ticket is back in the backlog"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, v, f := startLife(t, peekSetup{}, tc.more...)
+			selectRow(p, v, "session:c1")
+			p.keys("A")
+			waitMessage(p, "Archived #")
+			p.look(func(m *Model) {
+				if msg, _ := m.Message(); msg != tc.want {
+					t.Errorf("the message is %q, want %q", msg, tc.want)
+				}
+			})
+			wantCalls(p, f, steerCall{"Archive", "c1", ""})
+		})
+	}
+}
+
 // TestArchiveARunningSession: one whose agent runs is archived only on a yes.
 func TestArchiveARunningSession(t *testing.T) {
 	p, v, f := startLife(t, peekSetup{})

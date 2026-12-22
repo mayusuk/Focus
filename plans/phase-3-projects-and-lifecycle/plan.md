@@ -146,6 +146,7 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
     - **A merge is announced whatever view shows,** with the project's name when it isn't the one shown. The message waits while text is typed or another message shows, and merges that come meanwhile share one. A session marked done, brought back, or with no worktree is not announced.
     - **At 80 columns the questions and messages keep what matters.** A removal or cleanup question that doesn't fit gives way to a shorter one, such as `Remove #42: worktree, branch? 12 ignored files go, agent stops. [y/N]`, with the agent last, where it is never cut. In the status line the session and the key come first: `#42 Done: c cleans up`, and `Kept #42: A archives it`.
     - **A click on the notification of an archived session** says that it is on its project's Archived page, and moves nothing.
+    - **Archiving says that the worktree and branch stay only when the session has a worktree,** so not after a cleanup.
     - **When the last session in the list goes, the selection moves to the session before it,** not on to the backlog.
 
 26. **Choosing several repos (`tui-repo-picker`).** These came up while building the picker in `internal/tui/dispatch.go`.

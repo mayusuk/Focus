@@ -168,13 +168,17 @@ func (v *ProjectView) archive(m *Model) tea.Cmd {
 	})
 }
 
-// runArchive archives session id.
+// runArchive archives session id. The message says that the worktree and
+// branch stay only for a session that has a worktree: a cleaned-up one
+// doesn't.
 func runArchive(ctx context.Context, s Steer, st *store.Store, id, name string) tea.Msg {
 	out, err := s.Archive(ctx, id)
 	done := "Archived " + name
-	if err == nil && inBacklog(ctx, st, out) {
+	switch {
+	case err != nil: // failed is shown, not done.
+	case inBacklog(ctx, st, out):
 		done += "; its ticket is back in the backlog"
-	} else {
+	case out.WorktreePath != "":
 		done += "; its worktree and branch stay"
 	}
 	return lifecycleDone{id: id, done: done, failed: "Couldn't archive " + name, err: err}
