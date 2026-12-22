@@ -90,6 +90,9 @@ type Poller struct {
 	// Capture returns a dead pane's last lines, for a crash found at
 	// start-up. Nil leaves the output out.
 	Capture func(target string, lines int) (string, error)
+	// Alerts notifies the developer about a new wait a pass finds, such as
+	// an agent that hasn't been heard from; nil doesn't.
+	Alerts *Alerts
 	// Now is the clock; time.Now when nil.
 	Now   func() time.Time
 	Every Intervals
@@ -473,7 +476,7 @@ func (p *Poller) pollPR(ctx context.Context, k branchKey, cached store.PullReque
 	}
 	var errs []error
 	for _, id := range sessions {
-		if _, err := Recompute(ctx, p.Store, p.Drivers, id, p.now()); err != nil && !errors.Is(err, store.ErrNotFound) {
+		if err := p.recompute(ctx, id, p.now()); err != nil && !errors.Is(err, store.ErrNotFound) {
 			errs = append(errs, err)
 		}
 	}
@@ -563,7 +566,7 @@ func (p *Poller) pollTime(ctx context.Context) error {
 	p.inWindow = due
 	var errs []error
 	for _, id := range ids {
-		if _, err := Recompute(ctx, p.Store, p.Drivers, id, now); err != nil && !errors.Is(err, store.ErrNotFound) {
+		if err := p.recompute(ctx, id, now); err != nil && !errors.Is(err, store.ErrNotFound) {
 			errs = append(errs, err)
 		}
 	}
@@ -581,7 +584,7 @@ func (p *Poller) reconcile(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	h := &Hook{Store: p.Store, Drivers: p.Drivers, Signals: p.Signals, Capture: p.Capture, Now: p.Now}
+	h := &Hook{Store: p.Store, Drivers: p.Drivers, Signals: p.Signals, Capture: p.Capture, Alerts: p.Alerts, Now: p.Now}
 	var errs []error
 	for _, s := range sessions {
 		if s.Done || s.State == StateName(rules.Done) {
@@ -626,8 +629,18 @@ func (p *Poller) reconcileOne(ctx context.Context, h *Hook, s store.Session) err
 			}
 		}
 	}
-	_, err := Recompute(ctx, p.Store, p.Drivers, s.ID, p.now())
-	return errors.Join(problem, err)
+	return errors.Join(problem, p.recompute(ctx, s.ID, p.now()))
+}
+
+// recompute recomputes session id and notifies about it when it is in a
+// new wait.
+func (p *Poller) recompute(ctx context.Context, id string, now time.Time) error {
+	s, err := Recompute(ctx, p.Store, p.Drivers, id, now)
+	if err != nil {
+		return err
+	}
+	p.Alerts.Notify(ctx, s)
+	return nil
 }
 
 // exitRecorded reports whether an exit was recorded since the session's

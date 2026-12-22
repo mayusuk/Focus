@@ -38,6 +38,9 @@ const OutputLines = 40
 // state worked out from fewer events than another process has since stored
 // one from. When nothing changed, nothing is written.
 //
+// It also marks a wait that begins (waitKey). Every caller that finishes with
+// the session then passes it to Alerts.Notify.
+//
 // The summary is read from the transcript before that transaction, so the
 // write lock, which every other hook and the TUI wait on, is held for SQL
 // only, never for a file read (finding F2 on #83).
@@ -107,7 +110,9 @@ func recompute(r store.Reader, sum transcriptSummary, ss *store.Session, now tim
 		hint = checkHint(failed.Details)
 	}
 
+	was := *ss
 	ss.State, ss.Reason = StateName(status.State), ReasonName(status.Reason)
+	ss.WaitKey = waitKey(was, *ss, pending, now)
 	ss.Waiting = nil
 	ss.LastOutput = ""
 	if w, ok := waitingFor(status, f, evs, pending, hint, noHooksHint(*ss)); ok {

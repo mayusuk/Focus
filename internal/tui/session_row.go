@@ -174,7 +174,7 @@ func (r sessionRow) wait() time.Duration {
 	if r.now == nil {
 		return 0
 	}
-	return max(r.now().Sub(since(r.sd.session)), 0)
+	return max(r.now().Sub(core.StateSince(r.sd.session)), 0)
 }
 
 // ticketText is "#42 Title", with "closed" after the number once the
@@ -354,38 +354,6 @@ func stateGlyph(s rules.State) (string, lipgloss.Style) {
 		return "✓", styles.muted
 	}
 	return "◐", styles.working
-}
-
-// toolInputText is a permission's tool input on one line: its command or
-// file when it has one, and its JSON otherwise.
-func toolInputText(raw json.RawMessage) string {
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return ""
-	}
-	var fields map[string]any
-	if json.Unmarshal(raw, &fields) == nil {
-		for _, k := range []string{"command", "file_path", "path", "url", "pattern"} {
-			if s, ok := fields[k].(string); ok && s != "" {
-				return oneLine(s)
-			}
-		}
-	}
-	var b bytes.Buffer
-	if json.Compact(&b, raw) == nil {
-		return oneLine(b.String())
-	}
-	return oneLine(string(raw))
-}
-
-// lastLine is text's last line that isn't blank.
-func lastLine(s string) string {
-	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if l := oneLine(ansi.Strip(lines[i])); l != "" {
-			return l
-		}
-	}
-	return ""
 }
 
 func orDefault(s, def string) string {

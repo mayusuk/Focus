@@ -37,6 +37,10 @@ type Hook struct {
 	// check: the kill then loses only the finish signal. The state stored
 	// meanwhile is the one with no signal, such as Blocked: question.
 	StoreFirst bool
+	// Alerts notifies the developer when the call leaves the session in a
+	// new wait; nil doesn't. The state StoreFirst stores is not notified
+	// about, since the check may well change it.
+	Alerts *Alerts
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
 }
@@ -148,6 +152,9 @@ func (h *Hook) Done(ctx context.Context, id string) (Result, error) {
 func (h *Hook) recompute(ctx context.Context, id string, res Result) (Result, error) {
 	s, err := Recompute(ctx, h.Store, h.Drivers, id, h.now())
 	res.Session = s
+	if err == nil {
+		h.Alerts.Notify(ctx, s)
+	}
 	return res, err
 }
 
