@@ -621,7 +621,7 @@ func TestDispatchAgain(t *testing.T) {
 				}
 			})
 			if s := p.screen(); !strings.Contains(s, "Dispatch #20 again: Try the other parser") ||
-				!strings.Contains(s, "on a new branch such as pr-#20-2") {
+				!strings.Contains(s, "on a new branch such as") || !strings.Contains(s, "pr-#20-2, with") { // the footer wraps in between
 				t.Errorf("the picker doesn't say it dispatches again:\n%s", s)
 			}
 			p.keys("enter")

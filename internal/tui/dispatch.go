@@ -358,9 +358,10 @@ func (v *ProjectView) dispatched(m *Model, d dispatchDone) tea.Cmd {
 	return m.Reload()
 }
 
-// saySeveral says what a dispatch into several repos did: where it started,
-// and where it didn't with the first error. stored is how many sessions it
-// left, which the group's row shows when every repo has one.
+// saySeveral says what a dispatch into several repos did: where it didn't
+// start with the first error, and where it did. The failure comes first,
+// since the status line cuts off the end of a long message. stored is how
+// many sessions it left, which the group's row shows when every repo has one.
 func (v *ProjectView) saySeveral(m *Model, d dispatchDone, stored int) {
 	var started, not []config.Repo
 	var first error
@@ -383,15 +384,11 @@ func (v *ProjectView) saySeveral(m *Model, d dispatchDone, stored int) {
 	}
 	text := fmt.Sprintf("Couldn't dispatch #%d in %s: %v", number, reposText(not), first)
 	if len(started) > 0 {
-		text = fmt.Sprintf("Started %d of %d sessions on #%d, in %s. Not in %s: %v", len(started), all, number,
-			reposText(started), reposText(not), first)
+		text = fmt.Sprintf("#%d didn't start in %s: %s. Started %d of %d sessions, in %s.", number, reposText(not),
+			strings.TrimRight(first.Error(), ". "), len(started), all, reposText(started))
 	}
 	if stored == all {
-		them := "them"
-		if len(not) == 1 {
-			them = "it"
-		}
-		text = strings.TrimRight(text, ".\n ") + ". The group's row shows " + them + "."
+		text = strings.TrimRight(text, ". ") + ". The group's row shows them all."
 	}
 	m.Fail(withWarnings(text, d.out.Warnings))
 }
@@ -785,7 +782,8 @@ func (pk *picker) Render(width, height int) string {
 
 // footer says what Enter will do: where the session starts, or that one
 // starts in each of several repos, whose pull requests leave the ticket open
-// (Phase 3 plan decision 13).
+// (Phase 3 plan decision 13). In a project with several repos it names the
+// chosen ones, which reposLine may have no room to show.
 func (pk *picker) footer() string {
 	repos := pk.chosenRepos()
 	if len(repos) > 1 {
@@ -796,7 +794,11 @@ func (pk *picker) footer() string {
 	if pk.again {
 		branch = fmt.Sprintf("on a new branch such as pr-#%d-2", pk.ticket.id.Number)
 	}
-	return fmt.Sprintf("Starts in a new worktree from %s, %s, with the ticket and its comments as the first prompt.", repos[0].Base, branch)
+	in := ""
+	if len(pk.repos) > 1 {
+		in = repoName(repos[0]) + ", in "
+	}
+	return fmt.Sprintf("Starts in %sa new worktree from %s, %s, with the ticket and its comments as the first prompt.", in, repos[0].Base, branch)
 }
 
 // reposLine draws the project's repos in width columns, each marked chosen

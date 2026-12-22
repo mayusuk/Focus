@@ -190,13 +190,13 @@ func TestDispatchReposResults(t *testing.T) {
 		{"all", nil, "Started 3 sessions on #3, in acme/api, acme/web and acme/docs: Claude Code · opus, each in a new worktree.", false,
 			"api Working · web Working · docs Working"},
 		{"one not", map[string]error{"web": noServer},
-			"Started 2 of 3 sessions on #3, in acme/api and acme/docs. Not in acme/web: tmux: no server running. The group's row shows it.", true,
+			"#3 didn't start in acme/web: tmux: no server running. Started 2 of 3 sessions, in acme/api and acme/docs. The group's row shows them all.", true,
 			"api Working · web Failed"},
 		{"two not", map[string]error{"api": noBranch, "web": noServer},
-			"Started 1 of 3 sessions on #3, in acme/docs. Not in acme/api and acme/web: fatal: bad base hint: fetch it. The group's row shows them.", true,
+			"#3 didn't start in acme/api and acme/web: fatal: bad base hint: fetch it. Started 1 of 3 sessions, in acme/docs. The group's row shows them all.", true,
 			"api Failed"},
 		{"none", map[string]error{"api": noServer, "web": noServer, "docs": noServer},
-			"Couldn't dispatch #3 in acme/api, acme/web and acme/docs: tmux: no server running. The group's row shows them.", true,
+			"Couldn't dispatch #3 in acme/api, acme/web and acme/docs: tmux: no server running. The group's row shows them all.", true,
 			"api Failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -262,6 +262,22 @@ func TestDispatchReposResults(t *testing.T) {
 		p.keys("d", "j", "j", "l", " ", "enter")
 		waitMessage(p, "Couldn't dispatch #3: read the ticket acme/api#3: gh: HTTP 502")
 	})
+}
+
+// TestDispatchReposFailureInSight: when some repos don't start, the status
+// line of a terminal 100 columns wide still shows which one and why, though
+// it cuts off the rest of the message.
+func TestDispatchReposFailureInSight(t *testing.T) {
+	p, v, _ := startDispatch(t, dispatchSetup{status: readyClaude, cfg: reposConfig("api", "web", "docs"), size: []int{100, 30},
+		do: func(ctx context.Context, st *store.Store, n int, req core.DispatchRequest) (core.Dispatched, error) {
+			return dispatchGroup(ctx, st, n, req, map[string]error{"web": errors.New("tmux: no server running")})
+		}})
+	selectRow(p, v, "ticket:acme/api#3")
+	p.keys("d", "j", "j", "l", " ", "l", " ", "enter")
+	waitMessage(p, "didn't start")
+	if s := p.statusLine(); !strings.Contains(s, "#3 didn't start in acme/web: tmux: no server running") {
+		t.Errorf("the status line doesn't show what failed: %q", s)
+	}
 }
 
 // TestDispatchReposStarting: the ticket's row says Starting…, at its place in
@@ -440,9 +456,42 @@ func TestPickerReposLine(t *testing.T) {
 	}
 }
 
+// TestPickerFooterRepo: with one repo chosen, the footer names it when the
+// project has several, wherever the cursor is, with that repo's base. A
+// project's only repo isn't named.
+func TestPickerFooterRepo(t *testing.T) {
+	cfg := reposConfig("api", "web", "mobile-app", "docs", "infrastructure", "design")
+	cfg.Projects[0].Repos[1].Base = "develop"
+	for _, tc := range []struct {
+		name   string
+		repos  int
+		number int
+		repo   string
+		again  bool
+		want   string
+	}{
+		{"several", 6, 3, "acme/api", false, "Starts in acme/api, in a new worktree from main, on branch pr-#3, with"},
+		{"its own base", 6, 1, "acme/web", false, "Starts in acme/web, in a new worktree from develop, on branch pr-#1, with"},
+		{"again", 6, 3, "acme/api", true, "Starts in acme/api, in a new worktree from main, on a new branch such as pr-#3-2, with"},
+		{"only one", 1, 3, "acme/api", false, "Starts in a new worktree from main, on branch pr-#3, with"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := cfg.Projects[0]
+			p.Repos = p.Repos[:tc.repos]
+			pk := newPicker(NewProjectView(ProjectOptions{}), 1, p, dispatchTicket{id: tracker.TicketID{Repo: tc.repo, Number: tc.number}}, "", tc.again)
+			for i := range pk.repos {
+				pk.repo = i
+				if got := pk.footer(); !strings.HasPrefix(got, tc.want) {
+					t.Errorf("with the cursor on %s: %q, want %q", pk.repos[i].GitHub, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
 // TestDispatchReposGolden snapshots the Repo field: with two repos, one and
 // both chosen; with one; and with six, where the one under the cursor is in
-// sight at 80 columns. Run with -update to rewrite the snapshots.
+// sight at 80 columns, and the footer names a chosen one that isn't. Run with -update to rewrite the snapshots.
 func TestDispatchReposGolden(t *testing.T) {
 	six := reposConfig("api", "web", "mobile-app", "docs", "infrastructure", "design")
 	for _, tc := range []struct {
@@ -455,6 +504,7 @@ func TestDispatchReposGolden(t *testing.T) {
 		{"both-chosen", nil, []string{"j", "j", "l", " "}, []int{80, 200}},
 		{"one-repo", reposConfig("api"), []string{"j", "j"}, []int{80, 200}},
 		{"six-repos", six, []string{"j", "j", "l", "l", "l", "l", " "}, []int{80}},
+		{"six-repos-moved", six, []string{"j", "j", "l", "l", "l", "l"}, []int{80}},
 	} {
 		for _, w := range tc.widths {
 			t.Run(fmt.Sprintf("%s-%dx30", tc.name, w), func(t *testing.T) {
