@@ -273,11 +273,14 @@ func waitingFor(status rules.Status, f rules.Facts, evs []decoded, held []store.
 		}
 	case rules.Unclear:
 		w.Hint = hint
-		if w.Hint == "" {
+		switch {
+		case hint != "":
+		case resumedIdle(evs):
+			w.Hint = HintResumed
+		case heardFromAgent(evs):
 			w.Hint = HintUnknown
-			if !heardFromAgent(evs) {
-				w.Hint = noHooks
-			}
+		default:
+			w.Hint = noHooks
 		}
 	}
 	return w, true
@@ -328,6 +331,21 @@ func heardFromAgent(evs []decoded) bool {
 		}
 	}
 	return false
+}
+
+// resumedIdle reports whether Focus resumed the session without a prompt, and
+// the agent has sent nothing since.
+func resumedIdle(evs []decoded) bool {
+	resumed := false
+	for _, e := range evs {
+		switch {
+		case e.Read && e.Rules.Kind == rules.KindResume:
+			resumed = true
+		case e.Source == store.SourceAgent, e.Read && e.Rules.Kind == rules.KindPrompt:
+			resumed = false
+		}
+	}
+	return resumed
 }
 
 // transcriptSummary is a session's one-line summary, read through the

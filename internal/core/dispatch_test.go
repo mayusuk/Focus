@@ -699,6 +699,10 @@ func TestAgentUnavailableErrorText(t *testing.T) {
 	if e.Error() != want {
 		t.Errorf("Error() = %q, want %q", e.Error(), want)
 	}
+	e.Resuming = true
+	if want = strings.Replace(want, "dispatch to", "start", 1); e.Error() != want {
+		t.Errorf("Error() for a resume = %q, want %q", e.Error(), want)
+	}
 }
 
 // assertInOrder checks that s holds each part, in order.

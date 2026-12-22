@@ -28,6 +28,9 @@ type Hook struct {
 	// Capture returns the last lines of a tmux target's pane, for a crashed
 	// agent's last output. Nil leaves the output out.
 	Capture func(target string, lines int) (string, error)
+	// Running reports whether the agent in a tmux target's pane runs now, for
+	// a pane-died hook that comes late. Nil never says so.
+	Running func(target string) bool
 	// Heads reads a worktree's heads without asking the remote, for the
 	// prompt mark of a prompt the developer typed while attached. Nil takes
 	// no such mark.
@@ -100,10 +103,23 @@ func (h *Hook) Agent(ctx context.Context, id string, e agent.Event) (Result, err
 // the status is not 0 or a signal ended the agent, with the pane's last
 // OutputLines lines for the Failed row. A clean exit gets the finish signal
 // checked.
+//
+// tmux runs the hook in the background, and names only the session, so the
+// exit may be of a pane that Resume has replaced since. When the session's
+// pane runs, the exit isn't its agent's, and nothing is recorded.
 func (h *Hook) PaneDied(ctx context.Context, id, status, signal string) (Result, error) {
 	exit, code, err := ParseExit(status, signal)
 	if err != nil {
 		return Result{}, err
+	}
+	if h.Running != nil {
+		s, err := h.Store.GetSession(ctx, id)
+		if err != nil {
+			return Result{}, err
+		}
+		if h.Running(targetOf(s)) {
+			return Result{Session: s, Problems: []string{"ignored: the session's agent has been started again since"}}, nil
+		}
 	}
 	return h.exited(ctx, id, "pane-died", exit, code, strings.TrimSpace(signal))
 }
@@ -118,11 +134,7 @@ func (h *Hook) exited(ctx context.Context, id, hook string, exit rules.Exit, cod
 	var res Result
 	output := ""
 	if exit.Crashed() && h.Capture != nil {
-		target := s.TmuxTarget
-		if target == "" {
-			target = s.ID
-		}
-		out, err := h.Capture(target, OutputLines)
+		out, err := h.Capture(targetOf(s), OutputLines)
 		if err != nil {
 			res.Problems = append(res.Problems, "capture the last output: "+err.Error())
 		}
@@ -137,6 +149,15 @@ func (h *Hook) exited(ctx context.Context, id, hook string, exit rules.Exit, cod
 		}
 	}
 	return h.recompute(ctx, id, res)
+}
+
+// targetOf is the session's tmux target. One with none stored, as when its
+// first start failed, has its ID, which is what the host names it by.
+func targetOf(s store.Session) string {
+	if s.TmuxTarget == "" {
+		return s.ID
+	}
+	return s.TmuxTarget
 }
 
 // Done records that the agent of session id ran focus done, which the done
@@ -315,7 +336,8 @@ func (h *Hook) markTyped(ctx context.Context, id string, at time.Time, res *Resu
 // focusPromptWaiting reports whether a prompt Focus sent has not yet started
 // a turn: the latest prompt or turn start among evs is Focus's prompt. Focus
 // records its prompt before it sends it, so the agent's next turn start is
-// that prompt's; any other turn start is a prompt the developer typed.
+// that prompt's; any other turn start is a prompt the developer typed. A
+// resume leaves no earlier prompt waiting: the agent that had it is gone.
 func focusPromptWaiting(evs []decoded) bool {
 	waiting := false
 	for _, e := range evs {
@@ -325,7 +347,7 @@ func focusPromptWaiting(evs []decoded) bool {
 		switch e.Rules.Kind {
 		case rules.KindPrompt:
 			waiting = true
-		case rules.KindTurnStarted:
+		case rules.KindTurnStarted, rules.KindResume:
 			waiting = false
 		}
 	}

@@ -34,6 +34,8 @@ var ErrHasSession = errors.New("this ticket already has a session")
 type AgentUnavailableError struct {
 	Agent    string
 	Problems []agent.Problem
+	// Resuming says it was a resume that was refused, not a dispatch.
+	Resuming bool
 }
 
 func (e *AgentUnavailableError) Error() string {
@@ -48,7 +50,11 @@ func (e *AgentUnavailableError) Error() string {
 	if len(parts) == 0 {
 		parts = append(parts, AgentLabel(e.Agent)+" can't run")
 	}
-	return "can't dispatch to " + AgentLabel(e.Agent) + ": " + strings.Join(parts, "; ")
+	what := "can't dispatch to "
+	if e.Resuming {
+		what = "can't start "
+	}
+	return what + AgentLabel(e.Agent) + ": " + strings.Join(parts, "; ")
 }
 
 // Dispatcher starts sessions and records the prompts Focus sends them

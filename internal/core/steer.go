@@ -23,9 +23,9 @@ import (
 var (
 	// ErrEmptyText refuses a reply or follow-up with nothing in it.
 	ErrEmptyText = errors.New("nothing to send: the text is empty")
-	// ErrResumeLater refuses a prompt to a Failed or Stopped session, whose
-	// agent is no longer running. Resuming it is Phase 3.
-	ErrResumeLater = errors.New("its agent is not running; resume comes in a later version")
+	// ErrNotRunning refuses a prompt to a Failed or Stopped session, whose
+	// agent is no longer running: Resume starts it again.
+	ErrNotRunning = errors.New("its agent is not running; resume the session first")
 	// ErrSessionDone refuses a prompt to a Done session.
 	ErrSessionDone = errors.New("it is done")
 	// ErrPermissionWaiting refuses text while a permission prompt waits:
@@ -54,7 +54,7 @@ func FailedCheckPrompt(check, log string) string {
 // Reply sends text to a session's agent, as the panel does for a Blocked
 // session (US3.1, FR-017): a new prompt mark, then the text pasted into its
 // pane. The session shows Working at once. It refuses empty text, a session
-// whose agent is not running (Failed or Stopped: resume comes in Phase 3), a
+// whose agent is not running (Failed or Stopped: Resume comes first), a
 // Done session, one with a permission prompt waiting, a Working one, and
 // one Focus can't reach.
 func (d *Dispatcher) Reply(ctx context.Context, id, text string) (store.Session, error) {
@@ -107,13 +107,22 @@ func (d *Dispatcher) prompt(ctx context.Context, s store.Session, text string) (
 // host or started outside Focus, which Phase 4 brings, or one with no tmux
 // target.
 func (d *Dispatcher) reachable(s store.Session) error {
+	if err := d.ours(s); err != nil {
+		return err
+	}
+	if s.TmuxTarget == "" {
+		return fmt.Errorf("session %s has no tmux target: %w", s.ID, ErrUnreachable)
+	}
+	return nil
+}
+
+// ours refuses a session on another host or started outside Focus.
+func (d *Dispatcher) ours(s store.Session) error {
 	switch {
 	case s.Host != d.Host.Where():
 		return fmt.Errorf("session %s runs on %q, not %s: %w", s.ID, s.Host, d.Host.Where(), ErrUnreachable)
 	case s.Origin != store.OriginFocus:
 		return fmt.Errorf("session %s was started outside Focus; use the terminal it runs in: %w", s.ID, ErrUnreachable)
-	case s.TmuxTarget == "":
-		return fmt.Errorf("session %s has no tmux target: %w", s.ID, ErrUnreachable)
 	}
 	return nil
 }
@@ -127,7 +136,7 @@ func promptable(s store.Session) error {
 	}
 	switch {
 	case st.State == rules.Failed || st.State == rules.Stopped:
-		return fmt.Errorf("can't send to session %s, which is %s: %w", s.ID, st.State, ErrResumeLater)
+		return fmt.Errorf("can't send to session %s, which is %s: %w", s.ID, st.State, ErrNotRunning)
 	case st.State == rules.Done:
 		return fmt.Errorf("can't send to session %s: %w", s.ID, ErrSessionDone)
 	case st.State == rules.Blocked && st.Reason == rules.Permission:
