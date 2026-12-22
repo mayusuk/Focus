@@ -15,6 +15,8 @@ import (
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/ghcli"
 	"github.com/mayusuk/focus/internal/host/tmux"
+	"github.com/mayusuk/focus/internal/rules"
+	"github.com/mayusuk/focus/internal/store"
 )
 
 // CheckStatus is how one of focus doctor's checks came out.
@@ -85,6 +87,11 @@ type DoctorConfig struct {
 	ConfigErr error
 	// Agents are the agent drivers to check.
 	Agents []agent.AgentDriver
+	// HooksSeen reports whether a session Focus started with the agent has
+	// sent a hook event (core.HooksSeen), which shows that the developer
+	// trusted Focus's hooks in it. It is asked only for an agent that wants
+	// them trusted; nil means none has been seen.
+	HooksSeen func(ctx context.Context, agent string) (bool, error)
 	// Run runs git and tmux; ExecCommand when nil.
 	Run CommandRunner
 	// GH runs gh; the real gh when nil.
@@ -110,14 +117,13 @@ const (
 	projectScopeFull = "project" // read and write, which includes read:project
 )
 
-// HooksDeclined is what Focus says when the developer declines its hooks,
-// in focus hooks install and in the TUI (J0.3).
-const HooksDeclined = "Focus's hooks were not added. Without them, Blocked may show late or not at all. " +
-	"Run focus hooks install when you want them."
-
 // CheckHooksSuffix ends the name of an agent's hooks row, such as "Claude
 // Code hooks".
 const CheckHooksSuffix = " hooks"
+
+// checkTrustSuffix ends the name of the row for whether the developer has
+// trusted Focus's hooks in the agent, such as "Codex hook trust".
+const checkTrustSuffix = " hook trust"
 
 // CheckConfig is the name of the config file's rows.
 const CheckConfig = "Config"
@@ -125,9 +131,9 @@ const CheckConfig = "Config"
 // Doctor checks what Focus needs on this Mac (plan.md, Commands; US12.1,
 // FR-032, FR-043): git; tmux 3.3 or later; gh, its login to github.com, and
 // the read:project scope when any project has a board; each agent CLI, its
-// login and Focus's hooks, through the driver's Check; and the config file,
-// with each of its problems as a row. Codex, terminal-notifier and the
-// Automation permission come in Phase 2.
+// login, Focus's hooks and whether they are trusted, through the driver's
+// Check; and the config file, with each of its problems as a row.
+// terminal-notifier and the Automation permission come later in Phase 2.
 //
 // Everything wrong is a row with its fix. Doctor returns an error only when
 // ctx ends.
@@ -328,13 +334,41 @@ func AgentLabel(name string) string {
 	return name
 }
 
+// agentCheck is what one agent's check found.
+type agentCheck struct {
+	drv    agent.AgentDriver
+	label  string
+	status agent.AgentStatus
+	// timedOut says the check ran out of time, so status is empty.
+	timedOut bool
+	byArea   map[agent.Area][]agent.Problem
+}
+
+// usable reports whether the agent may be able to run a session: nothing is
+// known to be wrong with its install or its login. A check that couldn't tell
+// counts as usable, as its rows are warnings. Missing hooks don't count here:
+// they have a row of their own, which says how to add them.
+func (c agentCheck) usable() bool {
+	for _, area := range []agent.Area{agent.AreaInstall, agent.AreaLogin} {
+		if slices.ContainsFunc(c.byArea[area], func(p agent.Problem) bool { return !p.Warning }) {
+			return false
+		}
+	}
+	return true
+}
+
 // agents checks each agent through its driver's Check: a row for the CLI,
-// one for its login when it is installed, and one for Focus's hooks. Each
-// agent's whole check is bounded by the timeout, as its commands (such as
-// claude auth status) can stall; one that runs out is a warning row.
+// and, when it is installed, one for its login, one for Focus's hooks and one
+// for whether they are trusted. Each agent's whole check is bounded by the
+// timeout, as its commands (such as claude auth status) can stall; one that
+// runs out is a warning row.
+//
+// A developer may use one agent only, so an agent that isn't installed is a
+// warning when another is usable, and missing when none is.
 func (d *doctor) agents(ctx context.Context) error {
+	var found []agentCheck
 	for _, drv := range d.cfg.Agents {
-		label := AgentLabel(drv.Name())
+		c := agentCheck{drv: drv, label: AgentLabel(drv.Name()), byArea: map[agent.Area][]agent.Problem{}}
 		cctx, cancel := context.WithTimeout(ctx, d.cfg.Timeout)
 		st, err := drv.Check(cctx)
 		cancel()
@@ -345,32 +379,96 @@ func (d *doctor) agents(ctx context.Context) error {
 			if !errors.Is(err, context.DeadlineExceeded) {
 				return err
 			}
-			d.add(label, CheckWarning,
-				fmt.Sprintf("Focus's check of %s didn't finish within %s, so it couldn't tell whether it is installed, logged in and has Focus's hooks", label, d.cfg.Timeout),
-				FixDoctorAgain)
-			continue
+			c.timedOut = true
 		}
-		byArea := map[agent.Area][]agent.Problem{}
+		c.status = st
 		for _, p := range st.Problems {
-			byArea[p.Area] = append(byArea[p.Area], p)
+			c.byArea[p.Area] = append(c.byArea[p.Area], p)
 		}
-
-		installed := "installed"
-		if st.Version != "" {
-			installed += ", version " + st.Version
-		}
-		d.agentRow(label, byArea[agent.AreaInstall], installed)
-		if st.Installed {
-			d.agentRow(label+" login", byArea[agent.AreaLogin], "logged in")
-		}
-		d.agentRow(label+CheckHooksSuffix, byArea[agent.AreaHooks], "Focus's hooks are in place and run this focus")
-		for _, area := range slices.Sorted(maps.Keys(byArea)) {
-			if area != agent.AreaInstall && area != agent.AreaLogin && area != agent.AreaHooks {
-				d.agentRow(label, byArea[area], "")
-			}
+		found = append(found, c)
+	}
+	for _, c := range found {
+		if err := d.agentRows(ctx, c, found); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// agentRows adds the rows for one agent of all the agents checked.
+func (d *doctor) agentRows(ctx context.Context, c agentCheck, all []agentCheck) error {
+	if c.timedOut {
+		d.add(c.label, CheckWarning,
+			fmt.Sprintf("Focus's check of %s didn't finish within %s, so it couldn't tell whether it is installed, logged in and has Focus's hooks", c.label, d.cfg.Timeout),
+			FixDoctorAgain)
+		return nil
+	}
+	if !c.status.Installed {
+		ps := slices.Clone(c.byArea[agent.AreaInstall])
+		if i := slices.IndexFunc(all, agentCheck.usable); i >= 0 {
+			for j := range ps {
+				ps[j].Warning = true
+				ps[j].Message += "; Focus works with " + all[i].label + " alone"
+			}
+		}
+		// No hooks row: focus hooks install skips an agent that isn't there.
+		d.agentRow(c.label, ps, "")
+		return nil
+	}
+
+	detail := "installed"
+	if c.status.Version != "" {
+		detail += ", version " + c.status.Version
+	}
+	d.agentRow(c.label, c.byArea[agent.AreaInstall], detail)
+	d.agentRow(c.label+" login", c.byArea[agent.AreaLogin], "logged in")
+	d.agentRow(c.label+CheckHooksSuffix, c.byArea[agent.AreaHooks], "Focus's hooks are in place and run this focus")
+	// Until the hooks are in place, there is nothing to trust.
+	if step := trustStep(c.drv); step != "" && c.status.HooksInstalled {
+		if err := d.trust(ctx, c, step); err != nil {
+			return err
+		}
+	}
+	for _, area := range slices.Sorted(maps.Keys(c.byArea)) {
+		if area != agent.AreaInstall && area != agent.AreaLogin && area != agent.AreaHooks {
+			d.agentRow(c.label, c.byArea[area], "")
+		}
+	}
+	return nil
+}
+
+// trust is the row for whether the developer has trusted Focus's hooks in the
+// agent. Focus can't read that from outside the agent, so it goes by whether
+// a session it started has ever sent a hook event (plan.md R6).
+func (d *doctor) trust(ctx context.Context, c agentCheck, step string) error {
+	name := c.label + checkTrustSuffix
+	seen := false
+	if d.cfg.HooksSeen != nil {
+		sctx, cancel := context.WithTimeout(ctx, d.cfg.Timeout)
+		defer cancel()
+		var err error
+		seen, err = d.cfg.HooksSeen(sctx, c.drv.Name())
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			d.add(name, CheckWarning, "unknown: Focus couldn't read its events: "+err.Error(), step)
+			return nil
+		}
+	}
+	if seen {
+		d.add(name, CheckOK, fmt.Sprintf("seen: a %s session has sent Focus a hook event", c.label), "")
+	} else {
+		d.add(name, CheckWarning, fmt.Sprintf("unknown until a %s session started by Focus sends a hook event", c.label), step)
+	}
+	return nil
+}
+
+// HooksSeen reports whether a session Focus started with the agent has ever
+// sent a hook event. Its focus done doesn't count: the agent runs that itself,
+// through no hook, so it says nothing about trust.
+func HooksSeen(ctx context.Context, st *store.Store, agent string) (bool, error) {
+	return st.AgentEventSeen(ctx, agent, kindNames[rules.KindAgentDone])
 }
 
 // agentRow is one row from an area's problems: ok with okDetail when there

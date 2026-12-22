@@ -177,7 +177,7 @@ func TestProjectsGolden(t *testing.T) {
 				d := &fakeDoctor{results: [][]core.Check{tc.checks}}
 				opts := ProjectsOptions{Dir: goldenDir, LoadConfig: tc.config, Doctor: d.run}
 				if tc.hooks {
-					opts.HooksPatch = func() agent.SettingsPatch { return agent.SettingsPatch{} }
+					opts.HookOffers = offersOf()
 				}
 				p, _ := startProjects(t, st, opts, size[0], size[1])
 				out := p.screen()
@@ -362,6 +362,11 @@ func TestWarningsAloneShowNoPanel(t *testing.T) {
 	}
 }
 
+// offersOf returns a HookOffers that gives these.
+func offersOf(offers ...core.HookOffer) func() ([]core.HookOffer, error) {
+	return func() ([]core.HookOffer, error) { return offers, nil }
+}
+
 // hooksPatch is a patch that writes a new settings file.
 func hooksPatch(t *testing.T) (agent.SettingsPatch, string) {
 	file := filepath.Join(t.TempDir(), "settings.json")
@@ -373,7 +378,7 @@ func TestHooksInstallAsksThenWrites(t *testing.T) {
 	patch, file := hooksPatch(t)
 	d := &fakeDoctor{results: [][]core.Check{twoMissing, allOK}}
 	p, _ := startProjects(t, newStore(t), ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1), Doctor: d.run,
-		HooksPatch: func() agent.SettingsPatch { return patch }})
+		HookOffers: offersOf(core.HookOffer{Label: "Claude Code", Patch: patch})})
 	s := p.screen()
 	if !strings.Contains(s, "or press H to add them now") || !strings.Contains(s, "H add hooks") {
 		t.Fatalf("the missing hooks don't offer H:\n%s", s)
@@ -381,7 +386,7 @@ func TestHooksInstallAsksThenWrites(t *testing.T) {
 	p.keys("H")
 	p.waitFor(5*time.Second, "the question", func(m *Model) bool { return m.Mode() == Insert })
 	s = p.screen()
-	for _, want := range []string{"Focus adds its hooks to", "- Stop: run focus hook claude", "Add Focus's hooks? [y/N]"} {
+	for _, want := range []string{"Focus adds its hooks to", "- Stop: run focus hook claude", "Add Focus's hooks to Claude Code? [y/N]"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("the question's screen doesn't show %q:\n%s", want, s)
 		}
@@ -406,15 +411,15 @@ func TestHooksInstallDeclined(t *testing.T) {
 			patch, file := hooksPatch(t)
 			d := &fakeDoctor{results: [][]core.Check{twoMissing}}
 			p, _ := startProjects(t, newStore(t), ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1), Doctor: d.run,
-				HooksPatch: func() agent.SettingsPatch { return patch }})
+				HookOffers: offersOf(core.HookOffer{Label: "Claude Code", Patch: patch})})
 			p.keys("H")
 			p.waitFor(5*time.Second, "the question", func(m *Model) bool { return m.Mode() == Insert })
 			p.keys(answer...)
-			var msg string
-			p.look(func(m *Model) { msg, _ = m.Message() })
-			if msg != core.HooksDeclined {
-				t.Errorf("message = %q, want %q", msg, core.HooksDeclined)
-			}
+			want := core.HookOffer{Label: "Claude Code"}.Declined()
+			p.waitFor(5*time.Second, "the decline's message", func(m *Model) bool {
+				msg, _ := m.Message()
+				return msg == want
+			})
 			if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("a decline wrote the settings file: %v", err)
 			}
@@ -428,11 +433,11 @@ func TestHooksInstallDeclined(t *testing.T) {
 func TestHooksInstallBadSettings(t *testing.T) {
 	patch := agent.SettingsPatch{File: "/x/settings.json", Err: errors.New("/x/settings.json is not valid JSON")}
 	p, _ := startProjects(t, newStore(t), ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1),
-		HooksPatch: func() agent.SettingsPatch { return patch }})
+		HookOffers: offersOf(core.HookOffer{Label: "Claude Code", Patch: patch})})
 	p.keys("H")
 	p.waitFor(5*time.Second, "the error", func(m *Model) bool {
 		msg, failure := m.Message()
-		return failure && msg == "/x/settings.json is not valid JSON. Focus left /x/settings.json as it is."
+		return failure && msg == "/x/settings.json is not valid JSON. Focus left /x/settings.json as it is. Fix it, then run focus hooks install again."
 	})
 	p.look(func(m *Model) {
 		if m.Mode() != Normal {
@@ -441,13 +446,12 @@ func TestHooksInstallBadSettings(t *testing.T) {
 	})
 }
 
-// TestHooksInstallErrorWithNoFile checks the message when the patch could
-// not be worked out before a settings file was chosen, as when Focus can't
-// find its own binary: it names no empty file.
+// TestHooksInstallErrorWithNoFile checks the message when no change could be
+// worked out for any agent, as when Focus can't find its own binary: it names
+// no file.
 func TestHooksInstallErrorWithNoFile(t *testing.T) {
-	patch := agent.SettingsPatch{Err: errors.New("can't tell where this focus binary is")}
 	p, _ := startProjects(t, newStore(t), ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1),
-		HooksPatch: func() agent.SettingsPatch { return patch }})
+		HookOffers: func() ([]core.HookOffer, error) { return nil, errors.New("can't tell where this focus binary is") }})
 	p.keys("H")
 	p.waitFor(5*time.Second, "the error", func(m *Model) bool {
 		msg, failure := m.Message()
@@ -459,11 +463,120 @@ func TestHooksAlreadyInstalled(t *testing.T) {
 	patch := agent.SettingsPatch{File: "/x/settings.json", Before: []byte("{}"), After: []byte("{}"),
 		Summary: "Focus's hooks are already in /x/settings.json. Nothing to change."}
 	p, _ := startProjects(t, newStore(t), ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1),
-		HooksPatch: func() agent.SettingsPatch { return patch }})
+		HookOffers: offersOf(core.HookOffer{Label: "Claude Code", Patch: patch})})
 	p.keys("H")
 	p.waitFor(5*time.Second, "the message", func(m *Model) bool {
 		msg, _ := m.Message()
 		return msg == patch.Summary
+	})
+}
+
+// TestHooksInstallOffersBothAgents: H shows and asks for each agent's change
+// in turn, and writes only what the developer accepts.
+func TestHooksInstallOffersBothAgents(t *testing.T) {
+	const trust = "Codex asks once to trust these hooks: open Codex, run /hooks and trust Focus's entries."
+	for _, tc := range []struct {
+		name          string
+		claude, codex string // the answers; "esc" stops the install
+		wrote         [2]bool
+	}{
+		{"both", "y", "y", [2]bool{true, true}},
+		{"Claude Code only", "y", "n", [2]bool{true, false}},
+		{"Codex only", "n", "y", [2]bool{false, true}},
+		{"stopped at the second", "y", "esc", [2]bool{false, false}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var files [2]string
+			var offers []core.HookOffer
+			for i, o := range []core.HookOffer{{Label: "Claude Code"}, {Label: "Codex", TrustStep: trust}} {
+				o.Patch, files[i] = hooksPatch(t)
+				o.Patch.Summary = "The change to " + o.Label
+				offers = append(offers, o)
+			}
+			d := &fakeDoctor{results: [][]core.Check{twoMissing}}
+			p, _ := startProjects(t, newStore(t), ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1), Doctor: d.run,
+				HookOffers: offersOf(offers...)}, 160, 48)
+			p.keys("H")
+			for i, answer := range []string{tc.claude, tc.codex} {
+				o := offers[i]
+				p.waitFor(5*time.Second, "the question about "+o.Label, func(m *Model) bool {
+					s := stripRender(m)
+					return m.Mode() == Insert && strings.Contains(s, o.Patch.Summary) && strings.Contains(s, "Add Focus's hooks to "+o.Label+"? [y/N]")
+				})
+				if answer == "esc" {
+					p.keys("esc")
+				} else {
+					p.typeText(answer)
+					p.keys("enter")
+				}
+			}
+			p.waitFor(5*time.Second, "how it went", func(m *Model) bool {
+				s := stripRender(m)
+				for i, o := range offers {
+					want := "Focus's hooks were not added to " + o.Label
+					if tc.wrote[i] {
+						want = "Added Focus's hooks to " + files[i]
+					}
+					if !showsUnwrapped(s, want) {
+						return false
+					}
+				}
+				return m.Mode() == Normal
+			})
+			if got := showsUnwrapped(p.screen(), trust); got != tc.wrote[1] {
+				t.Errorf("the trust step shows = %v, want %v:\n%s", got, tc.wrote[1], p.screen())
+			}
+			for i, file := range files {
+				if _, err := os.Stat(file); (err == nil) != tc.wrote[i] {
+					t.Errorf("%s: written = %v, want %v", offers[i].Label, err == nil, tc.wrote[i])
+				}
+			}
+			// Checking again clears how it went.
+			p.keys("D")
+			p.waitFor(5*time.Second, "the notes to go", func(m *Model) bool {
+				return !showsUnwrapped(stripRender(m), "Focus's hooks to "+files[0]) && !showsUnwrapped(stripRender(m), "were not added to Claude Code")
+			})
+		})
+	}
+}
+
+// TestHooksInstallNamesAnAgentNotInstalled: an agent that isn't there is
+// named, and not asked about.
+func TestHooksInstallNamesAnAgentNotInstalled(t *testing.T) {
+	patch, file := hooksPatch(t)
+	p, _ := startProjects(t, newStore(t), ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1),
+		HookOffers: offersOf(core.HookOffer{Label: "Claude Code", Patch: patch}, core.HookOffer{Label: "Codex", NotInstalled: true})}, 160, 48)
+	p.keys("H")
+	p.waitFor(5*time.Second, "the question", func(m *Model) bool { return m.Mode() == Insert })
+	p.typeText("y")
+	p.keys("enter")
+	p.waitFor(5*time.Second, "how it went", func(m *Model) bool {
+		s := stripRender(m)
+		return showsUnwrapped(s, "Added Focus's hooks to "+file) && showsUnwrapped(s, "Codex isn't installed, so Focus skipped its hooks.")
+	})
+}
+
+// TestHooksInstallKeepsOffTyping: the agents are found while the developer
+// starts a search, which the question doesn't take over.
+func TestHooksInstallKeepsOffTyping(t *testing.T) {
+	patch, _ := hooksPatch(t)
+	found := make(chan struct{})
+	p, _ := startProjects(t, newStore(t), ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1),
+		HookOffers: func() ([]core.HookOffer, error) {
+			<-found
+			return []core.HookOffer{{Label: "Claude Code", Patch: patch}}, nil
+		}})
+	p.keys("H", "/")
+	p.typeText("ap")
+	close(found)
+	p.waitFor(5*time.Second, "the hint to press H again", func(m *Model) bool {
+		msg, _ := m.Message()
+		return strings.HasPrefix(msg, "Press H in the Projects view")
+	})
+	p.look(func(m *Model) {
+		if m.Mode() != Insert || m.input.ti.Value() != "ap" {
+			t.Error("the hooks question took over the search")
+		}
 	})
 }
 
