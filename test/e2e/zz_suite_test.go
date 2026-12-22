@@ -27,6 +27,7 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	w := newWorld(t, shop)
 	w.script("shop", "api", 7, "prompt", "permission Bash", "permission Bash", "ask Should I go on?", "wait",
 		"commit", "push", "ask I pushed pr-#7 and opened a pull request.", "wait", "ask Is lint right now?", "wait")
+	w.resumeScript("shop", "api", 7, "prompt", "ask Resumed. What next?", "wait")
 	u := w.startFocus()
 
 	// The Projects view: moving, searching, paging, the command line.
@@ -171,18 +172,33 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	u.press("esc")
 	u.waitGone("Diff #7")
 
-	// s asks before it stops the session, and anything but y stops nothing;
-	// m marks it done, and Ctrl-D asks before a second session; Esc cancels
-	// the picker. The tour doesn't stop the session for real: stop works on
-	// anything but Stopped and Done, and a session the developer stopped
-	// stays Stopped when marked done (the spec's state rules, 1 before 2),
-	// so one session can't take both.
+	// s asks before it stops the session: anything but y stops nothing, and y
+	// stops it. u resumes it with a prompt, which the resumed agent's own
+	// script takes. Then m marks it done, which a session still stopped would
+	// not show (the spec's state rules, 1 before 2), and Ctrl-D asks before a
+	// second session; Esc cancels the picker.
 	u.find("#7 Add the store")
 	u.press("s")
 	u.waitText("Stop #7? Its worktree and branch stay. [y/N]")
 	u.typeText("n")
 	u.press("enter")
 	u.waitStatus("Nothing stopped")
+	u.find("#7 Add the store")
+	u.press("s")
+	u.waitText("Stop #7? Its worktree and branch stay. [y/N]")
+	u.typeText("y")
+	u.press("enter")
+	u.waitStatus("Stopped #7; its worktree and branch stay")
+	u.waitSession(waitDeadline, 7, "Add the store", "Stopped")
+	u.find("#7 Add the store")
+	u.press("u")
+	u.waitText("resume #7, and tell it (optional):")
+	u.typeText("Carry on.")
+	u.press("enter")
+	u.waitStatus("Resumed #7 with your prompt")
+	w.waitPane(id, "fake agent: resumed session", 1)
+	w.waitPane(id, "prompt: Carry on.", 1)
+	w.waitPane(id, "Resumed. What next?", 1)
 	u.find("#7 Add the store")
 	u.press("m")
 	u.waitStatus("Marked #7 done")
