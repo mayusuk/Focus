@@ -143,16 +143,19 @@ func TestOpenRequestWithThePickerOpen(t *testing.T) {
 }
 
 // TestOpenRequestForAMissingSession: the status line says so, and what the
-// developer was doing stays. An archived session is in no view either.
+// developer was doing stays. For an archived session it says where that is.
 func TestOpenRequestForAMissingSession(t *testing.T) {
-	for _, id := range []string{"no-such", "a-old"} {
+	for id, says := range map[string]string{
+		"no-such": "Session no-such no longer exists",
+		"a-old":   "session a-old is archived: it is on the Archived page of api",
+	} {
 		st := newStore(t)
 		seedProjects(t, st, jumpSessions...)
 		p, _ := startRouter(t, st)
 		p.keys(":")
 		p.typeText("qu")
 		requestOpen(t, st, id)
-		if !waitMessage(p, "Session "+id+" no longer exists") {
+		if !waitMessage(p, says) {
 			t.Errorf("%s: the message isn't an error", id)
 		}
 		p.look(func(m *Model) {
