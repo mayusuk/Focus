@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
+	"github.com/mayusuk/focus/internal/notify"
 	"github.com/mayusuk/focus/internal/store"
 )
 
@@ -27,7 +29,9 @@ func executable() (string, error) {
 
 // doctor is focus doctor: it prints core.Doctor's checks as a table, each
 // with its fix, and exits 1 if any is missing (plan.md, Commands; US12.1).
-func (a *app) doctor() int {
+// With testNotification, focus doctor --notify, it then posts a test
+// notification, and exits 1 also when that can't be posted.
+func (a *app) doctor(testNotification bool) int {
 	var in core.DoctorConfig
 	paths, err := config.DefaultPaths()
 	if err != nil {
@@ -37,16 +41,74 @@ func (a *app) doctor() int {
 		in = a.doctorConfig(paths.Config(), cfg, cfgErr, hooksSeenIn(paths))
 	}
 
+	// Before the table and apart from it, since macOS may ask at once.
+	in.Notice = func(text string) { fmt.Fprintln(a.stderr, text) }
 	checks, err := core.Doctor(context.Background(), in)
 	if err != nil {
 		fmt.Fprintln(a.stderr, "focus:", err)
 		return exitError
 	}
 	printChecks(a, checks)
+	code := exitOK
 	if core.AnyMissing(checks) {
-		return exitError
+		code = exitError
 	}
-	return exitOK
+	if testNotification {
+		fmt.Fprintln(a.stdout)
+		if err := a.testNotification(paths); err != nil {
+			fmt.Fprintf(a.stderr, "focus: couldn't post a test notification: %v\n", err)
+			return exitError
+		}
+	}
+	return code
+}
+
+// testTitle is the test notification's title, which the developer looks for.
+const testTitle = "Focus test"
+
+// testNotification posts one notification as Focus posts its own, in the same
+// group, and asks whether it appeared, since macOS has no way to tell
+// (spikes/FINDINGS.md, change 7). Its click runs focus open with no session,
+// which only raises a running Focus. An answer of no isn't an error: Do Not
+// Disturb may well be on.
+func (a *app) testNotification(paths config.Paths) error {
+	if paths.Dir == "" {
+		return errors.New("Focus has no data directory")
+	}
+	bin, err := a.focusBin()
+	if err != nil {
+		return fmt.Errorf("find this focus binary: %w", err)
+	}
+	click, err := notify.ClickCommand(paths.Dir, bin, "")
+	if err != nil {
+		return err
+	}
+	n := a.notifier
+	if n == nil {
+		n = notify.System{}
+	}
+	// macOS lists AppleScript's notifications under Script Editor.
+	sender, body := "terminal-notifier", "Click to bring Focus's window to the front, if Focus is running."
+	if t, ok := n.(interface{ Available() (notify.Tool, error) }); ok {
+		tool, err := t.Available()
+		if err != nil {
+			return err
+		}
+		if tool.Fallback() {
+			sender, body = "Script Editor", "Without terminal-notifier, clicking this doesn't open Focus."
+		}
+	}
+	if err := n.Notify(paths.NotifyGroup(), testTitle, body, click); err != nil {
+		return err
+	}
+	fmt.Fprintf(a.stdout, "Posted a test notification titled %q.\n", testTitle)
+	if a.confirm(bufio.NewReader(a.stdin), "Did it appear?") {
+		fmt.Fprintln(a.stdout, "Notifications work.")
+		return nil
+	}
+	fmt.Fprintf(a.stdout, "Allow notifications for %s in System Settings, Notifications.\n", sender)
+	fmt.Fprintln(a.stdout, "Do Not Disturb and other Focus modes hold notifications back too: turn them off, then run focus doctor --notify again.")
+	return nil
 }
 
 // hooksSeenIn answers core.DoctorConfig.HooksSeen from the data directory's
@@ -74,6 +136,7 @@ func (a *app) doctorConfig(file string, cfg *config.Config, cfgErr error, hooksS
 		ConfigFile: file, Config: cfg, ConfigErr: cfgErr,
 		Agents:    inOrder(a.drivers(func() *config.Config { return cfg })),
 		HooksSeen: hooksSeen,
+		Terminal:  a.mainTerminal,
 		Run:       a.runCmd, GH: a.gh,
 	}
 }
@@ -98,14 +161,11 @@ func printChecks(a *app, checks []core.Check) {
 	}
 	w.Flush()
 	fmt.Fprintln(a.stdout)
-	switch {
-	case missing > 0:
+	if missing > 0 {
 		fmt.Fprintf(a.stdout, "%s missing and %s. Fix what is missing, then run focus doctor again.\n",
 			plural(missing, "check"), plural(warnings, "warning"))
-	case warnings > 0:
-		fmt.Fprintf(a.stdout, "Nothing is missing; %s to look at.\n", plural(warnings, "warning"))
-	default:
-		fmt.Fprintln(a.stdout, "Everything Focus needs is in place.")
+	} else {
+		fmt.Fprintln(a.stdout, core.SumUp(checks)+".")
 	}
 }
 

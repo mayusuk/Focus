@@ -37,9 +37,36 @@ func TestMain(m *testing.M) {
 		os.RemoveAll(dir)
 		os.Exit(1)
 	}
+	// The focus processes the tests run must not put real notifications on a
+	// developer's screen, nor ask macOS or a terminal anything.
+	bin := filepath.Join(dir, "bin")
+	if err := stubSystem(bin); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.RemoveAll(dir)
+		os.Exit(1)
+	}
+	os.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
+}
+
+// stubSystem fills the folder dir with a terminal-notifier that posts
+// nothing, and an osascript and lsappinfo that fail.
+func stubSystem(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	for name, script := range map[string]string{
+		"terminal-notifier": "#!/bin/sh\nexit 0\n",
+		"osascript":         "#!/bin/sh\necho 'osascript stub: not in tests' >&2\nexit 1\n",
+		"lsappinfo":         "#!/bin/sh\necho 'lsappinfo stub: not in tests' >&2\nexit 1\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func goBuild(out, pkg string) error {
@@ -50,13 +77,22 @@ func goBuild(out, pkg string) error {
 	return nil
 }
 
-// testApp is an app with captured streams and stdin from in.
+// notifierFunc is a notify.Notifier.
+type notifierFunc func(group, title, body, onClick string) error
+
+func (f notifierFunc) Notify(group, title, body, onClick string) error {
+	return f(group, title, body, onClick)
+}
+
+// testApp is an app with captured streams and stdin from in, whose
+// notifications go nowhere.
 func testApp(in string) (*app, *bytes.Buffer, *bytes.Buffer) {
 	var stdout, stderr bytes.Buffer
 	a := newApp()
 	a.stdin = strings.NewReader(in)
 	a.stdout, a.stderr = &stdout, &stderr
 	a.capture = func(string, int) (string, error) { return "", fmt.Errorf("no tmux in this test") }
+	a.notifier = notifierFunc(func(_, _, _, _ string) error { return nil })
 	return a, &stdout, &stderr
 }
 

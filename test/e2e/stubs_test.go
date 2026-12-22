@@ -11,7 +11,9 @@ import (
 // The programs the suite puts on PATH in place of the developer's own: gh,
 // which replays recorded output; claude, which answers the Claude driver's
 // checks and runs test/fakeagent; ssh, which git reaches the test's bare
-// remotes through; and an editor, which notes what it was asked to open.
+// remotes through; an editor, which notes what it was asked to open; and a
+// terminal-notifier, osascript and lsappinfo that do nothing, so the suite
+// never puts a notification on the developer's screen.
 // None needs tmux, so this file builds without -tags integration and its
 // test runs everywhere.
 

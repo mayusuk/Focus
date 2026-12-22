@@ -17,6 +17,7 @@ import (
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/ghcli"
 	"github.com/mayusuk/focus/internal/store"
+	"github.com/mayusuk/focus/internal/terminal"
 )
 
 const doctorFocusBin = "/opt/homebrew/bin/focus"
@@ -39,13 +40,22 @@ var notFound = &exec.Error{Name: "x", Err: exec.ErrNotFound}
 // doctorFake is everything Doctor runs, answered from tables. Any command
 // not in them fails the test.
 type doctorFake struct {
-	t      *testing.T
-	cmds   map[string]cmdResult // "git --version", "claude auth status --json", ...
-	gh     map[string]ghResult  // "auth status --hostname github.com", "api graphql"
-	hooks  bool                 // Focus's hooks are installed for doctorFocusBin
-	cfg    *config.Config
-	cfgErr error
-	ghRuns []string
+	t     *testing.T
+	cmds  map[string]cmdResult // "git --version", "claude auth status --json", ...
+	gh    map[string]ghResult  // "auth status --hostname github.com", "api graphql"
+	hooks bool                 // Focus's hooks are installed for doctorFocusBin
+	// manager is launchctl managername's answer, and iterm says that iTerm2
+	// is installed.
+	manager string
+	iterm   bool
+	// osascript answers the Automation check; allowed when nil. asked are
+	// the scripts it was given, and notices what Doctor said.
+	osascript func(ctx context.Context) (string, error)
+	asked     []string
+	notices   []string
+	cfg       *config.Config
+	cfgErr    error
+	ghRuns    []string
 }
 
 // healthyFake is a Mac with everything in place, and one project with a
@@ -54,11 +64,14 @@ func healthyFake(t *testing.T) *doctorFake {
 	return &doctorFake{
 		t: t,
 		cmds: map[string]cmdResult{
-			"git --version":             {out: "git version 2.47.1 (Apple Git-154)\n"},
-			"tmux -V":                   {out: "tmux 3.5a\n"},
-			"claude --version":          {out: "2.1.353 (Claude Code)\n"},
-			"claude auth status --json": {out: `{"loggedIn": true}`},
+			"git --version":              {out: "git version 2.47.1 (Apple Git-154)\n"},
+			"tmux -V":                    {out: "tmux 3.5a\n"},
+			"claude --version":           {out: "2.1.353 (Claude Code)\n"},
+			"claude auth status --json":  {out: `{"loggedIn": true}`},
+			"terminal-notifier -version": {out: "terminal-notifier 2.0.0.\n"},
 		},
+		manager: "Aqua",
+		iterm:   true,
 		gh: map[string]ghResult{
 			"auth status --hostname github.com": {res: ghcli.Result{Stdout: authFixture(t, "with_read_project.txt")}},
 		},
@@ -106,6 +119,35 @@ func (f *doctorFake) runGH(_ context.Context, args []string) (ghcli.Result, erro
 	return r.res, r.err
 }
 
+// terminal is the main terminal on the fake Mac.
+func (f *doctorFake) terminal(configured string) *terminal.Mac {
+	return &terminal.Mac{Configured: configured, Home: "/Users/dev",
+		Exists: func(p string) bool { return f.iterm && p == "/Applications/iTerm.app" },
+		Run: func(ctx context.Context, name string, args ...string) (string, error) {
+			switch name {
+			case "launchctl":
+				return f.manager + "\n", nil
+			case "osascript":
+				f.asked = append(f.asked, strings.Join(args, " "))
+				if len(f.notices) != 1 {
+					f.t.Errorf("said %q before asking the terminal, want one line", f.notices)
+				}
+				if f.osascript != nil {
+					return f.osascript(ctx)
+				}
+				return "1\n", nil
+			}
+			f.t.Errorf("unexpected command %s %q", name, args)
+			return "", errors.New("unexpected command")
+		}}
+}
+
+// quietTerminal is terminal with no GUI session, for tests about other rows.
+func (f *doctorFake) quietTerminal(configured string) *terminal.Mac {
+	f.manager = "Background"
+	return f.terminal(configured)
+}
+
 // doctor runs Doctor against the fake, with Claude Code's real driver on
 // a settings file in a temporary directory.
 func (f *doctorFake) doctor() []Check {
@@ -122,6 +164,8 @@ func (f *doctorFake) doctor() []Check {
 		Config:     f.cfg,
 		ConfigErr:  f.cfgErr,
 		Agents:     []agent.AgentDriver{drv},
+		Terminal:   f.terminal,
+		Notice:     func(text string) { f.notices = append(f.notices, text) },
 		Run:        f.run,
 		GH:         ghcli.RunnerFunc(f.runGH),
 	})
@@ -166,7 +210,8 @@ func names(checks []Check) []string {
 func TestDoctorAllOK(t *testing.T) {
 	checks := healthyFake(t).doctor()
 	want := []string{"git", "tmux", "GitHub CLI", "GitHub read:project scope",
-		"Claude Code", "Claude Code login", "Claude Code hooks", "Config"}
+		"Claude Code", "Claude Code login", "Claude Code hooks",
+		"terminal-notifier", "Main terminal", "Automation", "Config"}
 	if got := names(checks); !slices.Equal(got, want) {
 		t.Fatalf("rows = %q, want %q", got, want)
 	}
@@ -395,7 +440,7 @@ func TestDoctorClaudeHooksForAMovedFocus(t *testing.T) {
 	}
 	drv := &claude.Driver{SettingsFile: settings, FocusBin: doctorFocusBin, Run: claude.Runner(f.run)}
 	checks, err := Doctor(context.Background(), DoctorConfig{Config: f.cfg, Agents: []agent.AgentDriver{drv},
-		Run: f.run, GH: ghcli.RunnerFunc(f.runGH)})
+		Terminal: f.quietTerminal, Run: f.run, GH: ghcli.RunnerFunc(f.runGH)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +457,7 @@ func TestDoctorClaudeHooksUnreadable(t *testing.T) {
 	}
 	drv := &claude.Driver{SettingsFile: settings, FocusBin: doctorFocusBin, Run: claude.Runner(f.run)}
 	checks, err := Doctor(context.Background(), DoctorConfig{Config: f.cfg, Agents: []agent.AgentDriver{drv},
-		Run: f.run, GH: ghcli.RunnerFunc(f.runGH)})
+		Terminal: f.quietTerminal, Run: f.run, GH: ghcli.RunnerFunc(f.runGH)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -422,7 +467,7 @@ func TestDoctorClaudeHooksUnreadable(t *testing.T) {
 	// Without its own path, Focus can't tell whether the hooks are its.
 	drv.FocusBin = ""
 	checks, err = Doctor(context.Background(), DoctorConfig{Config: f.cfg, Agents: []agent.AgentDriver{drv},
-		Run: f.run, GH: ghcli.RunnerFunc(f.runGH)})
+		Terminal: f.quietTerminal, Run: f.run, GH: ghcli.RunnerFunc(f.runGH)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -503,14 +548,14 @@ func TestDoctorCancelled(t *testing.T) {
 	f := healthyFake(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := Doctor(ctx, DoctorConfig{Config: f.cfg, Run: f.run, GH: ghcli.RunnerFunc(f.runGH)})
+	_, err := Doctor(ctx, DoctorConfig{Config: f.cfg, Terminal: f.quietTerminal, Run: f.run, GH: ghcli.RunnerFunc(f.runGH)})
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Doctor = %v, want context.Canceled", err)
 	}
 }
 
 func TestCheckStatusString(t *testing.T) {
-	for s, want := range map[CheckStatus]string{CheckOK: "ok", CheckWarning: "warning", CheckMissing: "missing", 9: "CheckStatus(9)"} {
+	for s, want := range map[CheckStatus]string{CheckOK: "ok", CheckWarning: "warning", CheckMissing: "missing", CheckSkipped: "skipped", 9: "CheckStatus(9)"} {
 		if got := s.String(); got != want {
 			t.Errorf("%d.String() = %q, want %q", int(s), got, want)
 		}
@@ -566,7 +611,7 @@ func TestDoctorAgentCheckStalls(t *testing.T) {
 			start := time.Now()
 			checks, err := Doctor(context.Background(), DoctorConfig{
 				Config: f.cfg, Agents: []agent.AgentDriver{drv},
-				Run: f.run, GH: ghcli.RunnerFunc(f.runGH), Timeout: 100 * time.Millisecond,
+				Terminal: f.quietTerminal, Run: f.run, GH: ghcli.RunnerFunc(f.runGH), Timeout: 100 * time.Millisecond,
 			})
 			if err != nil {
 				t.Fatalf("Doctor: %v", err)
@@ -597,7 +642,7 @@ func TestDoctorCancelledDuringTheAgentCheck(t *testing.T) {
 		return f.run(c, name, args...)
 	}
 	drv := &claude.Driver{SettingsFile: filepath.Join(t.TempDir(), "settings.json"), FocusBin: doctorFocusBin, Run: claude.Runner(run)}
-	_, err := Doctor(ctx, DoctorConfig{Config: f.cfg, Agents: []agent.AgentDriver{drv}, Run: f.run, GH: ghcli.RunnerFunc(f.runGH)})
+	_, err := Doctor(ctx, DoctorConfig{Config: f.cfg, Agents: []agent.AgentDriver{drv}, Terminal: f.quietTerminal, Run: f.run, GH: ghcli.RunnerFunc(f.runGH)})
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Doctor = %v, want context.Canceled", err)
 	}
@@ -623,7 +668,7 @@ func (f *doctorFake) codexDoctor(hooksBin string, seen func(context.Context, str
 		}
 	}
 	checks, err := Doctor(context.Background(), DoctorConfig{Config: f.cfg, Agents: []agent.AgentDriver{cl, cx},
-		HooksSeen: seen, Run: f.run, GH: ghcli.RunnerFunc(f.runGH)})
+		HooksSeen: seen, Terminal: f.quietTerminal, Run: f.run, GH: ghcli.RunnerFunc(f.runGH)})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -727,7 +772,7 @@ func TestDoctorCodexCheckStalls(t *testing.T) {
 			return nil, c.Err()
 		}}
 	checks, err := Doctor(context.Background(), DoctorConfig{Config: f.cfg, Agents: []agent.AgentDriver{drv},
-		Run: f.run, GH: ghcli.RunnerFunc(f.runGH), Timeout: 100 * time.Millisecond})
+		Terminal: f.quietTerminal, Run: f.run, GH: ghcli.RunnerFunc(f.runGH), Timeout: 100 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -755,7 +800,7 @@ func TestDoctorOneAgentStallsTheOtherIsMissing(t *testing.T) {
 			checks, err := Doctor(context.Background(), DoctorConfig{Config: f.cfg, Agents: []agent.AgentDriver{
 				&claude.Driver{SettingsFile: filepath.Join(t.TempDir(), "settings.json"), FocusBin: doctorFocusBin, Run: tc.claude},
 				&codex.Driver{HooksFile: filepath.Join(t.TempDir(), "hooks.json"), FocusBin: doctorFocusBin, Run: tc.codex},
-			}, Run: f.run, GH: ghcli.RunnerFunc(f.runGH), Timeout: 100 * time.Millisecond})
+			}, Terminal: f.quietTerminal, Run: f.run, GH: ghcli.RunnerFunc(f.runGH), Timeout: 100 * time.Millisecond})
 			if err != nil {
 				t.Fatal(err)
 			}

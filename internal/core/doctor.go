@@ -17,6 +17,7 @@ import (
 	"github.com/mayusuk/focus/internal/host/tmux"
 	"github.com/mayusuk/focus/internal/rules"
 	"github.com/mayusuk/focus/internal/store"
+	"github.com/mayusuk/focus/internal/terminal"
 )
 
 // CheckStatus is how one of focus doctor's checks came out.
@@ -30,6 +31,8 @@ const (
 	CheckWarning
 	// CheckMissing: something Focus needs is missing or broken.
 	CheckMissing
+	// CheckSkipped: Focus didn't check, and the detail says why.
+	CheckSkipped
 )
 
 func (s CheckStatus) String() string {
@@ -40,6 +43,8 @@ func (s CheckStatus) String() string {
 		return "warning"
 	case CheckMissing:
 		return "missing"
+	case CheckSkipped:
+		return "skipped"
 	}
 	return fmt.Sprintf("CheckStatus(%d)", int(s))
 }
@@ -60,6 +65,39 @@ type Check struct {
 // exit 1.
 func AnyMissing(checks []Check) bool {
 	return slices.ContainsFunc(checks, func(c Check) bool { return c.Status == CheckMissing })
+}
+
+// SumUp sums up checks of which none is missing, such as "Nothing is missing;
+// 2 warnings to look at, 1 check skipped", for focus doctor and the TUI.
+func SumUp(checks []Check) string {
+	count := func(s CheckStatus, one, many string) string {
+		n := 0
+		for _, c := range checks {
+			if c.Status == s {
+				n++
+			}
+		}
+		switch n {
+		case 0:
+			return ""
+		case 1:
+			return "1 " + one
+		}
+		return fmt.Sprintf("%d %s", n, many)
+	}
+	var parts []string
+	for _, p := range []string{
+		count(CheckWarning, "warning to look at", "warnings to look at"),
+		count(CheckSkipped, "check skipped", "checks skipped"),
+	} {
+		if p != "" {
+			parts = append(parts, p)
+		}
+	}
+	if len(parts) == 0 {
+		return "Everything Focus needs is in place"
+	}
+	return "Nothing is missing; " + strings.Join(parts, ", ")
 }
 
 // CommandRunner runs a command and returns its standard output. A command
@@ -92,7 +130,14 @@ type DoctorConfig struct {
 	// trusted Focus's hooks in it. It is asked only for an agent that wants
 	// them trusted; nil means none has been seen.
 	HooksSeen func(ctx context.Context, agent string) (bool, error)
-	// Run runs git and tmux; ExecCommand when nil.
+	// Terminal controls the terminal that [defaults] terminal names, which a
+	// notification's click opens Focus in; terminal.New when nil.
+	Terminal func(configured string) *terminal.Mac
+	// Notice, when not nil, is told what Doctor is about to do that the
+	// developer should know of first: that macOS may ask for the Automation
+	// permission.
+	Notice func(text string)
+	// Run runs git, tmux and terminal-notifier; ExecCommand when nil.
 	Run CommandRunner
 	// GH runs gh; the real gh when nil.
 	GH ghcli.Runner
@@ -132,8 +177,9 @@ const CheckConfig = "Config"
 // FR-032, FR-043): git; tmux 3.3 or later; gh, its login to github.com, and
 // the read:project scope when any project has a board; each agent CLI, its
 // login, Focus's hooks and whether they are trusted, through the driver's
-// Check; and the config file, with each of its problems as a row.
-// terminal-notifier and the Automation permission come later in Phase 2.
+// Check; terminal-notifier, the terminal a notification's click opens Focus in,
+// and the Automation permission; and the config file, with each of its problems
+// as a row. It never posts a notification.
 //
 // Everything wrong is a row with its fix. Doctor returns an error only when
 // ctx ends.
@@ -148,7 +194,7 @@ func Doctor(ctx context.Context, cfg DoctorConfig) ([]Check, error) {
 	if d.cfg.Timeout <= 0 {
 		d.cfg.Timeout = DoctorTimeout
 	}
-	steps := []func(context.Context) error{d.git, d.tmux, d.gh, d.agents}
+	steps := []func(context.Context) error{d.git, d.tmux, d.gh, d.agents, d.terminalNotifier, d.mainTerminal}
 	for _, step := range steps {
 		if err := step(ctx); err != nil {
 			return nil, err
@@ -496,14 +542,19 @@ func (d *doctor) agentRow(name string, ps []agent.Problem, okDetail string) {
 	d.add(name, status, strings.Join(msgs, "; "), strings.Join(fixes, "; "))
 }
 
+// configFile is config.toml's path.
+func (d *doctor) configFile() string {
+	if d.cfg.Config != nil && d.cfg.Config.File != "" {
+		return d.cfg.Config.File
+	}
+	return d.cfg.ConfigFile
+}
+
 // config is a row for the config file, or a row for each problem that kept
 // it from loading, then a row for each of its warnings.
 func (d *doctor) config() {
 	const name = CheckConfig
-	file := d.cfg.ConfigFile
-	if d.cfg.Config != nil && d.cfg.Config.File != "" {
-		file = d.cfg.Config.File
-	}
+	file := d.configFile()
 	if d.cfg.ConfigErr != nil {
 		var ps config.Problems
 		if !errors.As(d.cfg.ConfigErr, &ps) {

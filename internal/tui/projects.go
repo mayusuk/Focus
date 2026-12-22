@@ -30,8 +30,10 @@ type ProjectsOptions struct {
 	// LoadConfig loads the config from Dir; config.Load when nil.
 	LoadConfig func(dir string) (*config.Config, error)
 	// Doctor runs focus doctor's checks for the config as it loaded, or
-	// for why it didn't (cfgErr); nil runs none.
-	Doctor func(ctx context.Context, cfg *config.Config, cfgErr error) ([]core.Check, error)
+	// for why it didn't (cfgErr); nil runs none. notice takes a line that the
+	// developer should see before a check goes on, such as that macOS may ask
+	// for a permission.
+	Doctor func(ctx context.Context, cfg *config.Config, cfgErr error, notice func(text string)) ([]core.Check, error)
 	// HookOffers works out the changes that add Focus's hooks, an agent
 	// each, as focus hooks install does; nil offers no install.
 	HookOffers func() ([]core.HookOffer, error)
@@ -60,10 +62,12 @@ type ProjectsView struct {
 	checks   []core.Check
 	checking bool
 	asked    bool
-	// showWarnings lists the checks' warnings even when nothing is missing:
-	// the developer asked for the checks, so they see all that came back, such
-	// as the step to trust Codex's hooks. It ends when the developer opens a
-	// project or installs the hooks again.
+	// notice is what the running checks said last, until they are done.
+	notice string
+	// showWarnings lists the checks' warnings, and those skipped, even when
+	// nothing is missing: the developer asked for the checks, so they see all
+	// that came back, such as the step to trust Codex's hooks. It ends when the
+	// developer opens a project or installs the hooks again.
 	showWarnings bool
 	data         projectsData
 	// hooks is the hooks change waiting for the developer's answer.
@@ -187,8 +191,10 @@ type (
 		checks []core.Check
 		err    error
 	}
-	editorDone  struct{ err error }
-	hooksWorked struct {
+	// doctorNotice is a line from the checks while they run.
+	doctorNotice string
+	editorDone   struct{ err error }
+	hooksWorked  struct {
 		offers []core.HookOffer
 		err    error
 	}
@@ -211,8 +217,18 @@ func (v *ProjectsView) Receive(m *Model, msg tea.Msg) tea.Cmd {
 			v.checking = true
 			return v.doctor(msg.cfg, msg.err)
 		}
+	case doctorNotice:
+		if v.checking {
+			v.notice = string(msg)
+			m.Inform(v.notice)
+		}
 	case doctorDone:
 		v.checking = false
+		if text, _ := m.Message(); v.notice != "" && text == v.notice {
+			// It has been answered, or macOS had nothing to ask.
+			m.Inform("")
+		}
+		v.notice = ""
 		if msg.err != nil {
 			m.Fail("Couldn't finish the checks: " + msg.err.Error())
 			v.asked = false
@@ -222,13 +238,10 @@ func (v *ProjectsView) Receive(m *Model, msg tea.Msg) tea.Cmd {
 		if v.asked {
 			v.asked, v.showWarnings = false, true
 			ps := v.problems()
-			switch n := countMissing(ps); {
-			case n > 0:
+			if n := countMissing(ps); n > 0 {
 				m.Fail(fmt.Sprintf("Focus is missing %s; the fixes are above the projects", plural(n, "thing")))
-			case len(ps) > 0:
-				m.Inform(nothingMissing(len(ps)))
-			default:
-				m.Inform("Everything Focus needs is in place")
+			} else {
+				m.Inform(core.SumUp(ps))
 			}
 		}
 	case editorDone:
@@ -276,12 +289,24 @@ func (v *ProjectsView) loadConfig(doctor bool) tea.Cmd {
 
 func (v *ProjectsView) doctor(cfg *config.Config, cfgErr error) tea.Cmd {
 	run := v.opts.Doctor
-	return func() tea.Msg {
+	said := make(chan string, 1)
+	return tea.Batch(func() tea.Msg {
+		defer close(said)
 		ctx, cancel := context.WithTimeout(context.Background(), DoctorTimeout)
 		defer cancel()
-		checks, err := run(ctx, cfg, cfgErr)
+		checks, err := run(ctx, cfg, cfgErr, func(text string) {
+			select {
+			case said <- text:
+			default: // the checks never wait for the screen
+			}
+		})
 		return doctorDone{checks: checks, err: err}
-	}
+	}, func() tea.Msg {
+		if text, ok := <-said; ok {
+			return doctorNotice(text)
+		}
+		return nil
+	})
 }
 
 // projects are the configured projects, none while the config doesn't
@@ -313,12 +338,13 @@ func (v *ProjectsView) setRows() {
 }
 
 // problems are the checks the panel lists: every one that isn't ok, but
-// the config's, which the view shows itself. Warnings alone show only when
-// the developer asked for the checks (showWarnings).
+// the config's, which the view shows itself. Warnings alone, and checks that
+// were skipped, show only when the developer asked for the checks
+// (showWarnings).
 func (v *ProjectsView) problems() []core.Check {
 	var out []core.Check
 	for _, c := range v.checks {
-		if c.Name == core.CheckConfig || c.Status == core.CheckOK {
+		if c.Name == core.CheckConfig || c.Status == core.CheckOK || (c.Status == core.CheckSkipped && !v.showWarnings) {
 			continue
 		}
 		out = append(out, c)
@@ -338,11 +364,6 @@ func countMissing(checks []core.Check) int {
 		}
 	}
 	return n
-}
-
-// nothingMissing sums up checks that found only warnings, as focus doctor does.
-func nothingMissing(warnings int) string {
-	return fmt.Sprintf("Nothing is missing; %s to look at", plural(warnings, "warning"))
 }
 
 // hooksMissing reports whether the checks found an agent's hooks missing,
@@ -559,13 +580,16 @@ func (v *ProjectsView) above(width, _ int) string {
 func (v *ProjectsView) problemLines(ps []core.Check, width int) []string {
 	title := "Focus is missing something it needs:"
 	if countMissing(ps) == 0 {
-		title = nothingMissing(len(ps)) + ":"
+		title = core.SumUp(ps) + ":"
 	}
 	lines := []string{styles.blocked.Render(title)}
 	for _, c := range ps {
 		mark := styles.failure.Render("✗")
-		if c.Status == core.CheckWarning {
+		switch c.Status {
+		case core.CheckWarning:
 			mark = styles.blocked.Render("!")
+		case core.CheckSkipped:
+			mark = styles.muted.Render("-")
 		}
 		text := c.Name
 		if c.Detail != "" {

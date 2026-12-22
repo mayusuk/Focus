@@ -16,6 +16,7 @@ import (
 	"github.com/mayusuk/focus/internal/codehost"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/ghcli"
+	"github.com/mayusuk/focus/internal/notify"
 	"github.com/mayusuk/focus/internal/terminal"
 	"github.com/mayusuk/focus/internal/tui"
 )
@@ -52,8 +53,8 @@ type app struct {
 	// writes and focus doctor looks; empty means claude.SettingsFile(), from
 	// HOME or CLAUDE_CONFIG_DIR.
 	claudeSettings string
-	// runCmd runs git, tmux and the agents' checks for focus doctor, and gh runs gh;
-	// the real commands when nil.
+	// runCmd runs git, tmux, terminal-notifier and the agents' checks for focus
+	// doctor, and gh runs gh; the real commands when nil.
 	runCmd core.CommandRunner
 	gh     ghcli.Runner
 	// getenv reads the environment, for the TUI's start-up check of $TMUX.
@@ -61,6 +62,11 @@ type app struct {
 	// terminal controls the terminal that [defaults] terminal names, for
 	// focus open; terminal.New when nil.
 	terminal func(configured string) terminal.Terminal
+	// mainTerminal is the terminal focus doctor checks, by the same name;
+	// terminal.New when nil.
+	mainTerminal func(configured string) *terminal.Mac
+	// notifier posts notifications; the system's when nil.
+	notifier notify.Notifier
 	// detach detaches the tmux client on a tty from the data directory's
 	// tmux server, whose socket is under tmpDir, the TUI's $TMUX_TMPDIR, and
 	// reports whether there was one; tmux when nil.
@@ -103,9 +109,12 @@ func (a *app) run(args []string) int {
 		return exitUsage
 	case "doctor":
 		if len(args) == 1 {
-			return a.doctor()
+			return a.doctor(false)
 		}
-		fmt.Fprintln(a.stderr, "usage: focus doctor")
+		if len(args) == 2 && args[1] == "--notify" {
+			return a.doctor(true)
+		}
+		fmt.Fprintln(a.stderr, "usage: focus doctor [--notify]")
 		return exitUsage
 	case "open":
 		if len(args) == 1 {

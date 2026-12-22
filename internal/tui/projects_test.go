@@ -54,9 +54,17 @@ type fakeDoctor struct {
 	calls   int
 	// cfgs are the configs it was given.
 	cfgs []*config.Config
+	// notice, when set, is said during each run, which then waits for
+	// release.
+	notice  string
+	release chan struct{}
 }
 
-func (d *fakeDoctor) run(ctx context.Context, cfg *config.Config, cfgErr error) ([]core.Check, error) {
+func (d *fakeDoctor) run(ctx context.Context, cfg *config.Config, cfgErr error, notice func(string)) ([]core.Check, error) {
+	if d.notice != "" {
+		notice(d.notice)
+		<-d.release
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.calls++
@@ -343,6 +351,48 @@ func TestDoctorActionRunsTheChecksAgain(t *testing.T) {
 	p.waitFor(5*time.Second, "the fourth run", func(*Model) bool { return d.runs() == 4 })
 }
 
+// TestDoctorNoticeShowsWhileChecking: the status line says that macOS may ask
+// while the checks wait for its answer, at start as on D, and no longer once
+// they are done.
+func TestDoctorNoticeShowsWhileChecking(t *testing.T) {
+	const notice = "Checking whether Focus may control iTerm2: macOS may ask you to allow it"
+	d := &fakeDoctor{results: [][]core.Check{allOK}, notice: notice, release: make(chan struct{})}
+	v := NewProjectsView(ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1), Doctor: d.run,
+		Now: func() time.Time { return tNow }, Getenv: func(string) string { return "" }})
+	p := start(t, Options{Store: newStore(t), Views: Views(v, NewProjectView(ProjectOptions{}), nil)}, 160, 48)
+	says := func(want string) func(*Model) bool {
+		return func(m *Model) bool { msg, _ := m.Message(); return msg == want }
+	}
+	p.waitFor(5*time.Second, "the notice at start", says(notice))
+	d.release <- struct{}{}
+	p.waitSettled(v)
+	p.waitFor(5*time.Second, "the notice to go", says(""))
+
+	p.keys("D")
+	p.waitFor(5*time.Second, "the notice on D", says(notice))
+	d.release <- struct{}{}
+	p.waitFor(5*time.Second, "the outcome", says("Everything Focus needs is in place"))
+}
+
+// TestSkippedChecksShowOnlyWhenAskedFor: a check that was skipped is no
+// problem at start, and D says why it was.
+func TestSkippedChecksShowOnlyWhenAskedFor(t *testing.T) {
+	skipped := core.Check{Name: "Automation", Status: core.CheckSkipped, Detail: "not checked: there is no GUI session here"}
+	d := &fakeDoctor{results: [][]core.Check{append([]core.Check{skipped}, twoMissing...), append([]core.Check{skipped}, allOK...)}}
+	p, _ := startProjects(t, newStore(t), ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1), Doctor: d.run}, 160, 48)
+	if s := p.screen(); !strings.Contains(s, "tmux is not installed") || strings.Contains(s, "not checked") {
+		t.Errorf("at start, want what is missing without the skipped check:\n%s", s)
+	}
+	p.keys("D")
+	p.waitFor(5*time.Second, "the summary", func(m *Model) bool {
+		msg, failure := m.Message()
+		return !failure && msg == "Nothing is missing; 1 check skipped"
+	})
+	if s := p.screen(); !strings.Contains(s, "- Automation: not checked: there is no GUI session here") {
+		t.Errorf("D doesn't say why the check was skipped:\n%s", s)
+	}
+}
+
 func TestDoctorGetsTheConfig(t *testing.T) {
 	d := &fakeDoctor{results: [][]core.Check{allOK}}
 	startProjects(t, newStore(t), ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1), Doctor: d.run})
@@ -563,7 +613,7 @@ func TestHooksInstallOffersBothAgents(t *testing.T) {
 				offers = append(offers, o)
 			}
 			d := &fakeDoctor{results: [][]core.Check{twoMissing}}
-			p, _ := startProjects(t, newStore(t), ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1), Doctor: d.run,
+			p, v := startProjects(t, newStore(t), ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1), Doctor: d.run,
 				HookOffers: offersOf(offers...)}, 160, 48)
 			p.keys("H")
 			for i, answer := range []string{tc.claude, tc.codex} {
@@ -600,7 +650,13 @@ func TestHooksInstallOffersBothAgents(t *testing.T) {
 					t.Errorf("%s: written = %v, want %v", offers[i].Label, err == nil, tc.wrote[i])
 				}
 			}
-			// Checking again clears how it went.
+			// Checking again clears how it went, once the checks that follow an
+			// install are done: D does nothing while they run.
+			runs := 1
+			if tc.wrote[0] || tc.wrote[1] {
+				runs = 2
+			}
+			p.waitFor(5*time.Second, "the checks after the install", func(*Model) bool { return d.runs() == runs && !v.checking })
 			p.keys("D")
 			p.waitFor(5*time.Second, "the notes to go", func(m *Model) bool {
 				return !showsUnwrapped(stripRender(m), "Focus's hooks to "+files[0]) && !showsUnwrapped(stripRender(m), "were not added to Claude Code")

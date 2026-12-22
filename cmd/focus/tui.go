@@ -75,10 +75,12 @@ func (a *app) openTUI(session string) int {
 	projects := tui.NewProjectsView(tui.ProjectsOptions{
 		Dir:        paths.Dir,
 		LoadConfig: cfgs.load,
-		Doctor: func(ctx context.Context, cfg *config.Config, cfgErr error) ([]core.Check, error) {
-			return core.Doctor(ctx, a.doctorConfig(paths.Config(), cfg, cfgErr, func(ctx context.Context, agent string) (bool, error) {
+		Doctor: func(ctx context.Context, cfg *config.Config, cfgErr error, notice func(string)) ([]core.Check, error) {
+			in := a.doctorConfig(paths.Config(), cfg, cfgErr, func(ctx context.Context, agent string) (bool, error) {
 				return core.HooksSeen(ctx, st, agent)
-			}))
+			})
+			in.Notice = notice
+			return core.Doctor(ctx, in)
 		},
 		HookOffers: a.hookOffers,
 		Getenv:     a.getenv,

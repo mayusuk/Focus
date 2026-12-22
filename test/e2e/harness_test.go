@@ -211,6 +211,10 @@ func newWorld(t *testing.T, projects ...projectSpec) *world {
 	writeExec(t, filepath.Join(w.bin, "claude"), claudeStub(fakeagentBin, filepath.Join(w.focusHome, "worktrees"), w.scripts))
 	writeExec(t, filepath.Join(w.bin, "codex"), codexStub())
 	writeExec(t, filepath.Join(w.bin, "editor"), editorStub(w.editorLog))
+	writeExec(t, filepath.Join(w.bin, "terminal-notifier"), "#!/bin/sh\nexit 0\n")
+	for _, name := range []string{"osascript", "lsappinfo"} {
+		writeExec(t, filepath.Join(w.bin, name), "#!/bin/sh\nexit 1\n")
+	}
 	writeGitConfig(t, w.home, filepath.Join(w.bin, "ssh"))
 	w.record(authStatus, "auth", "status", "--hostname", "github.com")
 
