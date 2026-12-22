@@ -7,6 +7,7 @@ wip           = 3
 max_rounds    = 5
 max_gate_fixes = 5
 merge_method  = "squash"
+blocking_threshold = 2
 # Merges wait for the CI job "test" (.github/workflows/ci.yml).
 gates         = ["test"]
 

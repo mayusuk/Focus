@@ -57,11 +57,14 @@ func TestRun(t *testing.T) {
 	in, keys := io.Pipe()
 	bg := &fakeBackground{}
 	done := make(chan error, 1)
+	term := Terminal{Program: "iTerm.app", BundleID: "com.googlecode.iterm2", TTY: "/dev/ttys003", ITermSession: testUUID,
+		TmuxTmpDir: "/Users/dev/.tmux"}
 	go func() {
 		done <- Run(ctx, RunOptions{
 			Options:        Options{Store: st},
 			Background:     bg,
 			PID:            4242,
+			Terminal:       term,
 			HeartbeatEvery: 20 * time.Millisecond,
 			ProgramOptions: []tea.ProgramOption{tea.WithInput(in), tea.WithOutput(&lockedBuffer{}),
 				tea.WithWindowSize(80, 24), tea.WithoutSignals()},
@@ -86,11 +89,29 @@ func TestRun(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	if first.TermProgram != term.Program || first.TermBundleID != term.BundleID || first.TTY != term.TTY ||
+		first.ITermSession != term.ITermSession || first.TmuxTmpDir != term.TmuxTmpDir {
+		t.Errorf("ui row at start = %+v, want the terminal %+v", first, term)
+	}
+	if first.Front || first.FrontSource != store.FrontNone {
+		t.Errorf("ui row at start = %+v, want not in front until a focus report", first)
+	}
 	bg.mu.Lock()
 	if bg.started != 1 || bg.stopped != 0 {
 		t.Errorf("background started %d and stopped %d times while running, want 1 and 0", bg.started, bg.stopped)
 	}
 	bg.mu.Unlock()
+
+	// A focus report as the terminal sends it is recorded, and the next
+	// heartbeats keep it and the terminal.
+	if _, err := keys.Write([]byte("\x1b[I")); err != nil {
+		t.Fatal(err)
+	}
+	focused := waitUI(t, st, "in front from the terminal's report", isFront(true, store.FrontFocusEvent))
+	waitUI(t, st, "a heartbeat after the report", func(u store.UI) bool { return u.Heartbeat.After(focused.Heartbeat) })
+	if u, _ := st.GetUI(ctx); !u.Front || u.FrontSource != store.FrontFocusEvent || u.TTY != term.TTY {
+		t.Errorf("after a heartbeat, ui row = %+v; want it still in front, with its terminal", u)
+	}
 
 	// :quit as the terminal sends it.
 	if _, err := keys.Write([]byte(":quit\r")); err != nil {

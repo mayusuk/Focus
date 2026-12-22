@@ -106,6 +106,8 @@ func TestRunUnrecognised(t *testing.T) {
 		"hook codex more": {[]string{"hook", "codex", "Stop"}, "usage: focus hook"},
 		"hook tmux":       {[]string{"hook", "tmux", "pane-died", "s", "0"}, "usage: focus hook"},
 		"hook tmux other": {[]string{"hook", "tmux", "client-focus-in", "s", "0", ""}, "usage: focus hook"},
+		"focus, no tty":   {[]string{"hook", "tmux", "client-focus-out"}, "usage: focus hook"},
+		"pane focus":      {[]string{"hook", "tmux", "pane-focus-in", "/dev/ttys003"}, "usage: focus hook"},
 		"done + more":     {[]string{"done", "now"}, "usage: focus done"},
 	}
 	for name, c := range cases {

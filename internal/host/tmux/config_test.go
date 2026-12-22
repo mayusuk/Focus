@@ -63,12 +63,14 @@ func TestRenderConfigDefaults(t *testing.T) {
 		"bind -r -T focus-ctrl-c C-c detach-client",
 		"bind -n C-] detach-client",
 		`set-hook -g pane-died "run-shell -b \"'/usr/local/bin/focus' hook tmux pane-died '#{session_name}' '#{pane_dead_status}' '#{pane_dead_signal}'\""`,
+		`set-hook -g client-focus-in "run-shell -b \"'/usr/local/bin/focus' hook tmux client-focus-in '#{client_tty}'\""`,
+		`set-hook -g client-focus-out "run-shell -b \"'/usr/local/bin/focus' hook tmux client-focus-out '#{client_tty}'\""`,
 	)
 	for _, l := range got {
-		// Phase 2 adds the focus hooks; Phase 1 must not call a command
-		// that doesn't exist yet.
-		if strings.Contains(l, "client-focus") {
-			t.Errorf("config sets a focus hook, which Phase 2 adds: %s", l)
+		// The pane-focus-* hooks also fire on pane and window switches
+		// inside tmux, which say nothing about the terminal's window.
+		if strings.Contains(l, "pane-focus") {
+			t.Errorf("config sets a pane focus hook: %s", l)
 		}
 		// Every option newer than tmux 3.3 is set with -q.
 		if strings.Contains(l, "initial-repeat-time") && !strings.HasPrefix(l, "set -gq ") {
@@ -175,6 +177,7 @@ func TestRenderConfigQuotesAPathWithSpaces(t *testing.T) {
 	requireLines(t, configLines(t, s),
 		`set -g status-right "#('/Applications/My Tools/focus' status)"`,
 		`set-hook -g pane-died "run-shell -b \"'/Applications/My Tools/focus' hook tmux pane-died '#{session_name}' '#{pane_dead_status}' '#{pane_dead_signal}'\""`,
+		`set-hook -g client-focus-in "run-shell -b \"'/Applications/My Tools/focus' hook tmux client-focus-in '#{client_tty}'\""`,
 	)
 }
 
@@ -240,6 +243,20 @@ func TestRenderConfigCommandsReachTheBinaryIntact(t *testing.T) {
 	})
 	if got, want := runSh(cmd), "[hook][tmux][pane-died][s-1][3][]"; got != want {
 		t.Errorf("pane-died hook ran the binary with %s, want %s", got, want)
+	}
+
+	// The client-focus hooks name the client's tty.
+	for _, event := range []string{"client-focus-in", "client-focus-out"} {
+		hook := value("set-hook -g " + event + " ")
+		if !strings.HasPrefix(hook, runShell) {
+			t.Fatalf("%s hook = %q, want run-shell -b", event, hook)
+		}
+		cmd := expandFormat(t, tmuxUnquote(t, strings.TrimPrefix(hook, runShell)), map[string]string{
+			"client_tty": "/dev/ttys003",
+		})
+		if got, want := runSh(cmd), "[hook][tmux]["+event+"][/dev/ttys003]"; got != want {
+			t.Errorf("%s hook ran the binary with %s, want %s", event, got, want)
+		}
 	}
 }
 

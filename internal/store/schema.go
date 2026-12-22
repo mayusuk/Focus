@@ -178,6 +178,46 @@ ALTER TABLE pull_requests ADD COLUMN draft INTEGER NOT NULL DEFAULT 0;
 	`
 ALTER TABLE sessions ADD COLUMN ticket_repo TEXT NOT NULL DEFAULT '';
 `,
+	// 6: the running TUI's terminal, and where its front state came from
+	// (FINDINGS change 3): the terminal app and its bundle ID, the TUI's
+	// tty, iTerm2's session UUID, whether the terminal reports focus, and
+	// the source and time of the last change to front.
+	`
+ALTER TABLE ui ADD COLUMN term_program TEXT NOT NULL DEFAULT '';
+ALTER TABLE ui ADD COLUMN term_bundle_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE ui ADD COLUMN tty TEXT NOT NULL DEFAULT '';
+ALTER TABLE ui ADD COLUMN iterm_session TEXT NOT NULL DEFAULT '';
+ALTER TABLE ui ADD COLUMN focus_reporting TEXT NOT NULL DEFAULT 'unknown';
+ALTER TABLE ui ADD COLUMN front_source TEXT NOT NULL DEFAULT '';
+ALTER TABLE ui ADD COLUMN front_since INTEGER;
+`,
+	// 7: requests to the running TUI from focus open, which belong to no
+	// session row: the session clicked may be gone, and the request must
+	// outlive it to say so. SQLite can't drop a NOT NULL, so the table is
+	// made again.
+	`
+CREATE TABLE requests_7 (
+	id          TEXT PRIMARY KEY,
+	session     TEXT REFERENCES sessions (id) ON DELETE CASCADE,
+	kind        TEXT NOT NULL,
+	payload     TEXT NOT NULL DEFAULT '',
+	status      TEXT NOT NULL,
+	note        TEXT NOT NULL DEFAULT '',
+	held_at     INTEGER NOT NULL,
+	answered_at INTEGER
+);
+INSERT INTO requests_7 (id, session, kind, payload, status, note, held_at, answered_at)
+	SELECT id, session, kind, payload, status, note, held_at, answered_at FROM requests;
+DROP TABLE requests;
+ALTER TABLE requests_7 RENAME TO requests;
+CREATE INDEX requests_by_session ON requests (session, status, held_at);
+`,
+	// 8: the running TUI's $TMUX_TMPDIR, the folder its tmux server's socket
+	// is under, for focus open, which a click runs without the developer's
+	// environment.
+	`
+ALTER TABLE ui ADD COLUMN tmux_tmpdir TEXT NOT NULL DEFAULT '';
+`,
 }
 
 // SchemaVersion is the schema version this binary writes.

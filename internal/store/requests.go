@@ -187,7 +187,7 @@ func (s *Store) ReleaseHeld(ctx context.Context, session, kind string, at time.T
 	return ids, nil
 }
 
-const requestColumns = `id, session, kind, payload, status, note, held_at, answered_at`
+const requestColumns = `id, COALESCE(session, ''), kind, payload, status, note, held_at, answered_at`
 
 func scanRequest(row scanner) (Request, error) {
 	var (
