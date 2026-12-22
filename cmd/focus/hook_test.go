@@ -592,8 +592,9 @@ func environWithout(keys ...string) []string {
 // CI (any non-empty CI variable, as GitHub Actions sets) gets 200 ms, for
 // the reason statusBudget gives: the test times whole process launches on a
 // shared runner beside other packages' tests, and took 50.98 ms there with
-// no change to the code (#188). The median is logged, so a slowdown shows
-// before it reaches the bound.
+// no change to the code (#188). go test prints the logged median only with
+// -v or on a failure, so a passing CI run doesn't show a slowdown that stays
+// under 200 ms: a run without CI set, held to 50 ms, catches it.
 func outsideBudget() time.Duration {
 	if os.Getenv("CI") != "" {
 		return 200 * time.Millisecond
