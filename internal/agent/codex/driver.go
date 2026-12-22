@@ -109,6 +109,7 @@ type Driver struct {
 var (
 	_ agent.AgentDriver = (*Driver)(nil)
 	_ agent.HookRemover = (*Driver)(nil)
+	_ agent.HookTimer   = (*Driver)(nil)
 )
 
 // New returns the driver for the developer's own Codex: codex from PATH and

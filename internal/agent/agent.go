@@ -35,6 +35,23 @@ type HookRemover interface {
 	RemoveHooksPatch(focusBin string) SettingsPatch
 }
 
+// HookTimer is a driver that says how long its agent lets one of Focus's hooks
+// run before it kills it: the timeout HookPatch writes for the event, or the
+// agent's default. focus hook must be done before then, so a held
+// PermissionRequest is released, and a finish check given up, in time. Every
+// driver implements it beside AgentDriver.
+type HookTimer interface {
+	HookTimeout(hook string) time.Duration
+}
+
+// SessionIDTaker is a driver whose agent starts under a session ID Focus
+// chooses (SessionSpec.AgentSessionID), as Claude Code does. For any other
+// agent Focus stores none at dispatch, and learns it from the first hook
+// event that carries one (plan decision 12 of Phase 2).
+type SessionIDTaker interface {
+	TakesSessionID() bool
+}
+
 // AgentStatus is what Check found out about an agent CLI on this Mac
 // (FR-032, US5.3, US12).
 type AgentStatus struct {
@@ -87,7 +104,8 @@ type SessionSpec struct {
 	ID string
 	// AgentSessionID is the agent's session ID, chosen by Focus before the
 	// launch so it is known before any hook fires (plan decision 9). For
-	// Claude Code it must be a UUID.
+	// Claude Code it must be a UUID. It is empty for an agent that takes
+	// none (SessionIDTaker).
 	AgentSessionID string
 	// Model is the model to start with; empty means the agent's default.
 	Model string

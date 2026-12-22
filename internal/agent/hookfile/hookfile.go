@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/mayusuk/focus/internal/agent"
 )
@@ -42,6 +43,18 @@ type Spec struct {
 // Command is the command Focus's hooks run: the focus binary's absolute
 // path, shell-quoted, then "hook <agent>".
 func (s Spec) Command(focusBin string) string { return ShellQuote(focusBin) + " hook " + s.Agent }
+
+// DefaultTimeout is how long both agents let a command hook run when its
+// entry sets no timeout.
+const DefaultTimeout = 600 * time.Second
+
+// Timeout is how long the agent lets Focus's hook for event run.
+func (s Spec) Timeout(event string) time.Duration {
+	if t := s.Timeouts[event]; t > 0 {
+		return time.Duration(t) * time.Second
+	}
+	return DefaultTimeout
+}
 
 // Patch reads file and works out the change to it, for a driver's
 // HookPatch and RemoveHooksPatch. A missing file counts as empty; one that

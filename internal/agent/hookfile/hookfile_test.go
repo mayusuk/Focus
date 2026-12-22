@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 const focusBin = "/opt/homebrew/bin/focus"
@@ -128,6 +129,14 @@ func TestShellQuoteRoundTrip(t *testing.T) {
 		word, rest, ok := FirstWord(ShellQuote(s) + " hook claude")
 		if !ok || word != s || rest != " hook claude" {
 			t.Errorf("FirstWord(ShellQuote(%q)) = %q, %q, %v", s, word, rest, ok)
+		}
+	}
+}
+
+func TestSpecTimeout(t *testing.T) {
+	for event, want := range map[string]time.Duration{"Ask": time.Hour, "Stop": 3 * time.Second, "PreToolUse": DefaultTimeout} {
+		if got := spec.Timeout(event); got != want {
+			t.Errorf("Timeout(%s) = %v, want %v", event, got, want)
 		}
 	}
 }

@@ -1,6 +1,8 @@
 package claude
 
 import (
+	"time"
+
 	"github.com/mayusuk/focus/internal/agent"
 	"github.com/mayusuk/focus/internal/agent/hookfile"
 )
@@ -55,6 +57,9 @@ func (d *Driver) RemoveHooksPatch(focusBin string) agent.SettingsPatch {
 		return RemoveHooks(before, file, focusBin)
 	})
 }
+
+// HookTimeout is how long the agent lets Focus's hook for the event run.
+func (d *Driver) HookTimeout(hook string) time.Duration { return hooks.Timeout(hook) }
 
 func (d *Driver) settingsFile() string {
 	if d.SettingsFile == "" {
