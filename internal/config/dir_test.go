@@ -65,6 +65,7 @@ func TestPaths(t *testing.T) {
 		p.DB():                "/data/focus.db",
 		p.Worktrees():         "/data/worktrees",
 		p.Log():               "/data/focus.log",
+		p.NotifyLog():         "/data/notify.log",
 	} {
 		if got != filepath.FromSlash(want) {
 			t.Errorf("got %q, want %q", got, want)
