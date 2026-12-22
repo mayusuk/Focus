@@ -163,6 +163,13 @@ func (a *app) buildPoller(paths config.Paths, st *store.Store, drivers core.Driv
 	return p
 }
 
+// prPoller makes the poller the Diff view reads its pull request through
+// when it opens: RefreshPR stores and recomputes as a poll pass does. It is
+// never started.
+func (a *app) prPoller(paths config.Paths, st *store.Store, drivers core.Drivers) *core.Poller {
+	return &core.Poller{Store: st, Drivers: drivers, Host: a.gitHubHost(a.ghClient()), Alerts: a.alerts(st, paths), Now: a.now}
+}
+
 // tmuxPanes is the tmux server's Exit as the poller asks it (core.Panes).
 type tmuxPanes struct{ s *tmux.Server }
 

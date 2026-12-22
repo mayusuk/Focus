@@ -10,8 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mayusuk/focus/internal/agent"
 	"github.com/mayusuk/focus/internal/agent/claude"
 	"github.com/mayusuk/focus/internal/agent/codex"
+	"github.com/mayusuk/focus/internal/codehost"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/notify"
@@ -59,6 +61,81 @@ func TestHookNotifies(t *testing.T) {
 			want := notifyArgs{config.Paths{Dir: h.dir}.NotifyGroup(), "demo · #7 Add the store", c.body, click}
 			if len(got) != 1 || got[0] != want {
 				t.Errorf("posted %+v\nwant %+v", got, want)
+			}
+		})
+	}
+}
+
+// TestTheTUIsWorkNotifies: the poller, the Diff view's pull request read and
+// the steering commands, as the TUI makes them, notify as the hooks do. Each
+// finds a wait no hook notified about.
+func TestTheTUIsWorkNotifies(t *testing.T) {
+	ctx := context.Background()
+	// silent is a session whose agent never answered its prompt, which only
+	// a recompute after the prompt's window finds.
+	silent := func(s *store.Session) {
+		s.State, s.PromptMark.At = "working", time.Now().Add(-time.Hour)
+	}
+	for name, c := range map[string]struct {
+		session func(*store.Session)
+		run     func(t *testing.T, a *app, paths config.Paths, st *store.Store)
+		body    string
+	}{
+		"poller": {silent, func(t *testing.T, a *app, paths config.Paths, st *store.Store) {
+			p := a.buildPoller(paths, st, a.drivers(nil))
+			p.Panes = nil // no tmux in this test
+			if err := p.Start(ctx); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(p.Stop)
+		}, core.HintNoHooks},
+		"pull request read": {silent, func(t *testing.T, a *app, paths config.Paths, st *store.Store) {
+			a.codeHost = fakeHost{pr: func(context.Context) (*codehost.PullRequest, error) {
+				return &codehost.PullRequest{Number: 9, State: codehost.Open, HeadSHA: "abc"}, nil
+			}}
+			if err := a.prPoller(paths, st, a.drivers(nil)).RefreshPR(ctx, "acme/demo", "pr-#7"); err != nil {
+				t.Fatal(err)
+			}
+		}, core.HintNoHooks},
+		"steering": {func(*store.Session) {}, func(t *testing.T, a *app, paths config.Paths, st *store.Store) {
+			quiet := &core.Hook{Store: st}
+			for _, id := range []string{"r1", "r2"} {
+				if _, err := quiet.Permission(ctx, "fs-1", agent.Event{Kind: rules.KindPermissionRequest, Tool: "Bash " + id, RequestID: id}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			steer := a.newTUISteer(paths, st, a.drivers(nil), func() *config.Config { return nil })
+			if _, err := steer.Approve(ctx, "r1"); err != nil {
+				t.Fatal(err)
+			}
+		}, "Wants to use Bash r2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, paths, st, _ := pollApp(t)
+			posts := make(chan notifyArgs, 10)
+			a.notifier = notifierFunc(func(group, title, body, click string) error {
+				posts <- notifyArgs{group, title, body, click}
+				return nil
+			})
+			s := focusSession("fs-1", config.FinishDone)
+			s.Host = config.Host
+			c.session(&s)
+			if _, err := st.InsertSession(ctx, s); err != nil {
+				t.Fatal(err)
+			}
+			c.run(t, a, paths, st)
+			click, err := notify.ClickCommand(paths.Dir, testFocusBin, "fs-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := notifyArgs{paths.NotifyGroup(), "demo", c.body, click}
+			select {
+			case got := <-posts:
+				if got != want {
+					t.Errorf("posted %+v\nwant %+v", got, want)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("no notification")
 			}
 		})
 	}
