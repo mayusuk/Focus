@@ -363,3 +363,11 @@ func TestInside(t *testing.T) {
 		}
 	}
 }
+
+func TestBranchNamePassesOverUsedNames(t *testing.T) {
+	f := newFixture(t, "main")
+	got, err := f.g.BranchName(f.repo, 42, "pr-#42", "pr-#42-3", "pr-#42-2/spike", "pr-#4")
+	if err != nil || got != "pr-#42-4" {
+		t.Errorf("BranchName = %q, %v; want pr-#42-4", got, err)
+	}
+}

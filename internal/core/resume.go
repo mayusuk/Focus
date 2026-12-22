@@ -288,13 +288,14 @@ func firstPrompt(evs []decoded) string {
 	return ""
 }
 
-// sessionLocks holds a *sync.Mutex for each session resumed, stopped, or
-// checked at start-up, by ID.
+// sessionLocks holds a *sync.Mutex for each session dispatched, resumed,
+// stopped, archived, removed, cleaned up, or checked at start-up, by ID.
 var sessionLocks sync.Map
 
-// lockSession keeps this process's resumes and stops of session id, and the
-// poller's start-up check of it, apart, and returns the unlock. The store
-// alone can't: they also stop and read the session's pane. Focus runs one TUI
+// lockSession keeps this process's commands that start or stop the agent of
+// session id or delete its worktree, and the poller's start-up check of it,
+// apart, and returns the unlock. The store alone can't: they also work on the
+// session's pane and folder. Focus runs one TUI
 // at a time (FR-033), and no other process does either.
 func lockSession(id string) (unlock func()) {
 	v, _ := sessionLocks.LoadOrStore(id, new(sync.Mutex))

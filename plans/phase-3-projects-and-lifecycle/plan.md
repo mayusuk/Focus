@@ -100,7 +100,32 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
     - **A session keeps its repo in messages and alerts after its group is down to one.** The alert knows only the session's group ID, and the ticket may still have other sessions.
     - **An alert's title** reads `<project> · #7 in acme/api · <ticket title>`. The Diff view's title names the repo as well.
     - **Dispatching a group's ticket again** starts the picker on the agent of its first session, in the config's repo order.
-20. **Moving between projects (`project-switching`).** These came up while building decision 18.
+
+20. **Guarded removal (`workspace-remove`).** These came up while building `internal/workspace/remove.go` and `removecheck.go`.
+    - **The calls are `CheckRemoval(w, mergedHead)` and `Remove(w, withBranch, opts)`.** `opts` carries the merged pull request's head and the commit the developer agreed to lose, which must be the branch's full commit ID. `Remove` also returns what it removed, since a branch can stay and other branches are named. plan.md's Interfaces still shows `Remove(w, withBranch) error`.
+    - **A refusal does nothing at all,** also when only the branch is in doubt. The caller then asks, and calls again with the commit or without the branch. The refusals are `UncommittedError`, `UnpushedError` and `NotRemovableError`.
+    - **A branch that another worktree has checked out stays, without an error.** The worktree goes, and the result says where the branch is in use. A worktree in the middle of rebasing or bisecting the branch counts too.
+    - **Each remote that may hold the branch is asked which branches it has now** (`git ls-remote`): origin, the branch's upstream, and any remote it was seen on. Any other remote is asked too when its remote-tracking refs, of whatever name, hold commits of the session's branch that the first ones are not known to have. A remote-tracking ref whose branch is gone there doesn't count as pushed, whatever its name. One whose branch has moved there is fetched first when it holds commits of the session's branch that are nowhere else. All of it together takes `FetchTimeout`.
+    - **A detached HEAD's commits that are on no local branch get the same questions,** also without `withBranch`, since they go with the worktree. Only a remote-tracking ref that its remote has just confirmed counts as holding them. When the remote can't be reached, the removal is refused, and the error says why: there is no yes for these commits, so the developer puts them on a branch or tries again later. Without `withBranch` and without such commits, no remote is asked.
+    - **Can't tell is said even when the last fetch had everything,** and also when the merged head isn't in the repository. That can cost one question too many, never one too few.
+    - **More that git's own guard misses is refused:** changes in files marked `assume-unchanged` or `skip-worktree`, and another worktree inside an ignored folder of this one, whose uncommitted work would go with it. A folder git can't read, untracked or ignored, is refused as well: git only warns about it, and would delete the rest before failing on it.
+    - **A folder deleted by hand is finished off only while the worktrees folder itself is there,** since otherwise its disk may just not be mounted. Commits on a detached HEAD still block it, as git's entry is all that holds them.
+    - **When git fails part-way through deleting the folder,** such as on a file it may not delete, git drops its entry all the same. The next `Remove` then refuses the leftover folder, and the developer deletes it by hand.
+
+21. **The resume key (`tui-resume`).** These came up while building `internal/tui/resume.go`.
+    - **While a resume runs, the panel says only "Resuming it…",** and a second `u` on that session starts nothing. What the panel had read of the old pane is dropped, with any read still under way, so the old agent's output never shows as the new one's.
+    - **Attach is refused on a Failed session at once,** as on a Stopped one, and names `u`. Before, the key showed in the hints and the check then refused it, since the agent has ended.
+    - **A question wider than the line loses its middle, not its end.** At 80 columns the start-over question would hide its `[y/N]` and the answer typed. This holds for every line typed in Insert mode.
+
+22. **Archive, remove and clean up in core (`lifecycle-core`).** These came up while building `internal/core/lifecycle.go`.
+    - **A branch name is used once, even after its branch is deleted.** A dispatch passes over every name that a session in the store has, or that a pull request Focus knows of was opened from. GitHub finds a pull request by its branch's name, so a new session under the name of a merged one would show Done as soon as it was idle. git alone doesn't remember such a name once a fetch has pruned it. A removed session that never had a pull request leaves its name free.
+    - **Cleaning up marks the session done,** also when its merge had made it Done, so that no late event of the agent can turn a session with no worktree back into Working.
+    - **An archived session whose pane is gone though it shows Working or Blocked** is marked stopped, since nothing would correct it later. Failed, Stopped, Done and Ready for review stay as they are when no agent runs.
+    - **Remove and clean up also close the pane a dead agent left,** as nothing points to it afterwards. Archive leaves it, so its last output can still be read.
+    - **A dispatch holds its session's lock until the agent has started,** so a session can't be archived or removed in between and then get an agent.
+    - **A hook call whose session is removed while it runs** ends quietly with exit 0, as one for an unknown session does.
+
+23. **Moving between projects (`project-switching`).** These came up while building decision 18.
     - **What counts as a changed project for polling** is its name, tracker or repos. A new agent, model or workflow starts no pass.
     - **A row under "Not in the config" has no backlog count,** since nothing refreshes that backlog any more. A project with only cached tickets, or only archived sessions, has no row. A project whose sessions are all Stopped or Done has one, with zeros.
     - **In such a project's view, `f` and `R` say why they do nothing,** and the hints leave them and `d` out. `d` on a finished session says why too, before it would ask to dispatch again.

@@ -426,9 +426,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		if m.input != nil {
-			m.input.ti.SetWidth(m.inputWidth())
-		}
+		m.fitInput()
 	case watchTick:
 		if !m.msg.until.IsZero() && !m.now().Before(m.msg.until) {
 			m.msg = message{}
@@ -533,17 +531,34 @@ func (m *Model) StartInput(p Prompt) tea.Cmd {
 	ti.SetValue(p.Text)
 	ti.CursorEnd()
 	m.input = &prompt{Prompt: p, ti: ti}
-	m.input.ti.SetWidth(m.inputWidth())
+	m.fitInput()
 	m.mode = Insert
 	m.pending = nil
 	return m.input.ti.Focus()
 }
 
-func (m *Model) inputWidth() int {
+// inputMin is the room a label too wide for the line leaves for the text.
+const inputMin = 10
+
+// fitInput fits the line being typed to the screen's width.
+func (m *Model) fitInput() {
 	if m.input == nil {
-		return 0
+		return
 	}
-	return max(m.width-lipgloss.Width(m.input.Label)-1, 1)
+	ti := &m.input.ti
+	ti.Prompt = fitLabel(m.input.Label, m.width-inputMin)
+	ti.SetWidth(max(m.width-lipgloss.Width(ti.Prompt)-1, 1))
+}
+
+// fitLabel cuts the middle out of a label wider than width, so a question's
+// end, such as "[y/N]", shows with what is typed after it.
+func fitLabel(label string, width int) string {
+	w := lipgloss.Width(label)
+	if w <= width || width < inputMin {
+		return label
+	}
+	tail := width / 2
+	return ansi.Truncate(label, width-tail, "…") + ansi.TruncateLeft(label, w-tail, "")
 }
 
 // typeKey handles a key in Insert mode: Esc and Ctrl-C cancel, Enter

@@ -114,7 +114,8 @@ func savePR(ctx context.Context, st *store.Store, repo, branch string, pr *codeh
 			ss.PRNumber, ss.PRURL = pr.Number, pr.URL
 			return nil
 		})
-		if err != nil {
+		// One removed since the caller listed it has no row to link.
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
 	}

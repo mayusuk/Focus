@@ -216,6 +216,28 @@ func TestHookStopChecksThePRSignal(t *testing.T) {
 	}
 }
 
+// TestHookWhenTheSessionIsRemovedMeanwhile: an agent stopped for a removal
+// still sends its last event, and its session can go while the hook runs.
+func TestHookWhenTheSessionIsRemovedMeanwhile(t *testing.T) {
+	h := newHome(t, focusSession("fs-1", config.FinishPR))
+	t.Setenv(SessionEnv, "fs-1")
+	st, err := store.Open(context.Background(), h.db())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	a, stdout, stderr := testApp(payload(t, "stop.json"))
+	a.codeHost = fakeHost{pr: func(ctx context.Context) (*codehost.PullRequest, error) {
+		return nil, st.DeleteSession(ctx, "fs-1")
+	}}
+	if code := a.run([]string{"hook", "claude"}); code != 0 || stdout.Len()+stderr.Len() != 0 {
+		t.Errorf("exit %d, printed %q %q; want 0 and nothing", code, stdout, stderr)
+	}
+	if evs, err := st.EventsSince(context.Background(), "fs-1", time.Time{}); err != nil || len(evs) != 0 {
+		t.Errorf("events %v, %v; want none", evs, err)
+	}
+}
+
 func TestHookStopWhenThePRCheckFails(t *testing.T) {
 	h := newHome(t, focusSession("fs-1", config.FinishPR))
 	t.Setenv(SessionEnv, "fs-1")

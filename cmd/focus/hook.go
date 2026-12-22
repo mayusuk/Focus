@@ -147,7 +147,7 @@ func (a *app) hookAgent(drv agent.AgentDriver) int {
 	}
 	res, err := a.hook(st, paths, finishTimeout(drv, e.Hook)).Agent(context.Background(), id, e)
 	if err != nil {
-		return r.fail(paths, err)
+		return r.failUnlessRemoved(paths, err)
 	}
 	r.log(res, nil)
 	return exitOK
@@ -196,7 +196,7 @@ func (a *app) holdPermission(r *run, st *store.Store, paths config.Paths, drv ag
 	r.request = e.RequestID
 	res, err := hk.Permission(context.Background(), id, e)
 	if err != nil {
-		return r.fail(paths, err)
+		return r.failUnlessRemoved(paths, err)
 	}
 	r.outcome = "held"
 	r.log(res, nil)
@@ -225,7 +225,7 @@ func (a *app) holdPermission(r *run, st *store.Store, paths config.Paths, drv ag
 	// request to the panel. A recompute that changes nothing writes nothing.
 	s, rerr := core.Recompute(context.Background(), st, hk.Drivers, id, a.now())
 	done := core.Result{Session: s}
-	if rerr != nil {
+	if rerr != nil && !errors.Is(rerr, store.ErrNotFound) {
 		done.Problems = append(done.Problems, rerr.Error())
 	}
 	if answer != nil {
@@ -257,7 +257,7 @@ func (a *app) hookPaneDied(id, status, signal string) int {
 	r.logPath = paths.Log()
 	res, err := a.hook(st, paths, 0).PaneDied(context.Background(), id, status, signal)
 	if err != nil {
-		return r.fail(paths, err)
+		return r.failUnlessRemoved(paths, err)
 	}
 	r.log(res, nil)
 	return exitOK
@@ -358,7 +358,7 @@ func (a *app) done() int {
 	r.logPath = paths.Log()
 	res, err := a.hook(st, paths, 0).Done(context.Background(), id)
 	if err != nil {
-		return r.fail(paths, err)
+		return r.failUnlessRemoved(paths, err)
 	}
 	r.log(res, nil)
 	fmt.Fprintln(a.stdout, "focus done: recorded; Focus counts it when this turn ends")
@@ -390,6 +390,16 @@ func (a *app) hook(st *store.Store, paths config.Paths, prTimeout time.Duration)
 		Alerts:     a.alerts(st, paths),
 		Now:        a.now,
 	}
+}
+
+// failUnlessRemoved is fail, except that a session removed while the hook ran
+// ends it quietly, as one that was gone before it started does: an agent that
+// is stopped for a removal still sends its last events.
+func (r *run) failUnlessRemoved(paths config.Paths, err error) int {
+	if errors.Is(err, store.ErrNotFound) {
+		return exitOK
+	}
+	return r.fail(paths, err)
 }
 
 // fail logs err, says it on stderr, and returns the error exit code.

@@ -207,6 +207,22 @@ func wrapGit(t *testing.T, pre string) (bin, log string) {
 // isAdd is shell code that is true when git's arguments include add.
 const isAdd = `case " $* " in *" add "*) true ;; *) false ;; esac`
 
+func TestDiffSeesAnEditInTheSecondOfTheCommit(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "main")
+	w := f.create("pr-#6")
+	sameSecondEdit(t, w, func() {})
+	index := filepath.Join(t.TempDir(), "index")
+	if err := f.g.untrackedIndex(w.Path, index); err != nil {
+		t.Fatal(err)
+	}
+	// Against HEAD, since the commit itself is in Diff's own output.
+	out, err := f.g.runWith(w.Path, 0, []string{"GIT_INDEX_FILE=" + index}, nil, "diff", "--name-only", "HEAD")
+	if err != nil || string(out) != "README.md\n" {
+		t.Errorf("git diff on the copy lists %q, %v; want README.md", out, err)
+	}
+}
+
 func TestDiffRunsAFewGitsForManyUntrackedFiles(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "main")
@@ -320,20 +336,6 @@ func TestDiffReportsAFailedAdd(t *testing.T) {
 	f.g.Bin, _ = wrapGit(t, fmt.Sprintf("if %s; then echo 'fatal: broken' >&2; exit 128; fi", isAdd))
 	if _, err := f.g.Diff(w); err == nil || !strings.Contains(err.Error(), "broken") {
 		t.Errorf("Diff = %v, want the add's error", err)
-	}
-}
-
-func TestRemoveIsNotInThisPhase(t *testing.T) {
-	t.Parallel()
-	// Phase 3 replaces this with the guarded removal (FR-048, FR-049); this
-	// test pins that it does so on purpose.
-	f := newFixture(t, "main")
-	w := f.create("pr-#3")
-	if err := f.g.Remove(w, true); !errors.Is(err, ErrNotInThisPhase) {
-		t.Errorf("Remove = %v, want ErrNotInThisPhase", err)
-	}
-	if _, err := os.Stat(w.Path); err != nil {
-		t.Errorf("the worktree is gone: %v", err)
 	}
 }
 

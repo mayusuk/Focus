@@ -108,6 +108,8 @@ type ProjectView struct {
 	// late one that isn't the latest is dropped.
 	attaching string
 	attachGen int
+	// resuming holds the sessions whose resume is running.
+	resuming map[string]bool
 
 	// peek is the peek panel's state.
 	peek peekState
