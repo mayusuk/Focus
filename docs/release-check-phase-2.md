@@ -15,7 +15,7 @@ The same run settles Phase 0 manual checks still open in [spikes/FINDINGS.md](..
 | [R4](../spikes/r4-focus-events/FINDINGS.md#manual-check): "Owner ran the steps above in iTerm2 and filled in its cells" | Step 6, in iTerm2 |
 | R4: "Owner ran the steps above in Terminal.app and filled in its cells" | Step 6, in Terminal.app |
 
-Do steps 0 to 6 in iTerm2, then steps 4 to 6 again in Terminal.app. The two permission holds in steps 2 and 3 each take over 10 minutes with nothing to do.
+Do steps 0 to 6 in iTerm2, then steps 4 to 6 again in Terminal.app. Step 3.2 holds a permission for over 10 minutes, with nothing to do meanwhile; it is the only long wait.
 
 ## What you need
 
@@ -119,7 +119,7 @@ Tick each when the steps named beside it went as written.
 2. Run `focus hooks install`. It shows the change to each agent's settings and asks about each: answer `y` to both. In `~/.codex/hooks.json`, check that hooks you had before are still there beside Focus's, and that its `PermissionRequest` hook has `"timeout": 3600`.
 3. **Before trusting the hooks**, run `focus`, open `sample`, select E and press `d`. Press `l` to choose Codex, then Enter. Within about a minute E's row shows **Blocked: unclear**, with "Codex hasn't run Focus's hooks: trust them once in Codex's /hooks screen". If Codex asks at its start whether to trust the folder or the hooks, attach with `a`, trust only the folder, and note what it asked.
 4. Attach to E with `a`, type `/hooks` and trust each of Focus's entries. Detach with Ctrl-], then reply with `r`: "Ask me again." E goes to Working and then to **Blocked: question**. If this Codex reads its hooks only when it starts, note it, stop E (`s`, `y`) and dispatch it again with Ctrl-D.
-5. Quit Focus (Esc, `q`) and run `focus doctor`: every Codex row is `ok`, and the hook trust row says Focus has seen its hooks run.
+5. Quit Focus (type `:quit` and press Enter; `q` quits only on the Projects view) and run `focus doctor`: every Codex row is `ok`, and the hook trust row says Focus has seen its hooks run.
 6. Run `focus doctor --notify`. A test notification appears; answer `y`. If macOS asked to allow terminal-notifier's notifications, record it. If nothing appears, look at System Settings › Notifications › terminal-notifier.
 
 ## 2. The same with both agents (US5, SC-005)
@@ -164,10 +164,10 @@ A session asks again whenever you reply "Ask me another question about this, the
 
 In the Terminal.app round, set `terminal = "terminal"` in `config.toml`, and run Focus in Terminal.app.
 
-1. **Focus closed.** Give D the delayed reply, then quit Focus (Esc, `q`). Within 10 seconds of D's question a notification appears, titled `sample · #<D> Add a LICENSE file`, with the question as its text. Don't click it yet: step 5.3 does.
+1. **Focus closed.** Give D the delayed reply, then quit Focus at once with `:quit` and Enter. Within 10 seconds of D's question a notification appears, titled `sample · #<D> Add a LICENSE file`, with the question as its text. No need to click it: step 5.3 checks the click, with a notification of its own, as each new one replaces the one before.
 2. **Behind another window.** Run Focus, give D the delayed reply and switch to another app that covers the terminal. The notification appears. Do it again with another **window** of the same terminal in front, then with another **tab** of the same window.
 3. **In front.** Give D the delayed reply and stay in Focus. When D shows Blocked, the status line's blocked count goes up, and **no** notification appears, on screen or in Notification Center. Do it again while attached to E with `a`: the status bar shows the count, and still nothing is posted.
-4. **The editor open from Focus.** Give D the delayed reply, go to the Projects view (Esc) and press `e`, which opens `config.toml` in your editor. The notification appears while you are in the editor. Quit the editor.
+4. **The editor open from Focus.** Give D the delayed reply, go to the Projects view (Esc, and again if the first one only closed the peek panel) and press `e`, which opens `config.toml` in your editor. The notification appears while you are in the editor. Quit the editor.
 5. **Three at once.** Dispatch enough of the five tickets for three sessions to be waiting for a reply, with Ctrl-D for one that is Done. Give each the delayed reply, one straight after another, then switch to another app. When all three have asked, Notification Center holds **one** Focus notification, "Focus: 3 sessions need you", which names the one that has waited longest. Questions more than 10 seconds apart start a new count, so if the agents took turns, try again. (R3: two in a row leave one.)
 6. **Do Not Disturb.** Turn it on in Control Center, give D the delayed reply and switch to another app. No banner appears. Turn it off: the notification is in Notification Center, and a click on it still works.
 7. **How text arrives.** Run the live test, which posts one notification. Its text reads "- this message starts with a dash", with no backslash before the dash:
@@ -180,7 +180,7 @@ In the Terminal.app round, set `terminal = "terminal"` in `config.toml`, and run
 
 1. **The right tab.** Open two windows of the terminal with two tabs each, and run Focus in a tab that isn't the last one used. Give D the delayed reply, then switch to a tab of the **other** window. Click the notification: Focus's window and tab come to the front, on D, with its question in the peek panel. macOS may ask whether **terminal-notifier** may control the terminal: allow it, record it, and click a second notification if the first one only opened the session. Do it again with Focus's window minimised, then with it in another Space.
 2. **While attached.** Attach to E, switch to another window and let D ask. The click brings Focus back from the attach, to D. E keeps running.
-3. **Focus closed.** Quit Focus, with the terminal still running. Click the notification from step 4.1, or make a new one. A **new window** of the main terminal opens Focus at D with its question open.
+3. **Focus closed.** Give D the delayed reply and quit Focus with `:quit`, with the terminal still running. When the notification appears, click it. A **new window** of the main terminal opens Focus at D with its question open.
 4. **The terminal closed.** Quit Focus and then the terminal app itself, with a delayed reply given just before. Click the notification. The terminal starts with Focus at D. Note whether it opened one window or two.
 5. **The record R3 asks for.** Focus's own log has each click: `grep ' open ' "$FOCUS_HOME/focus.log"`, and `cat "$FOCUS_HOME/notify.log"` for what a failed one printed. R3 also wants the working directory, `PATH` and `TMPDIR` a click runs with, which its spike logs: run steps 1 to 3 of [its manual check](../spikes/r3-notification-click/FINDINGS.md#manual-check) once and copy the line from its `click.log`. Copy the versions and the prompts from the tables above.
 6. **Automation denied (optional).** In System Settings › Privacy & Security › Automation, turn the terminal off under terminal-notifier, and click a notification with Focus running. The window doesn't come up, but Focus is on the session when you go to it, and its status line starts with "Allow Automation in System Settings". Turn it on again.
