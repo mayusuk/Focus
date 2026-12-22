@@ -86,6 +86,8 @@ func TestParseArgs(t *testing.T) {
 			options{SessionID: "s1", Prompt: "Fix it", HasPrompt: true}},
 		{"resume", []string{"--resume", "s1", "--model", "sonnet"},
 			options{SessionID: "s1", Model: "sonnet", Resume: true}},
+		{"resume with a prompt", []string{"--resume", "s1", "--model", "sonnet", "--", "- go\non"},
+			options{SessionID: "s1", Model: "sonnet", Resume: true, Prompt: "- go\non", HasPrompt: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := parseArgs(tc.args)

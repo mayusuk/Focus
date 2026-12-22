@@ -37,8 +37,12 @@
 //   - CLI: `codex --version` prints "codex-cli <version>"; `codex login
 //     status` exits 0 when logged in and 1, saying "Not logged in" on
 //     stderr, when not; `codex [--model <model>] [PROMPT]` starts a
-//     session; `codex resume <SESSION_ID>` continues one. Codex takes no
-//     session ID chosen up front, so Focus learns it from the first hook.
+//     session; `codex resume [--model <model>] <SESSION_ID> [PROMPT]`
+//     continues one, on the prompt when there is one (codex-rs/cli/src/
+//     main.rs: ResumeCommand has the TUI's own arguments after the ID, and
+//     the test resume_with_session_id_accepts_prompt_positional passes
+//     both). Codex takes no session ID chosen up front, so Focus learns it
+//     from the first hook.
 //   - Transcript: the rollout JSONL, one {"type": ..., "payload": ...} item
 //     a line; assistant text is a "response_item" message with role
 //     "assistant" and "output_text" content, or an "event_msg"
@@ -140,6 +144,7 @@ var (
 	_ agent.HookTimer      = (*Driver)(nil)
 	_ agent.InstallChecker = (*Driver)(nil)
 	_ agent.HookTruster    = (*Driver)(nil)
+	_ agent.PromptResumer  = (*Driver)(nil)
 )
 
 // New returns the driver for the developer's own Codex: codex from PATH and
@@ -194,4 +199,10 @@ func (d *Driver) ResumeCommand(s agent.Session) []string {
 		argv = append(argv, "--model", s.Model)
 	}
 	return append(argv, "--", s.AgentSessionID)
+}
+
+// ResumePromptCommand is ResumeCommand with a prompt after the session ID,
+// so both follow the "--".
+func (d *Driver) ResumePromptCommand(s agent.Session, prompt string) []string {
+	return append(d.ResumeCommand(s), prompt)
 }
