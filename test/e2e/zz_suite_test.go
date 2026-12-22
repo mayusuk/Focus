@@ -3,14 +3,12 @@
 package e2e
 
 import (
-	"context"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/mayusuk/focus/internal/store"
 	"github.com/mayusuk/focus/internal/tui"
 )
 
@@ -28,6 +26,9 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	w.script("shop", "api", 7, "prompt", "permission Bash", "permission Bash", "ask Should I go on?", "wait",
 		"commit", "push", "ask I pushed pr-#7 and opened a pull request.", "wait", "ask Is lint right now?", "wait")
 	w.resumeScript("shop", "api", 7, "prompt", "ask Resumed. What next?", "wait")
+	w.recordPR("api", 3, 0)
+	w.script("shop", "api", 3, "prompt", "wait")
+	w.script("shop", "web", 3, "prompt", "wait")
 	u := w.startFocus()
 
 	// The Projects view: moving, searching, paging, the command line.
@@ -244,29 +245,20 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	u.press("esc")
 	u.waitStatus("Dispatch cancelled")
 
-	// With a second session, in web, #7 is a ticket group: Enter opens its
+	// A ticket dispatched into both repos is a ticket group: Enter opens its
 	// row to the sessions, and h closes it from one of them.
-	w.groupWith(id, "web")
-	u.waitText("▸ ", "api Done · web Done")
-	u.find("#7 Add the store")
+	u.dispatchInto(3, "Fix the login redirect", "web", "api")
+	u.waitStatus("Started 2 sessions on #3")
+	u.waitGroup(waitDeadline, "#3 Fix the login redirect", "Working", "api Working", "web Working")
 	u.press("enter")
-	u.waitText("▾ ", "api Done · web Done")
+	u.waitText("▾ ", "api Working · web Working")
 	u.press("j")
-	u.waitText("› ", "api #7 Add the store")
+	u.waitText("› ", "api #3 Fix the login redirect")
 	u.press("h")
-	u.waitText("▸ ", "api Done · web Done")
-	// Off the group's row, where the panel's pane lists the sessions even
-	// while the panel is closed.
-	u.find("#3 Fix the login redirect")
+	u.waitText("▸ ", "api Working · web Working")
 
-	// Esc closes the peek panel when it is open, then goes back to the
-	// Projects view, where q quits.
-	u.press("esc")
-	if !u.onProjects() {
-		u.waitText("Enter peeks at")
-		u.press("esc")
-	}
-	u.waitProjects()
+	// Esc goes back to the Projects view, where q quits.
+	u.toProjects()
 	u.press("q")
 	u.waitExit()
 
@@ -293,30 +285,6 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 		t.Errorf("no key ran these actions of the registry: %s", strings.Join(missing, ", "))
 	}
 	t.Logf("%d actions in the registry, every one run by its key", len(m.Registry().Actions()))
-}
-
-// groupWith puts session id, which is done, in a ticket group of two: it
-// stores a second done session of the same ticket, in repo. Nothing
-// dispatches a ticket into several repos yet, so the store is the only way
-// to a group.
-func (w *world) groupWith(id, repo string) {
-	w.t.Helper()
-	ctx, st := context.Background(), w.openStore()
-	first, err := st.UpdateSession(ctx, id, func(s *store.Session) error {
-		s.GroupID = "group-" + id
-		return nil
-	})
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	if _, err := st.InsertSession(ctx, store.Session{
-		ID: id + "-" + repo, Project: first.Project, RepoPath: w.repos[repo].path, Repo: "acme/" + repo,
-		TicketRepo: first.TicketRepoName(), TicketNumber: first.TicketNumber, TicketTitle: first.TicketTitle,
-		GroupID: first.GroupID, Agent: first.Agent, Model: first.Model, Host: first.Host,
-		State: first.State, Done: true,
-	}); err != nil {
-		w.t.Fatal(err)
-	}
 }
 
 // TestSC006CheckoutsUnchanged is SC-006: after the whole suite, each of the
