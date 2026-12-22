@@ -72,7 +72,7 @@ func TestLoadPlanExample(t *testing.T) {
 		{
 			name:    "focus",
 			agent:   "codex",
-			model:   "opus", // from [defaults]
+			model:   "", // [defaults] model is claude's
 			tracker: Tracker{Kind: "github"},
 			repos:   []Repo{{Path: focus, Base: "main", GitHub: GitHubRepo{"example", "focus"}}},
 			workflow: Workflow{
@@ -542,5 +542,39 @@ func TestProblemError(t *testing.T) {
 	ps := Problems{p, p}
 	if got := ps.Error(); got != "/d/config.toml: bad\n/d/config.toml: bad" {
 		t.Errorf("Problems.Error() = %q", got)
+	}
+}
+
+// TestLoadModelsArePerAgent: [defaults] model is the default agent's, so a
+// project on another agent gets its own model or none (Phase 2 plan
+// decision 14).
+func TestLoadModelsArePerAgent(t *testing.T) {
+	home := fakeHome(t)
+	repo := filepath.Join(home, "src", "app")
+	gitRepo(t, repo, "git@github.com:acme/app.git")
+	for _, tt := range []struct {
+		name, defaults, project string
+		agent, model            string
+	}{
+		{"default agent, default model", `model = "opus"`, ``, "claude", "opus"},
+		{"default agent named, default model", `model = "opus"`, `agent = "claude"`, "claude", "opus"},
+		{"default agent, its own model", `model = "opus"`, `model = "haiku"`, "claude", "haiku"},
+		{"another agent, no model", `model = "opus"`, `agent = "codex"`, "codex", ""},
+		{"another agent, its own model", `model = "opus"`, "agent = \"codex\"\nmodel = \"gpt-5.5\"", "codex", "gpt-5.5"},
+		{"codex by default", "agent = \"codex\"\nmodel = \"gpt-5.5\"", ``, "codex", "gpt-5.5"},
+		{"claude beside a codex default", "agent = \"codex\"\nmodel = \"gpt-5.5\"", `agent = "claude"`, "claude", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := Load(dataDir(t, "[defaults]\n"+tt.defaults+"\n\n[[project]]\nname = \"app\"\n"+tt.project+`
+tracker = { kind = "github" }
+repos   = [{ path = "`+repo+`" }]
+`, nil))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if p := cfg.Projects[0]; p.Agent != tt.agent || p.Model != tt.model {
+				t.Errorf("agent %q model %q, want %q and %q", p.Agent, p.Model, tt.agent, tt.model)
+			}
+		})
 	}
 }
