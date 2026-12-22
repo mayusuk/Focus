@@ -751,6 +751,46 @@ func TestDoctorCodex(t *testing.T) {
 	}
 }
 
+// What is wrong with an agent that can't run is a notice while another agent
+// can, and only then. Missing hooks alone don't make one: Focus needs them.
+func TestDoctorNotices(t *testing.T) {
+	loggedOut := func(f *doctorFake) {
+		f.cmds["codex login status"] = cmdResult{err: &exec.ExitError{Stderr: []byte("Not logged in\n")}}
+	}
+	for _, tc := range []struct {
+		name     string
+		setup    func(f *doctorFake)
+		hooksBin string
+		want     []string
+	}{
+		{"both ready", func(*doctorFake) {}, doctorFocusBin, nil},
+		{"Codex missing", func(f *doctorFake) { f.cmds["codex --version"] = cmdResult{err: notFound} }, "", []string{"Codex"}},
+		{"Codex too old", func(f *doctorFake) { f.cmds["codex --version"] = cmdResult{out: "codex-cli 0.118.0\n"} }, doctorFocusBin, []string{"Codex"}},
+		{"Codex logged out", loggedOut, doctorFocusBin, []string{"Codex login"}},
+		{"Codex logged out, no hooks", loggedOut, "", []string{"Codex login", "Codex hooks"}},
+		{"Codex without hooks", func(*doctorFake) {}, "", nil},
+		{"Claude Code missing", func(f *doctorFake) { f.cmds["claude --version"] = cmdResult{err: notFound} }, doctorFocusBin, []string{"Claude Code"}},
+		{"neither ready", func(f *doctorFake) {
+			f.cmds["claude --version"] = cmdResult{err: notFound}
+			loggedOut(f)
+		}, doctorFocusBin, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := withCodex(t)
+			tc.setup(f)
+			var got []string
+			for _, c := range f.codexDoctor(tc.hooksBin, nil) {
+				if c.Notice {
+					got = append(got, c.Name)
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("notices %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // Claude Code missing with Codex ready is a warning too, with no hooks row,
 // since focus hooks install would skip it.
 func TestDoctorCodexAlone(t *testing.T) {

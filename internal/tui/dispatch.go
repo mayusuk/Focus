@@ -11,6 +11,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/mayusuk/focus/internal/agent"
@@ -111,7 +112,7 @@ func (v *ProjectView) dispatch(m *Model) tea.Cmd {
 	r, _ := v.list.Selected()
 	switch r := r.(type) {
 	case ticketRow:
-		return v.openPicker(m, dispatchTicket{id: tracker.TicketID{Repo: r.t.Repo, Number: r.t.Number}, title: r.t.Title}, false)
+		return v.openPicker(m, dispatchTicket{id: tracker.TicketID{Repo: r.t.Repo, Number: r.t.Number}, title: r.t.Title}, "", false)
 	case sessionRow:
 		return v.dispatchAgain(m)
 	}
@@ -120,8 +121,8 @@ func (v *ProjectView) dispatch(m *Model) tea.Cmd {
 }
 
 // dispatchAgain warns that the selected session's ticket already has a
-// session, and opens the picker for a second one on a yes (FR-007, US1.5).
-// Only y or yes is a yes.
+// session, and opens the picker for a second one on a yes (FR-007, US1.5),
+// with the session's own agent chosen. Only y or yes is a yes.
 func (v *ProjectView) dispatchAgain(m *Model) tea.Cmd {
 	r, _ := v.list.Selected()
 	row, ok := r.(sessionRow)
@@ -152,7 +153,7 @@ func (v *ProjectView) dispatchAgain(m *Model) tea.Cmd {
 		OnSubmit: func(m *Model, text string) tea.Cmd {
 			switch strings.ToLower(strings.TrimSpace(text)) {
 			case "y", "yes":
-				return v.openPicker(m, t, true)
+				return v.openPicker(m, t, s.Agent, true)
 			}
 			m.Inform("Nothing dispatched")
 			return nil
@@ -161,9 +162,10 @@ func (v *ProjectView) dispatchAgain(m *Model) tea.Cmd {
 	})
 }
 
-// openPicker opens the dispatch picker for ticket t, with the project's
-// agent and model and the ticket's repo chosen, and checks the agents.
-func (v *ProjectView) openPicker(m *Model, t dispatchTicket, again bool) tea.Cmd {
+// openPicker opens the dispatch picker for ticket t, with the ticket's repo
+// and the agent called name chosen (the project's when name is empty), and
+// checks the agents.
+func (v *ProjectView) openPicker(m *Model, t dispatchTicket, name string, again bool) tea.Cmd {
 	if v.opts.Dispatch == nil {
 		m.Fail("This Focus can't dispatch")
 		return nil
@@ -182,7 +184,7 @@ func (v *ProjectView) openPicker(m *Model, t dispatchTicket, again bool) tea.Cmd
 		return nil
 	}
 	v.pickers++
-	pk := newPicker(v, v.pickers, p, t, again)
+	pk := newPicker(v, v.pickers, p, t, name, again)
 	v.picker = pk
 	m.OpenOverlay(pk)
 	return pk.check()
@@ -262,7 +264,8 @@ type agentCheck struct {
 // agent, the model, the repo and a note, each chosen already, so Enter
 // dispatches the usual way at once. j and k move between the fields, h and
 // l change one, i types a model of the developer's own or the note, and
-// Esc cancels.
+// Esc cancels. An agent that can't run shows with its problem and fix, and
+// h and l don't choose it (US5.3).
 type picker struct {
 	v       *ProjectView
 	id      int
@@ -271,8 +274,8 @@ type picker struct {
 	again   bool
 	field   pickField
 	// agents are the ones offered: the project's first, then the others
-	// Focus has a driver for. checks holds each one's check once it is
-	// back.
+	// Focus has a driver for, and agent is the one chosen. checks holds each
+	// one's check once it is back.
 	agents []string
 	agent  int
 	checks map[string]*agentCheck
@@ -283,7 +286,7 @@ type picker struct {
 	note  string
 }
 
-func newPicker(v *ProjectView, id int, p config.Project, t dispatchTicket, again bool) *picker {
+func newPicker(v *ProjectView, id int, p config.Project, t dispatchTicket, name string, again bool) *picker {
 	pk := &picker{v: v, id: id, project: p, ticket: t, again: again, checks: map[string]*agentCheck{}, repos: p.Repos}
 	pk.agents = append(pk.agents, pk.projectAgent())
 	var others []string
@@ -294,6 +297,12 @@ func newPicker(v *ProjectView, id int, p config.Project, t dispatchTicket, again
 	}
 	sort.Strings(others)
 	pk.agents = append(pk.agents, others...)
+	if name != "" {
+		if !slices.Contains(pk.agents, name) {
+			pk.agents = append(pk.agents, name)
+		}
+		pk.agent = slices.Index(pk.agents, name)
+	}
 	pk.model = pk.defaultModel()
 	for i, r := range p.Repos {
 		if strings.EqualFold(r.GitHub.String(), t.id.Repo) {
@@ -357,10 +366,9 @@ func (pk *picker) check() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// refusal is why the chosen agent can't be dispatched to, nil when it can
-// or its check isn't back yet: Dispatch checks it again either way.
-func (pk *picker) refusal() error {
-	name := pk.agentName()
+// refusal is why the agent called name can't be dispatched to, nil when it
+// can or its check isn't back yet: Dispatch checks it again either way.
+func (pk *picker) refusal(name string) error {
 	if pk.v.opts.Drivers[name] == nil {
 		return fmt.Errorf("can't dispatch to %s: this build of Focus can't start it", core.AgentLabel(name))
 	}
@@ -384,9 +392,9 @@ func (pk *picker) Key(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	case "k", "up", "shift+tab":
 		pk.field = max(pk.field-1, 0)
 	case "h", "left":
-		pk.change(-1)
+		pk.change(m, -1)
 	case "l", "right":
-		pk.change(1)
+		pk.change(m, 1)
 	case "i", "a":
 		if pk.field == fieldModel {
 			return pk.typeModel(m)
@@ -397,12 +405,11 @@ func (pk *picker) Key(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 }
 
 // change moves the focused field's choice by delta, wrapping around.
-func (pk *picker) change(delta int) {
+func (pk *picker) change(m *Model, delta int) {
 	wrap := func(i, n int) int { return ((i+delta)%n + n) % n }
 	switch pk.field {
 	case fieldAgent:
-		pk.agent = wrap(pk.agent, len(pk.agents))
-		pk.model = pk.defaultModel()
+		pk.changeAgent(m, delta)
 	case fieldModel:
 		ms := pk.models()
 		i := -1
@@ -417,6 +424,29 @@ func (pk *picker) change(delta int) {
 		pk.model = ms[wrap(i, len(ms))]
 	case fieldRepo:
 		pk.repo = wrap(pk.repo, len(pk.repos))
+	}
+}
+
+// changeAgent chooses the next agent in delta's direction that can be
+// dispatched to, on its own first model. With none, the choice stays and the
+// message says why the next one can't be chosen (US5.3).
+func (pk *picker) changeAgent(m *Model, delta int) {
+	n := len(pk.agents)
+	var refused error
+	for step := 1; step < n; step++ {
+		i := ((pk.agent+delta*step)%n + n) % n
+		err := pk.refusal(pk.agents[i])
+		if err == nil {
+			pk.agent = i
+			pk.model = pk.defaultModel()
+			return
+		}
+		if refused == nil {
+			refused = err
+		}
+	}
+	if refused != nil {
+		m.Fail(refused.Error())
 	}
 }
 
@@ -453,7 +483,7 @@ func (pk *picker) typeNote(m *Model) tea.Cmd {
 // dispatched to (FR-032, US5.3): then the picker stays, and the message
 // says why.
 func (pk *picker) submit(m *Model) tea.Cmd {
-	if err := pk.refusal(); err != nil {
+	if err := pk.refusal(pk.agentName()); err != nil {
 		m.Fail(err.Error())
 		return nil
 	}
@@ -474,7 +504,7 @@ func (pk *picker) Hints() []KeyHint {
 	return []KeyHint{{"Enter", "start"}, {"j/k", "field"}, {"h/l", "change"}, {"i", "type"}, {"Esc", "cancel"}}
 }
 
-// Render draws the picker: the ticket, each field with its choice, the
+// Render draws the picker: the ticket, each field with its choice, every
 // agent's problems with their fixes, and where the session will start.
 func (pk *picker) Render(width, height int) string {
 	w := min(width, 78)
@@ -505,6 +535,7 @@ func (pk *picker) Render(width, height int) string {
 	name := pk.agentName()
 	field(fieldAgent, "Agent", choice(core.AgentLabel(name), len(pk.agents))+"  "+pk.agentState())
 	lines = append(lines, pk.agentProblems(inner)...)
+	lines = append(lines, pk.otherProblems(inner)...)
 	model := pk.model
 	if model == "" {
 		model = "default"
@@ -552,32 +583,61 @@ func (pk *picker) agentState() string {
 	return styles.muted.Render("✓ " + text)
 }
 
-// agentProblems are the lines under the agent: what keeps it from being
-// dispatched to, each with its fix (US5.3), or why it couldn't be checked.
+// underAgent indents the lines under the agent field to its value.
+const underAgent = "         "
+
+// agentProblems are the lines under the chosen agent: what keeps it from
+// being dispatched to, each with its fix (US5.3), or why it couldn't be
+// checked.
 func (pk *picker) agentProblems(width int) []string {
 	name := pk.agentName()
-	var lines []string
 	if pk.v.opts.Drivers[name] == nil {
-		return wrapItem("         ", styles.failure.Render("This build of Focus can't start "+core.AgentLabel(name)+". Press h or l for another agent."), width)
+		return wrapItem(underAgent, styles.failure.Render("This build of Focus can't start "+core.AgentLabel(name)+". Press h or l for another agent."), width)
 	}
+	if c := pk.checks[name]; c != nil && c.err != nil {
+		return wrapItem(underAgent, styles.blocked.Render(c.err.Error()), width)
+	}
+	return pk.unavailable(name, underAgent, width)
+}
+
+// otherProblems are the lines for the agents that h and l can't choose, each
+// with its fix (FR-032).
+func (pk *picker) otherProblems(width int) []string {
+	lead := underAgent + styles.failure.Render("✗") + " "
+	var lines []string
+	for i, name := range pk.agents {
+		switch {
+		case i == pk.agent:
+		case pk.v.opts.Drivers[name] == nil:
+			lines = append(lines, wrapItem(lead, styles.failure.Render("This build of Focus can't start "+core.AgentLabel(name)), width)...)
+		default:
+			lines = append(lines, pk.unavailable(name, lead, width)...)
+		}
+	}
+	return lines
+}
+
+// unavailable are the lines for what keeps the agent called name from being
+// dispatched to: each problem after lead, with its fix below it. There are
+// none while its check isn't back, or when the check failed.
+func (pk *picker) unavailable(name, lead string, width int) []string {
 	c := pk.checks[name]
-	if c == nil {
+	if c == nil || c.err != nil {
 		return nil
-	}
-	if c.err != nil {
-		return wrapItem("         ", styles.blocked.Render(c.err.Error()), width)
 	}
 	var un *core.AgentUnavailableError
 	if !errors.As(core.Unavailable(name, c.status), &un) {
 		return nil
 	}
 	if len(un.Problems) == 0 {
-		return wrapItem("         ", styles.failure.Render(core.AgentLabel(name)+" isn't installed"), width)
+		return wrapItem(lead, styles.failure.Render(core.AgentLabel(name)+" isn't installed"), width)
 	}
+	indent := strings.Repeat(" ", lipgloss.Width(lead))
+	var lines []string
 	for _, p := range un.Problems {
-		lines = append(lines, wrapItem("         ", styles.failure.Render(p.Message), width)...)
+		lines = append(lines, wrapItem(lead, styles.failure.Render(p.Message), width)...)
 		if p.Fix != "" {
-			lines = append(lines, wrapItem("         ", styles.muted.Render("fix: ")+p.Fix, width)...)
+			lines = append(lines, wrapItem(indent, styles.muted.Render("fix: ")+p.Fix, width)...)
 		}
 	}
 	return lines

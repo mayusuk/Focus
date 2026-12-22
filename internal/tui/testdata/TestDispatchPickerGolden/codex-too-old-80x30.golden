@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────╮
+│ Sessions                                     ││ Peek                         │
+│   No sessions yet. Pick a ticket and press d ││ Enter peeks at the selected  │
+│   to dispatch.                               ││ session: its latest output,  │
+│ ╭──────────────────────────────────────────────────────────────────────────╮ │
+│ │ Dispatch #3 Show the board's order                                       │ │
+│ │                                                                          │ │
+│ │ › Agent  ‹ Claude Code ›  ✓ ready · 2.1.353                              │ │
+│ │          ✗ Codex 0.118.0 is older than 0.124, the first with the hooks   │ │
+│ │            Focus needs                                                   │ │
+│ │            fix: Upgrade Codex to 0.124 or later: npm install -g          │ │
+│ │            @openai/codex@latest, or brew upgrade codex if Homebrew       │ │
+│ │            installed it                                                  │ │
+│ │   Model  ‹ opus ›                                                        │ │
+│ │   Repo   ‹ acme/api ›                                                    │ │
+│ │   Note   none · i to type one                                            │ │
+│ │                                                                          │ │
+│ │ Starts in a new worktree from main, on branch pr-#3, with the ticket and │ │
+│ │ its comments as the first prompt.                                        │ │
+│ ╰──────────────────────────────────────────────────────────────────────────╯ │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+Enter start  j/k field  h/l change  i type  Esc cancel
+ NORMAL  api                                                Blocked 0 · Review 0
