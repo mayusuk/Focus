@@ -28,7 +28,7 @@ Focus runs Claude Code and Codex on GitHub issues, on macOS, and notifies you wh
 
 1. Install tmux and the GitHub CLI, and log in: `brew install tmux gh`, then `gh auth login`. Install the agents you use, either or both:
    - Claude Code: run `claude` once to log in.
-   - Codex, 0.124 or later: `npm install -g @openai/codex`, then `codex login`.
+   - Codex, 0.124 or later: `npm install -g @openai/codex`, then `codex login`. Before 0.164 its hooks don't tell Focus about a usage limit or an expired login, nor, before 0.150, about an interrupted turn, and `focus doctor` warns about it.
 
    For notifications, `brew install terminal-notifier`. Without it Focus still notifies, but a click doesn't open Focus and a new notification doesn't replace the last.
 2. Build Focus from this repository and put it on your `PATH`: `go install ./cmd/focus` puts `focus` in `$(go env GOPATH)/bin`. Install it before the next steps, since the hooks name the binary by its path.
