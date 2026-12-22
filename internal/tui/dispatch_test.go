@@ -61,8 +61,8 @@ var (
 )
 
 // fakeDispatch stands in for core.Dispatcher's Dispatch: it records each
-// request, and by default stores a Working session for it, as a dispatch
-// does.
+// request, and by default stores a Working session for it, or a ticket group
+// of them for several repos, as a dispatch does.
 type fakeDispatch struct {
 	st *store.Store
 	// do, when set, does the dispatch instead.
@@ -79,6 +79,9 @@ func (f *fakeDispatch) dispatch(ctx context.Context, req core.DispatchRequest) (
 	f.mu.Unlock()
 	if f.do != nil {
 		return f.do(ctx, f.st, n, req)
+	}
+	if len(req.Repos) > 1 {
+		return dispatchGroup(ctx, f.st, n, req, nil)
 	}
 	s, err := f.st.InsertSession(ctx, dispatchedSession(n, req, "working"))
 	return core.Dispatched{Session: s}, err
@@ -229,8 +232,9 @@ func TestDispatchDefaults(t *testing.T) {
 	}
 }
 
-// TestDispatchChangesAndNote: a model chosen with l, or typed, a repo
-// chosen with l and a note typed in Insert mode all reach the dispatch
+// TestDispatchChangesAndNote: a model chosen with l, or typed, another repo
+// in place of the ticket's own and a note typed in Insert mode all reach the
+// dispatch
 // (US1.2, FR-007).
 func TestDispatchChangesAndNote(t *testing.T) {
 	t.Run("model and note", func(t *testing.T) {
@@ -276,8 +280,8 @@ func TestDispatchChangesAndNote(t *testing.T) {
 	t.Run("repo", func(t *testing.T) {
 		p, v, f := startDispatch(t, dispatchSetup{status: readyClaude})
 		selectRow(p, v, "ticket:acme/api#3")
-		p.keys("d", "j", "j", "l", "enter")
-		if r := waitRequests(p, f, 1)[0]; r.Repos[0].Path != "/src/web" || r.Ticket.Repo != "acme/api" {
+		p.keys("d", "j", "j", "l", " ", "h", " ", "enter")
+		if r := waitRequests(p, f, 1)[0]; len(r.Repos) != 1 || r.Repos[0].Path != "/src/web" || r.Ticket.Repo != "acme/api" {
 			t.Errorf("request %+v, want acme/api#3 in /src/web", r)
 		}
 	})
@@ -617,7 +621,7 @@ func TestDispatchAgain(t *testing.T) {
 				}
 			})
 			if s := p.screen(); !strings.Contains(s, "Dispatch #20 again: Try the other parser") ||
-				!strings.Contains(s, "on a new branch such as pr-#20-2") {
+				!strings.Contains(s, "on a new branch such as") || !strings.Contains(s, "pr-#20-2, with") { // the footer wraps in between
 				t.Errorf("the picker doesn't say it dispatches again:\n%s", s)
 			}
 			p.keys("enter")
@@ -765,7 +769,7 @@ func TestDispatchStaysStartingUntilTheSessionShows(t *testing.T) {
 	p, v, _ := startDispatch(t, dispatchSetup{status: readyClaude})
 	p.look(func(m *Model) {
 		t3 := dispatchTicket{id: tracker.TicketID{Repo: "acme/api", Number: 3}}
-		v.starting = map[string]bool{t3.key(): true}
+		v.starting = map[string]*startingTicket{t3.key(): {project: "api", ticket: t3, seen: map[string]bool{}}}
 		before := v.data
 		starting := func() bool {
 			for _, r := range v.list.Rows() {
@@ -793,8 +797,8 @@ func TestDispatchStaysStartingUntilTheSessionShows(t *testing.T) {
 		after.sessions = append(append([]sessionData(nil), before.sessions...),
 			sessionData{session: store.Session{ID: "fs-9", Project: v.Project(), State: "working"}})
 		v.Show(after)
-		if len(v.starting) != 0 || len(v.started) != 0 {
-			t.Errorf("starting %v, started %v after the session showed", v.starting, v.started)
+		if len(v.starting) != 0 {
+			t.Errorf("starting %v after the session showed", v.starting)
 		}
 	})
 }

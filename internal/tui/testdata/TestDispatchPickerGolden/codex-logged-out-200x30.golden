@@ -10,11 +10,11 @@
 │   ○ #4 Dark mode for the settings page                     │          ✗ Codex is not logged in                                          │                                                            │
 │   ○ #21 Bump Go                                            │            fix: Run `codex login`                                          │                                                            │
 │                                                            │   Model  ‹ opus ›                                                          │                                                            │
-│                                                            │   Repo   ‹ acme/api ›                                                      │                                                            │
+│                                                            │   Repo    [x] acme/api   [ ] acme/web                                      │                                                            │
 │                                                            │   Note   none · i to type one                                              │                                                            │
 │                                                            │                                                                            │                                                            │
-│                                                            │ Starts in a new worktree from main, on branch pr-#3, with the ticket and   │                                                            │
-│                                                            │ its comments as the first prompt.                                          │                                                            │
+│                                                            │ Starts in acme/api, in a new worktree from main, on branch pr-#3, with the │                                                            │
+│                                                            │ ticket and its comments as the first prompt.                               │                                                            │
 │                                                            ╰────────────────────────────────────────────────────────────────────────────╯                                                            │
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │

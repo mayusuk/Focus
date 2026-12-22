@@ -148,6 +148,14 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
     - **A click on the notification of an archived session** says that it is on its project's Archived page, and moves nothing.
     - **When the last session in the list goes, the selection moves to the session before it,** not on to the backlog.
 
+26. **Choosing several repos (`tui-repo-picker`).** These came up while building the picker in `internal/tui/dispatch.go`.
+    - **`h` and `l` move the cursor, and only Space chooses.** Before, `l` on the Repo field changed the repo. Working in another repo now takes Space on it, then Space on the ticket's own to drop it.
+    - **The repos stay on one line,** with `[x]` or `[ ]` before each. When they don't all fit, `…` stands for the ones out of sight; the footer names every chosen one, also when it is the only one chosen. In a project with one repo the footer reads as before.
+    - **The ticket's row stays in the backlog, at its place, while several repos start,** although the store's backlog drops the ticket with its first session. Sessions that are already there show as well, so for a moment the ticket shows twice. A dispatch into one repo is as before.
+    - **The limit is 2 minutes, and 30 seconds more for each further repo.** The repos start at the same time, so the extra is only for what they share: the disk and the network.
+    - **When only some repos start, the message begins with those that didn't and the first error,** then says where it started: the status line cuts off the end of a long message.
+    - **The message leaves out the group's row** when a repo has no session stored, such as when nothing started and the ticket is back in the backlog.
+
 ## Left to later phases
 
 Phase 4: the editor at a line (US7), outside sessions (US8), the help overlay and keymap file (US11), workflow starts (US14) and the Homebrew tap. Not in version 1: one session across several repos (spec.md, Must revisit), adding a repo to a group after its dispatch, and closing tickets from Focus.

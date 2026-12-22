@@ -101,16 +101,11 @@ type ProjectView struct {
 	// those opened, so a late agent check finds its own.
 	picker  *picker
 	pickers int
-	// starting holds the tickets being dispatched, whose rows show
-	// Starting…; selectKey is the row to select once it shows, such as the
-	// session a dispatch made.
-	starting  map[string]bool
+	// starting holds the tickets being dispatched, by their keys, whose rows
+	// show Starting…; selectKey is the row to select once it shows, such as
+	// the session a dispatch made.
+	starting  map[string]*startingTicket
 	selectKey string
-	// started holds the tickets whose dispatch made a session that the
-	// view's data doesn't have yet, with that session's ID. Their rows
-	// keep showing Starting… until it arrives, so they don't flash back
-	// into the backlog.
-	started map[string]string
 	// attaching is the session whose check before an attach is running,
 	// empty when none is, and attachGen counts the checks started, so a
 	// late one that isn't the latest is dropped.
@@ -364,15 +359,7 @@ func (v *ProjectView) Show(data any) {
 		return
 	}
 	v.data, v.loaded = d, true
-	for key, id := range v.started {
-		for _, s := range d.sessions {
-			if s.session.ID == id {
-				delete(v.started, key)
-				delete(v.starting, key)
-				break
-			}
-		}
-	}
+	v.settleStarting()
 	v.setRows()
 }
 
@@ -712,12 +699,31 @@ func (v *ProjectView) setRows() {
 		return
 	}
 	for i, r := range rows {
-		if r.Key() == v.selectKey {
+		if v.wanted(r) {
 			v.list.Select(i)
 			v.selectKey = ""
 			break
 		}
 	}
+}
+
+// wanted reports whether r is the row to select: selectKey's, or the one
+// session left of the ticket group it names, once no more of that group's
+// are on their way.
+func (v *ProjectView) wanted(r Row) bool {
+	if r.Key() == v.selectKey {
+		return true
+	}
+	s, ok := r.(sessionRow)
+	if !ok || s.sd.session.GroupID == "" || groupKey(s.sd.session.GroupID) != v.selectKey {
+		return false
+	}
+	for _, st := range v.starting {
+		if st.group == s.sd.session.GroupID {
+			return false
+		}
+	}
+	return true
 }
 
 // setArchived rebuilds the Archived page: each archived session with the same
@@ -764,7 +770,7 @@ func (v *ProjectView) backlogRows() []Row {
 		return []Row{NoteRow{ID: "heading:backlog", Label: "Backlog"}, NoteRow{ID: "note:backlog", Label: NoBacklogText}}
 	}
 	b := v.data.backlog
-	all := b.Tickets
+	all := v.backlogTickets()
 	shown := v.filter.apply(all)
 	heading := fmt.Sprintf("Backlog (%d)", len(all))
 	if !v.filter.empty() {
@@ -792,7 +798,7 @@ func (v *ProjectView) backlogRows() []Row {
 	}
 	for _, t := range shown {
 		key := dispatchTicket{id: tracker.TicketID{Repo: t.Repo, Number: t.Number}}.key()
-		rows = append(rows, ticketRow{t: t, starting: v.starting[key]})
+		rows = append(rows, ticketRow{t: t, starting: v.starting[key] != nil})
 	}
 	return rows
 }

@@ -193,7 +193,9 @@ type groupRow struct {
 	now  func() time.Time
 }
 
-func (r groupRow) Key() string { return "group:" + r.g.id }
+func (r groupRow) Key() string { return groupKey(r.g.id) }
+
+func groupKey(id string) string { return "group:" + id }
 
 // Text is what the row shows, and while it is closed what its sessions'
 // rows would, so search finds the group by their branches and repos.

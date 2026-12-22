@@ -8,11 +8,11 @@
 │   ○ #14 Rename the config key                              │                                                                            │                                                            │
 │   ○ #2 Handle a closed board                               │   Agent  Claude Code  ✓ ready · 2.1.353                                    │                                                            │
 │   ○ #4 Dark mode for the settings page                     │   Model  ‹ opus ›                                                          │                                                            │
-│   ○ #21 Bump Go                                            │   Repo   ‹ acme/api ›                                                      │                                                            │
+│   ○ #21 Bump Go                                            │   Repo    [x] acme/api   [ ] acme/web                                      │                                                            │
 │                                                            │ › Note   Keep it small.                                                    │                                                            │
 │                                                            │                                                                            │                                                            │
-│                                                            │ Starts in a new worktree from main, on branch pr-#3, with the ticket and   │                                                            │
-│                                                            │ its comments as the first prompt.                                          │                                                            │
+│                                                            │ Starts in acme/api, in a new worktree from main, on branch pr-#3, with the │                                                            │
+│                                                            │ ticket and its comments as the first prompt.                               │                                                            │
 │                                                            ╰────────────────────────────────────────────────────────────────────────────╯                                                            │
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
