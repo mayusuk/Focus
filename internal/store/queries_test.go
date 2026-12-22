@@ -998,3 +998,35 @@ func TestAppendAgentEvent(t *testing.T) {
 		t.Errorf("agent session ID %q from an event that was refused", got.AgentSessionID)
 	}
 }
+
+func TestAgentEventSeen(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	for _, ss := range []Session{
+		{ID: "cx", Project: "p", Agent: "codex"},
+		{ID: "cl", Project: "p", Agent: "claude"},
+		{ID: "out", Project: "p", Agent: "codex", Origin: "outside"},
+	} {
+		if _, err := s.InsertSession(ctx, ss); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Only the last of these is an event of the right source and kind from a
+	// Codex session Focus started.
+	for i, e := range []Event{
+		{Session: "cl", Source: SourceAgent, Kind: "turn-started"},
+		{Session: "out", Source: SourceAgent, Kind: "turn-started"},
+		{Session: "cx", Source: SourceFocus, Kind: "prompt"},
+		{Session: "cx", Source: SourceTmux, Kind: "exit"},
+		{Session: "cx", Source: SourceAgent, Kind: "agent-done"},
+		{Session: "cx", Source: SourceAgent, Kind: "other"},
+	} {
+		if _, err := s.AppendEvent(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.AgentEventSeen(ctx, "codex", "agent-done")
+		if err != nil || got != (i == 5) {
+			t.Errorf("after event %d: AgentEventSeen = %v, %v", i, got, err)
+		}
+	}
+}

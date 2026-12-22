@@ -127,6 +127,20 @@ func eventsSince(ctx context.Context, q querier, session string, since time.Time
 	return out, nil
 }
 
+// AgentEventSeen reports whether any session Focus started with agent has an
+// event from the agent (SourceAgent) of a kind other than except.
+func (s *Store) AgentEventSeen(ctx context.Context, agent, except string) (bool, error) {
+	var seen bool
+	err := s.db.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM sessions s JOIN events e ON e.session = s.id
+		WHERE s.agent = ? AND s.origin = ? AND e.source = ? AND e.kind <> ?)`,
+		agent, OriginFocus, SourceAgent, except).Scan(&seen)
+	if err != nil {
+		return false, fmt.Errorf("store: events of %s sessions: %w", agent, err)
+	}
+	return seen, nil
+}
+
 // LatestText returns the text value of the JSON field key (a name such as
 // "transcript_path") in the details of session's latest event at or after
 // since that has a non-empty one, or "" when none has. It reads that one

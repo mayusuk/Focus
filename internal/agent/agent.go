@@ -44,6 +44,22 @@ type HookTimer interface {
 	HookTimeout(hook string) time.Duration
 }
 
+// InstallChecker is a driver that can say whether its agent CLI is installed
+// without the rest of Check, for focus hooks install, which offers no hooks to
+// an agent that isn't there. Every driver implements it beside AgentDriver.
+type InstallChecker interface {
+	// Installed is false only when the CLI is not on PATH. One that is there
+	// but fails, or doesn't answer before ctx ends, counts as installed.
+	Installed(ctx context.Context) bool
+}
+
+// HookTruster is a driver whose agent runs no hook until the developer trusts
+// it in the agent itself, as Codex does in /hooks (plan.md K12, R6).
+type HookTruster interface {
+	// HookTrustStep tells the developer how to trust Focus's hooks.
+	HookTrustStep() string
+}
+
 // SessionIDTaker is a driver whose agent starts under a session ID Focus
 // chooses (SessionSpec.AgentSessionID), as Claude Code does. For any other
 // agent Focus stores none at dispatch, and learns it from the first hook

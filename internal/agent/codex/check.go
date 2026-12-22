@@ -30,10 +30,7 @@ const (
 // be read from outside Codex, so HooksInstalled says only that they are in
 // the file.
 func (d *Driver) Check(ctx context.Context) (agent.AgentStatus, error) {
-	run := d.Run
-	if run == nil {
-		run = ExecRunner
-	}
+	run := d.runner()
 	st := agent.AgentStatus{Models: d.models()}
 	area := agent.AreaInstall
 	problem := func(msg, fix string) {
@@ -101,6 +98,19 @@ func (d *Driver) Check(ctx context.Context) (agent.AgentStatus, error) {
 		st.HooksInstalled = true
 	}
 	return st, nil
+}
+
+// Installed reports whether Codex is on PATH (agent.InstallChecker).
+func (d *Driver) Installed(ctx context.Context) bool {
+	_, err := d.runner()(ctx, d.bin(), "--version")
+	return !errors.Is(err, exec.ErrNotFound)
+}
+
+func (d *Driver) runner() Runner {
+	if d.Run == nil {
+		return ExecRunner
+	}
+	return d.Run
 }
 
 // models is the catalog's models, then the config's (ModelsFrom's, when

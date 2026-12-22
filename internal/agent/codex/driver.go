@@ -45,6 +45,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 
 	"github.com/mayusuk/focus/internal/agent"
 )
@@ -81,9 +82,13 @@ var Models = []string{
 // exec.ErrNotFound. Tests pass a fake.
 type Runner func(ctx context.Context, name string, args ...string) ([]byte, error)
 
-// ExecRunner runs commands for real.
+// ExecRunner runs commands for real. When ctx ends it returns soon after, even
+// if the CLI is a wrapper whose child process still holds its output open, as
+// one installed through npm can be.
 func ExecRunner(ctx context.Context, name string, args ...string) ([]byte, error) {
-	return exec.CommandContext(ctx, name, args...).Output()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = time.Second
+	return cmd.Output()
 }
 
 // Driver is Codex's AgentDriver.
@@ -107,9 +112,11 @@ type Driver struct {
 }
 
 var (
-	_ agent.AgentDriver = (*Driver)(nil)
-	_ agent.HookRemover = (*Driver)(nil)
-	_ agent.HookTimer   = (*Driver)(nil)
+	_ agent.AgentDriver    = (*Driver)(nil)
+	_ agent.HookRemover    = (*Driver)(nil)
+	_ agent.HookTimer      = (*Driver)(nil)
+	_ agent.InstallChecker = (*Driver)(nil)
+	_ agent.HookTruster    = (*Driver)(nil)
 )
 
 // New returns the driver for the developer's own Codex: codex from PATH and

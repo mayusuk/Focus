@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mayusuk/focus/internal/agent"
 )
@@ -302,5 +303,36 @@ func TestParseVersion(t *testing.T) {
 		if got := parseVersion([]byte(out)); got != want {
 			t.Errorf("parseVersion(%q) = %q, want %q", out, got, want)
 		}
+	}
+}
+
+func TestInstalled(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"there":       {nil, true},
+		"fails":       {errors.New("exit status 3"), true},
+		"runs out":    {context.DeadlineExceeded, true},
+		"not on PATH": {&exec.Error{Name: "codex", Err: exec.ErrNotFound}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := &Driver{Run: func(context.Context, string, ...string) ([]byte, error) { return nil, tc.err }}
+			if got := d.Installed(context.Background()); got != tc.want {
+				t.Errorf("Installed = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// A wrapper's child can hold the output open after the wrapper is killed; the
+// runner must still return soon after its context ends.
+func TestExecRunnerEndsWithItsContext(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := ExecRunner(ctx, "sh", "-c", "sleep 20 & wait")
+	if took := time.Since(start); err == nil || took > 10*time.Second {
+		t.Errorf("ExecRunner = %v after %v, want an error soon after its context ended", err, took)
 	}
 }
