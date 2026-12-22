@@ -261,6 +261,35 @@ func TestParseSignal(t *testing.T) {
 	}
 }
 
+// TestAttachLoadsTheConfig: the server may have started with an older config,
+// so Attach loads the current one first. One that can't be loaded doesn't
+// stop the attach.
+func TestAttachLoadsTheConfig(t *testing.T) {
+	for name, script := range map[string]string{
+		"loads":    "true",
+		"can't be": "case \"$*\" in *source-file*) echo bad config >&2; exit 1;; esac",
+	} {
+		log := filepath.Join(t.TempDir(), "log")
+		bin := filepath.Join(t.TempDir(), "tmux")
+		body := "#!/bin/sh\necho \"$*\" >> " + shellQuote(log) + "\n" + script + "\n"
+		if err := os.WriteFile(bin, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		s := &Server{socket: "sock", config: "/data [1]/tmux.conf", bin: bin}
+		if err := s.Attach("s-1"); err != nil {
+			t.Errorf("%s: Attach: %v", name, err)
+		}
+		got, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const pre = "-L sock -f /data [1]/tmux.conf "
+		if want := pre + `source-file /data \[1]/tmux.conf` + "\n" + pre + "attach-session -t =s-1\n"; string(got) != want {
+			t.Errorf("%s: Attach ran\n%s\nwant\n%s", name, got, want)
+		}
+	}
+}
+
 func TestLastLines(t *testing.T) {
 	for _, tc := range []struct {
 		in   string

@@ -277,6 +277,15 @@ const (
 // attached to a session, it records whether the TUI is in front, with
 // source tmux (plan decision 8). Another client, or no TUI, changes
 // nothing. With no database it does nothing at all, creating nothing.
+//
+// tmux runs these hooks one at a time, so quick changes are recorded in
+// order. The TUI writes the same row from its own process, so a hook that
+// waited for the store while the developer detached drops its report when the
+// row's state is newer than the hook's start. Two late reports still get
+// through: one from a hook that tmux started late, because it queued behind
+// another, and one where the TUI's newer report repeated the state the row
+// already held, which leaves the row's time as it was. The next focus change
+// puts either right.
 func (a *app) hookClientFocus(event, tty string) int {
 	r := &run{a: a, start: a.now(), command: "hook tmux", event: event, tty: tty}
 	paths, err := config.DefaultPaths()
@@ -303,10 +312,14 @@ func (a *app) hookClientFocus(event, tty string) int {
 		r.outcome = "other-client"
 	default:
 		front := event == clientFocusIn
-		changed, err := st.SetFront(ctx, u.PID, front, store.FrontTmux)
+		changed, err := st.SetFrontAt(ctx, u.PID, front, store.FrontTmux, r.start)
 		if errors.Is(err, store.ErrNotFound) {
 			// The TUI quit, or another took its place, since the read.
 			r.outcome = "no-tui"
+			break
+		}
+		if errors.Is(err, store.ErrStale) {
+			r.outcome = "stale"
 			break
 		}
 		if err != nil {

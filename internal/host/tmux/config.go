@@ -52,8 +52,14 @@ func RenderConfig(s Settings) (string, error) {
 	paneDied := focus + " hook tmux pane-died '#{session_name}' '#{pane_dead_status}' '#{pane_dead_signal}'"
 	// The client-focus-* hooks carry the client's tty, which is the TUI's
 	// when the TUI's terminal is attached (FINDINGS, internal/host/tmux).
-	focusIn := focus + " hook tmux client-focus-in '#{client_tty}'"
-	focusOut := focus + " hook tmux client-focus-out '#{client_tty}'"
+	//
+	// They run without -b, so tmux waits for each before it runs the next:
+	// two quick focus changes are recorded in the order they happened. tmux
+	// may show the output or the failure of a command it runs, so both are
+	// dropped here; focus hook logs its failures in focus.log.
+	const quiet = " >/dev/null 2>&1 || :"
+	focusIn := focus + " hook tmux client-focus-in '#{client_tty}'" + quiet
+	focusOut := focus + " hook tmux client-focus-out '#{client_tty}'" + quiet
 
 	var b strings.Builder
 	err = configTemplate.Execute(&b, struct {
@@ -70,8 +76,8 @@ func RenderConfig(s Settings) (string, error) {
 		// The hook's value is a tmux command, parsed when the hook runs, so
 		// run-shell's argument is quoted once for it and once for this file.
 		PaneDied: tmuxQuote("run-shell -b " + tmuxQuote(paneDied)),
-		FocusIn:  tmuxQuote("run-shell -b " + tmuxQuote(focusIn)),
-		FocusOut: tmuxQuote("run-shell -b " + tmuxQuote(focusOut)),
+		FocusIn:  tmuxQuote("run-shell " + tmuxQuote(focusIn)),
+		FocusOut: tmuxQuote("run-shell " + tmuxQuote(focusOut)),
 	})
 	return b.String(), err
 }

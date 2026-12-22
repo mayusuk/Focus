@@ -46,6 +46,8 @@ type uiWriter struct {
 
 	mu   sync.Mutex
 	done uint64
+	// failed is whether write number done didn't reach the row.
+	failed bool
 }
 
 // take hands out the next write's number. Call it on the UI goroutine.
@@ -65,11 +67,21 @@ func (w *uiWriter) write(n uint64, fn func(ctx context.Context) error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
 	defer cancel()
 	err := fn(ctx)
+	w.failed = err != nil
 	// The row is gone or another TUI's: the heartbeat puts it back.
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
 	}
 	return err
+}
+
+// settled reports whether the last write handed out has reached the row,
+// waiting for one that is running. It is false after a write that failed,
+// until a later one succeeds. Call it on the UI goroutine.
+func (w *uiWriter) settled() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.done == w.next && !w.failed
 }
 
 // recordsUI reports whether the model keeps the ui row: it has a store and
@@ -178,9 +190,9 @@ func (m *Model) recordFocusReporting(r store.FocusReporting) tea.Cmd {
 //
 // While the editor runs, the ui row says Focus is not in front, with
 // source editor (US9.4), so a session that blocks meanwhile notifies. When
-// the editor exits, the TUI's own front state from before is put back,
-// before the terminal is handed back: the next focus report, which comes
-// after, then wins.
+// the editor exits, the front state from just before it opened (frontNow) is
+// put back, before the terminal is handed back: the next focus report, which
+// comes after, then wins.
 //
 // Bubble Tea handles no messages meanwhile, so a click on a notification
 // waits. The time the editor ran is kept in m.away, so that the click still
@@ -206,6 +218,7 @@ func (m *Model) RunEditor(c *exec.Cmd, done tea.ExecCallback) tea.Cmd {
 		began, ended := e.before, e.after
 		e.before = func() {
 			began()
+			m.front = m.frontNow()
 			set(frontState{front: false, source: store.FrontEditor})
 		}
 		e.after = func() {
@@ -214,6 +227,25 @@ func (m *Model) RunEditor(c *exec.Cmd, done tea.ExecCallback) tea.Cmd {
 		}
 	}
 	return tea.Exec(e, done)
+}
+
+// frontNow is the front state as last reported. While the TUI is attached to
+// a session, tmux's hooks report it to the ui row and m.front stays as it
+// was before the attach, so the row is newer than m.front, unless the last
+// write of m.front is still to run, or failed. A row that is unreadable,
+// another TUI's, or still an editor's says nothing: then it is m.front. Call
+// it on the UI goroutine.
+func (m *Model) frontNow() frontState {
+	if !m.frontW.settled() {
+		return m.front
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
+	defer cancel()
+	u, err := m.st.GetUI(ctx)
+	if err != nil || u.PID != m.pid || u.FrontSource == store.FrontEditor {
+		return m.front
+	}
+	return frontState{front: u.Front, source: u.FrontSource}
 }
 
 // editorExec runs an editor with Bubble Tea stepped aside, with before

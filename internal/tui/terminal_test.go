@@ -3,6 +3,7 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -25,6 +26,9 @@ func TestITermSessionUUID(t *testing.T) {
 			"TMUX": "/private/tmp/tmux-501/default,123,0"}, ""},
 		// Another terminal may have inherited it from iTerm2.
 		{"Terminal.app", map[string]string{"TERM_PROGRAM": "Apple_Terminal", "ITERM_SESSION_ID": "w0t1p0:" + testUUID}, ""},
+		// Raise refuses anything but a UUID, so it is checked here too.
+		{"lower case", map[string]string{"TERM_PROGRAM": "iTerm.app", "ITERM_SESSION_ID": "w0t1p0:" + strings.ToLower(testUUID)}, testUUID},
+		{"not a UUID", map[string]string{"TERM_PROGRAM": "iTerm.app", "ITERM_SESSION_ID": "w0t1p0:not-a-uuid"}, ""},
 		{"no colon", map[string]string{"TERM_PROGRAM": "iTerm.app", "ITERM_SESSION_ID": "w0t1p0"}, ""},
 		{"unset", map[string]string{"TERM_PROGRAM": "iTerm.app"}, ""},
 	} {

@@ -209,8 +209,14 @@ func (ts *testServer) configProblems(tg host.Target, client string) []string {
 // every command they run there, with its arguments, and those hold the
 // test's folder, whose name comes from the test's. So the folder is taken
 // out before the words are looked for: a test named ...WithoutErrors must
-// not find "error" in its own paths.
+// not find "error" in its own paths. For the same reason the log of the
+// source-file that loads the config, as each Attach runs, is no problem,
+// though it names the file: that exact command and nothing after it. An error
+// in the file is logged on a line of its own.
 func messageShowsProblem(line, config, dir string) bool {
+	if strings.HasSuffix(line, " command: source-file "+config) {
+		return false
+	}
 	if strings.Contains(line, config) {
 		return true
 	}
@@ -238,7 +244,11 @@ func TestMessageShowsProblem(t *testing.T) {
 		"Thu Dec 19 22:52:40 2026: command: new-session -d -s cfg -c " + dir + " sleep 300":                         false,
 		"Thu Dec 19 22:52:40 2026: command: set-option -g status-right \"#('" + dir + "/focus bin/focus' status)\"": false,
 		"Thu Dec 19 22:52:41 2026: /dev/ttys003 command: show-options -gv repeat-time":                              false,
+		"09:15: client-2120 command: source-file " + config:                                                         false,
 		"": false,
+		"09:15: " + config + ":12: unknown command: source-file":                            true,
+		"09:15: client-2120 command: source-file " + config + ":12: invalid option: x":      true,
+		"09:15: client-2120 command: source-file " + config + ".old":                        true,
 		"Thu Dec 19 22:52:40 2026: " + config + ":12: invalid option: focus-no-such-option": true,
 		"Thu Dec 19 22:52:40 2026: " + config + ":3: something":                             true,
 		"Thu Dec 19 22:52:40 2026: unknown command: sett":                                   true,
@@ -626,6 +636,96 @@ func (c *ptyClient) screenTail() string {
 		b = b[len(b)-600:]
 	}
 	return fmt.Sprintf("\nlast terminal output: %q", b)
+}
+
+// waitFocusReporting waits until tmux has asked the client's terminal to
+// report focus.
+func (c *ptyClient) waitFocusReporting() {
+	c.t.Helper()
+	waitFor(c.t, "tmux to ask for focus reports", func() bool {
+		return bytes.Contains(c.screen.Bytes(), []byte("\x1b[?1004h"))
+	})
+}
+
+// TestIntegrationReloadAddsTheFocusHooks: a server that started with a config
+// from before the client-focus hooks gets them from the reload an attach
+// makes first, and a second reload changes nothing.
+func TestIntegrationReloadAddsTheFocusHooks(t *testing.T) {
+	ts := newTestServer(t)
+	current, err := os.ReadFile(ts.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old []string
+	for _, l := range strings.Split(string(current), "\n") {
+		if !strings.HasPrefix(l, "set-hook -g client-focus-") {
+			old = append(old, l)
+		}
+	}
+	if err := os.WriteFile(ts.config, []byte(strings.Join(old, "\n")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tg := ts.start("reload", []string{"sleep", "600"}, nil)
+	if hooks := ts.tmux("show-hooks", "-g"); strings.Contains(hooks, "hook tmux client-focus-") {
+		t.Fatalf("the old config already has the focus hooks:\n%s", hooks)
+	}
+
+	// Focus is upgraded: it writes the current config, then attaches.
+	if err := os.WriteFile(ts.config, current, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := ts.reload(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := ts.attach(tg)
+	c.waitFocusReporting()
+	tty := c.name()
+	c.press([]byte("\x1b[O")...)
+	ts.waitLog("[hook][tmux][client-focus-out][" + tty + "]")
+	c.press([]byte("\x1b[I")...)
+	ts.waitLog("[hook][tmux][client-focus-in][" + tty + "]")
+	if problems := ts.configProblems(tg, tty); len(problems) > 0 {
+		t.Errorf("after the reload:\n%s", strings.Join(problems, "\n"))
+	}
+}
+
+// TestIntegrationFocusHooksRunInOrder: tmux finishes one client-focus hook
+// before it starts the next, so a slow out is still recorded before the in
+// that follows it at once.
+func TestIntegrationFocusHooksRunInOrder(t *testing.T) {
+	ts := newTestServer(t)
+	focus := filepath.Join(ts.dir, "focus bin", "focus")
+	script := "#!/bin/sh\n" +
+		"if [ \"$1\" = status ]; then exit 0; fi\n" +
+		"if [ \"$3\" = client-focus-out ]; then sleep 0.5; fi\n" +
+		"echo \"$3\" >> " + shellQuote(ts.log) + "\n" +
+		"echo noise; exit 1\n"
+	if err := os.WriteFile(focus, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tg := ts.start("order", []string{"sleep", "600"}, nil)
+	c := ts.attach(tg)
+	c.waitFocusReporting()
+	// The attach itself may report focus; only what follows counts.
+	time.Sleep(200 * time.Millisecond)
+	before, _ := os.ReadFile(ts.log)
+	c.press([]byte("\x1b[O\x1b[I\x1b[O\x1b[I")...)
+	const want = "client-focus-out\nclient-focus-in\nclient-focus-out\nclient-focus-in\n"
+	var got string
+	waitFor(t, "four focus hooks", func() bool {
+		b, _ := os.ReadFile(ts.log)
+		got = strings.TrimPrefix(string(b), string(before))
+		return strings.Count(got, "\n") >= 4
+	})
+	if got != want {
+		t.Errorf("the focus hooks ran in the order\n%s\nwant\n%s", got, want)
+	}
+	// A hook's output and failure never reach the agent's pane.
+	if mode := ts.tmux("display-message", "-p", "-t", paneTarget(tg), "#{pane_in_mode}"); mode != "0" {
+		t.Error("a failing focus hook put the agent's pane in a mode")
+	}
 }
 
 func TestIntegrationExitStatus(t *testing.T) {

@@ -138,7 +138,23 @@ func (s *Store) Beat(ctx context.Context, pid int, at time.Time) (bool, error) {
 // changed: setting the state the record already holds writes nothing and
 // leaves the change counter alone. It fails with ErrNotFound when the
 // record is not pid's, or there is none.
+//
+// The state is dated when SetFront is called, not when it gets the write
+// lock, so a wait for the lock doesn't make it look newer than it is.
 func (s *Store) SetFront(ctx context.Context, pid int, front bool, source FrontSource) (bool, error) {
+	return s.setFront(ctx, pid, front, source, s.now(), false)
+}
+
+// SetFrontAt is SetFront for a report made at at, which may reach the store
+// late: it fails with ErrStale, writing nothing, when the record's front
+// state is newer than at.
+func (s *Store) SetFrontAt(ctx context.Context, pid int, front bool, source FrontSource, at time.Time) (bool, error) {
+	return s.setFront(ctx, pid, front, source, at, true)
+}
+
+// setFront records a front state reported at at. With keepNewer, it leaves a
+// record with a newer front state alone and fails with ErrStale.
+func (s *Store) setFront(ctx context.Context, pid int, front bool, source FrontSource, at time.Time, keepNewer bool) (bool, error) {
 	switch source {
 	case FrontNone, FrontFocusEvent, FrontTmux, FrontEditor:
 	default:
@@ -149,8 +165,10 @@ func (s *Store) SetFront(ctx context.Context, pid int, front bool, source FrontS
 		var (
 			was    bool
 			wasSrc string
+			since  sql.NullInt64
 		)
-		err := tx.QueryRowContext(ctx, `SELECT front, front_source FROM ui WHERE id = 1 AND pid = ?`, pid).Scan(&was, &wasSrc)
+		err := tx.QueryRowContext(ctx, `SELECT front, front_source, front_since FROM ui WHERE id = 1 AND pid = ?`, pid).
+			Scan(&was, &wasSrc, &since)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errNoChange
 		}
@@ -158,11 +176,14 @@ func (s *Store) SetFront(ctx context.Context, pid int, front bool, source FrontS
 			return err
 		}
 		mine = true
+		if keepNewer && unstamp(since).After(at) {
+			return ErrStale
+		}
 		if was == front && FrontSource(wasSrc) == source {
 			return errNoChange
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE ui SET front = ?, front_source = ?, front_since = ? WHERE id = 1`,
-			front, string(source), stamp(s.now()))
+			front, string(source), stamp(at))
 		return err
 	})
 	switch {

@@ -36,6 +36,10 @@ var ErrNotFound = errors.New("store: not found")
 // this binary does not know. Open refuses it rather than risk damaging it.
 var ErrTooNew = errors.New("store: database is from a newer version of Focus")
 
+// ErrStale means the row already holds something newer than what the caller
+// asked to record, so nothing was written.
+var ErrStale = errors.New("store: a newer state is recorded")
+
 // errNoChange makes write roll back without bumping the counter. Methods turn
 // it into their own result (false, or ErrNotFound) before returning.
 var errNoChange = errors.New("store: nothing changed")

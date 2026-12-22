@@ -61,6 +61,7 @@ set-hook -g pane-died {{.PaneDied}}
 # records it as the TUI's front state when the client's tty is the TUI's,
 # since the TUI's terminal is the one attached (plan decision 8).
 # client-focus-* fire only for the terminal's own focus changes, not for
-# pane or window switches inside tmux.
+# pane or window switches inside tmux. No -b: tmux then runs them one at a
+# time, so quick changes are recorded in order.
 set-hook -g client-focus-in {{.FocusIn}}
 set-hook -g client-focus-out {{.FocusOut}}

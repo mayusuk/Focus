@@ -851,6 +851,52 @@ func TestSetFront(t *testing.T) {
 	}
 }
 
+// TestSetFrontAt: a report older than the recorded front state is refused
+// with ErrStale and changes nothing; one as new or newer is recorded, dated
+// when it was made.
+func TestSetFrontAt(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.SetFrontAt(ctx, 4242, true, FrontTmux, t0); !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetFrontAt with no record: err = %v, want ErrNotFound", err)
+	}
+	// A record with no front state yet takes any report.
+	if err := s.PutUI(ctx, UI{PID: 4242}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.SetFrontAt(ctx, 4242, true, FrontTmux, t0.Add(-time.Hour)); err != nil || !ok {
+		t.Fatalf("the first SetFrontAt = %v, %v; want true", ok, err)
+	}
+	if u, _ := s.GetUI(ctx); !u.FrontSince.Equal(t0.Add(-time.Hour)) {
+		t.Errorf("FrontSince = %v, want the report's time", u.FrontSince)
+	}
+
+	// The TUI's blur, at t0.
+	if ok, err := s.SetFront(ctx, 4242, false, FrontFocusEvent); err != nil || !ok {
+		t.Fatalf("SetFront = %v, %v; want true", ok, err)
+	}
+	want, _ := s.GetUI(ctx)
+	before := changes(t, s)
+	if ok, err := s.SetFrontAt(ctx, 4242, true, FrontTmux, t0.Add(-time.Nanosecond)); !errors.Is(err, ErrStale) || ok {
+		t.Errorf("an older SetFrontAt = %v, %v; want ErrStale", ok, err)
+	}
+	if got, _ := s.GetUI(ctx); !reflect.DeepEqual(got, want) {
+		t.Errorf("an older SetFrontAt changed the record: %+v", got)
+	}
+	if n := changes(t, s) - before; n != 0 {
+		t.Errorf("an older SetFrontAt bumped the counter by %d", n)
+	}
+	if _, err := s.SetFrontAt(ctx, 1, true, FrontTmux, t0.Add(-time.Hour)); !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetFrontAt of another pid: err = %v, want ErrNotFound", err)
+	}
+
+	if ok, err := s.SetFrontAt(ctx, 4242, true, FrontTmux, t0); err != nil || !ok {
+		t.Errorf("SetFrontAt at the recorded time = %v, %v; want true", ok, err)
+	}
+	if u, _ := s.GetUI(ctx); !u.Front || u.FrontSource != FrontTmux {
+		t.Errorf("after SetFrontAt, GetUI = %+v; want in front from tmux", u)
+	}
+}
+
 func TestSetFocusReporting(t *testing.T) {
 	s := newStore(t)
 	if _, err := s.SetFocusReporting(ctx, 4242, FocusReportingNo); !errors.Is(err, ErrNotFound) {
