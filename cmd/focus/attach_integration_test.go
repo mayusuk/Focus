@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -176,6 +177,68 @@ func (r *tmuxDispatch) requireAgentRunning() {
 	}
 }
 
+// detachWithCtrlC presses Ctrl-C twice within the detach window and waits
+// for the client to detach. seen is how many SIGINTs the agent has had; it
+// returns how many it must have had in the end: one more for the first
+// press, and none for the second.
+//
+// On a busy machine the second press can come after the window has closed.
+// Then it rightly goes to the agent, and both are pressed again. A second
+// press inside the window that reaches the agent fails the test.
+func (u *tuiOnPty) detachWithCtrlC(seen int) int {
+	u.t.Helper()
+	const window = config.DefaultDetachWindowMS * time.Millisecond
+	const attempts = 4
+	for range attempts {
+		u.r.waitRootKeys()
+		m := u.mark()
+		first := time.Now()
+		u.press(keyCtrlC)
+		// The hint shows that tmux has handled the first press. Unlike
+		// reading the pane, looking for it starts no process, so the second
+		// press normally follows well inside the window.
+		u.waitText(m, "Ctrl-C again to return to Focus", "the hint before a second Ctrl-C")
+		u.press(keyCtrlC)
+		gap := time.Since(first)
+
+		second := fmt.Sprintf("SIGINT %d", seen+2)
+		deadline := time.Now().Add(stateDeadline)
+		for !strings.Contains(u.r.pane(), second) {
+			if len(u.r.clients()) == 0 {
+				return seen + 1
+			}
+			if time.Now().After(deadline) {
+				u.t.Fatalf("a second Ctrl-C %v after the first neither detached nor reached the agent within %v", gap, stateDeadline)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if gap < window {
+			u.t.Fatalf("a second Ctrl-C %v after the first reached the agent, want it to detach inside the %v window", gap, window)
+		}
+		u.t.Logf("the second Ctrl-C came %v after the first, past the %v window: pressing both again", gap, window)
+		seen += 2
+	}
+	u.t.Fatalf("no second Ctrl-C came inside the %v window in %d attempts", window, attempts)
+	return 0
+}
+
+// waitRootKeys waits until no detach window is open, so that the next Ctrl-C
+// is a first one.
+func (r *tmuxDispatch) waitRootKeys() {
+	r.t.Helper()
+	deadline := time.Now().Add(stateDeadline)
+	for {
+		out, err := r.tmux("list-clients", "-F", "#{client_key_table}")
+		if err == nil && out == "root" {
+			return
+		}
+		if time.Now().After(deadline) {
+			r.t.Fatalf("the detach window is still open after %v: key table %q, %v", stateDeadline, out, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // TestAttachAndDetachInTheTUI: b reaches the Blocked session and a attaches
 // to it in the TUI's own terminal, showing the agent's screen with the
 // counts in tmux's status bar (FR-015). One Ctrl-C reaches the agent and
@@ -210,16 +273,15 @@ func TestAttachAndDetachInTheTUI(t *testing.T) {
 	r.waitClients("still attached after one Ctrl-C", s.ID)
 	u.requireRunning()
 
-	// Two quick Ctrl-C return to Focus, where the agent never sees the
-	// second. The first must reach tmux's binding before the second comes.
+	// Two quick Ctrl-C return to Focus, where the agent sees the first and
+	// never the second.
 	m = u.mark()
-	u.press(keyCtrlC)
-	r.waitPane("SIGINT 2")
-	u.press(keyCtrlC)
+	sigints := u.detachWithCtrlC(1)
 	r.waitClients("detached by a second quick Ctrl-C")
 	u.waitText(m, "Back from #7. It keeps running.", "Focus to come back")
+	r.waitPane(fmt.Sprintf("SIGINT %d", sigints))
 	time.Sleep(300 * time.Millisecond) // give a stray SIGINT time to arrive
-	if strings.Contains(r.pane(), "SIGINT 3") {
+	if strings.Contains(r.pane(), fmt.Sprintf("SIGINT %d", sigints+1)) {
 		t.Error("the second Ctrl-C reached the agent")
 	}
 	r.requireAgentRunning()
