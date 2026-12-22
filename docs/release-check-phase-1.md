@@ -94,9 +94,9 @@ Tick each when the steps named beside it went as written.
 
 ## 1. Set up Focus (J0, US12)
 
-1. Run `focus doctor`. It lists git, tmux, the GitHub CLI and Claude Code. Expected: Claude Code's hooks are missing, with the fix `focus hooks install`; everything else is in place. Note anything else it flags.
-2. Run `focus hooks install`. It shows the change to `~/.claude/settings.json` and asks first. Answer `y`. Check that any hooks you had before are still in the file, beside Focus's, and that its `PermissionRequest` hook has `"timeout": 3600` (R1).
-3. Run `focus doctor` again: "Everything Focus needs is in place."
+1. Run `focus doctor`. It lists git, tmux, the GitHub CLI, Claude Code and Codex. Expected: Claude Code's hooks are missing, with the fix `focus hooks install`, and so are Codex's if you have Codex (if you don't, Codex is a warning); everything else is in place. Note anything else it flags.
+2. Run `focus hooks install`. It shows the change to `~/.claude/settings.json` and asks first. Answer `y`. If you have Codex, it then asks the same for `~/.codex/hooks.json`; this check doesn't need it. Check that any hooks you had before are still in the file, beside Focus's, and that its `PermissionRequest` hook has `"timeout": 3600` (R1).
+3. Run `focus doctor` again: Claude Code's rows are all `ok`. What is left to look at is the config, which has no projects yet, and Codex if you don't use it or declined its hooks.
 4. Run `focus`. With no projects, the Projects view says how to add one. Press `e`: `config.toml` opens in your editor. Add the two projects and save and quit:
 
    ```toml
@@ -177,6 +177,6 @@ Expected: `unchanged`. The checkout is still on `my-own-work`, with the same unc
 ## 9. Clean up
 
 1. In Focus, stop any session still running (`s`, `y`), then quit with `q` on the Projects view.
-2. `focus hooks remove` takes Focus's hooks out of `~/.claude/settings.json` if you don't want them there.
+2. `focus hooks remove` takes Focus's hooks out of `~/.claude/settings.json`, and out of Codex's `hooks.json`, if you don't want them there.
 3. Delete `$FOCUS_HOME`, the clones, and the throwaway repositories and board.
 4. Tick the success criteria above, and the R1 (Claude Code), R2 (iTerm2, Terminal.app) and R5 boxes in [spikes/FINDINGS.md](../spikes/FINDINGS.md) and in each spike's own `FINDINGS.md`, with anything that differed.
