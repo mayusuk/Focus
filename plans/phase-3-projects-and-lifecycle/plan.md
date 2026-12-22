@@ -90,6 +90,17 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
 
 18. **Gaps to fix in US6.** The poller reads the config once, so a project added while Focus runs shows "Backlog loading" until a restart, against J0.5; it takes the new config instead. Sessions of a project renamed in or taken out of the config count in the status line but have no row; they get one, under "Not in the config". Going back to the Projects view selects the project the developer was in, also after a jump.
 
+### While building
+
+19. **Group rows (`tui-group-rows`).** These came up while building `internal/tui/ticket_group.go`.
+    - **`h` (or the left arrow) closes a group from one of its sessions,** and selects the group's row. Enter on a session's row peeks, so without it the developer would have to go back up to the group's row first. It is the action `close-group`.
+    - **The panel's pane lists the group's sessions even while the panel is closed.** Enter on that row opens the group, so there it can't open the panel.
+    - **A session's row in an open group starts its ticket column with the repo,** as in `api #7 Add rate limits`. At 80 columns the repo column doesn't fit, and the rows would otherwise look the same.
+    - **A Blocked group shows the reason of its longest-waiting Blocked session.** Its wait is the longest among its Blocked and Failed sessions, so it can be that of a failure.
+    - **A session keeps its repo in messages and alerts after its group is down to one.** The alert knows only the session's group ID, and the ticket may still have other sessions.
+    - **An alert's title** reads `<project> · #7 in acme/api · <ticket title>`. The Diff view's title names the repo as well.
+    - **Dispatching a group's ticket again** starts the picker on the agent of its first session, in the config's repo order.
+
 ## Left to later phases
 
 Phase 4: the editor at a line (US7), outside sessions (US8), the help overlay and keymap file (US11), workflow starts (US14) and the Homebrew tap. Not in version 1: one session across several repos (spec.md, Must revisit), adding a repo to a group after its dispatch, and closing tickets from Focus.
