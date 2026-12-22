@@ -26,7 +26,9 @@ const (
 // `workflow` key uses.
 const DefaultWorkflowName = "default"
 
-// defaultTemplate is plan.md's ship-feature example.
+// defaultTemplate is plan.md's ship-feature example, with {{ticket.closing}}
+// for its "Fixes #{{ticket.number}}", which names another issue when the
+// session works in a repo that isn't the ticket's (#132).
 const defaultTemplate = `Work on {{ticket.repo}}#{{ticket.number}}: {{ticket.title}}
 
 {{ticket.body}}
@@ -35,7 +37,7 @@ const defaultTemplate = `Work on {{ticket.repo}}#{{ticket.number}}: {{ticket.tit
 
 {{note}}
 
-When done, commit, push the branch and open a draft PR whose body says "Fixes #{{ticket.number}}".
+When done, commit, push the branch and open a draft PR whose body says "{{ticket.closing}}".
 `
 
 // Workflow is a workflows/<name>.md file: its front matter and the template
@@ -49,13 +51,43 @@ type Workflow struct {
 	Template    string
 }
 
-// Ticket is what a workflow template can name. The tracker fills it in.
+// Ticket is what a workflow template can name. The tracker fills in all but
+// WorkRepo and KeepOpen, which are the dispatch's.
 type Ticket struct {
 	Repo     string // owner/name
 	Number   int
 	Title    string
 	Body     string
 	Comments []Comment
+	// WorkRepo is the owner/name of the repo the session works in, where its
+	// pull request will be. Empty means the ticket's own.
+	WorkRepo string
+	// KeepOpen says the session's pull request must not close the ticket when
+	// it merges, since sessions in other repos work on the ticket too.
+	KeepOpen bool
+}
+
+// FullRef names the ticket from any repo: acme/web#7.
+func (t Ticket) FullRef() string { return t.Repo + "#" + strconv.Itoa(t.Number) }
+
+// Ref names the ticket from the repo the session works in: #7 in the
+// ticket's own repo, and acme/web#7 in any other. GitHub's repo names compare
+// without case.
+func (t Ticket) Ref() string {
+	if t.WorkRepo == "" || strings.EqualFold(t.WorkRepo, t.Repo) {
+		return "#" + strconv.Itoa(t.Number)
+	}
+	return t.FullRef()
+}
+
+// Closing is the line the body of the session's pull request should have:
+// "Fixes" and the ticket, which closes it on merge, or "Part of" and the
+// ticket when the pull request must leave it open.
+func (t Ticket) Closing() string {
+	if t.KeepOpen {
+		return "Part of " + t.Ref()
+	}
+	return "Fixes " + t.Ref()
 }
 
 // Comment is one comment on a ticket.
@@ -71,15 +103,40 @@ const (
 	fieldTitle    = "ticket.title"
 	fieldBody     = "ticket.body"
 	fieldComments = "ticket.comments"
+	fieldRef      = "ticket.ref"
+	fieldClosing  = "ticket.closing"
 	fieldNote     = "note"
 )
 
 var knownFields = map[string]bool{
 	fieldRepo: true, fieldNumber: true, fieldTitle: true,
 	fieldBody: true, fieldComments: true, fieldNote: true,
+	fieldRef: true, fieldClosing: true,
 }
 
 var fieldRE = regexp.MustCompile(`\{\{\s*([^{}]*?)\s*\}\}`)
+
+// closingNumberRE finds one of GitHub's closing words before the ticket's bare
+// number, such as "Fixes #{{ticket.number}}". GitHub takes the words in any
+// case, with or without a colon.
+var closingNumberRE = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?\s+#\{\{\s*ticket\.number\s*\}\}`)
+
+// closingNumberWarning warns about a template that closes the ticket by its
+// bare number, for a project with several repos: in a repo that isn't the
+// ticket's the number names another issue, and with sessions in several repos
+// the first pull request to merge would close the ticket.
+func (w *Workflow) closingNumberWarning() (Problem, bool) {
+	found := closingNumberRE.FindString(w.Template)
+	if found == "" {
+		return Problem{}, false
+	}
+	return Problem{
+		File: w.File,
+		Message: fmt.Sprintf("the project has several repos, but the prompt says %q, which names the wrong issue from a repo that isn't the ticket's",
+			strings.Join(strings.Fields(found), " ")),
+		Fix: "write {{ticket.closing}} instead, which names the ticket from any repo",
+	}, true
+}
 
 // DefaultWorkflow returns the built-in workflow: plan.md's ship-feature
 // example, which opens a PR.
@@ -151,7 +208,7 @@ func parseWorkflow(path, name, text string) (*Workflow, []Problem, []Problem) {
 	}
 	for _, f := range unknownFields(body) {
 		add(fmt.Sprintf("the template names an unknown field {{%s}}", f),
-			"use {{ticket.repo}}, {{ticket.number}}, {{ticket.title}}, {{ticket.body}}, {{ticket.comments}} or {{note}}")
+			"use {{ticket.repo}}, {{ticket.number}}, {{ticket.title}}, {{ticket.body}}, {{ticket.comments}}, {{ticket.ref}}, {{ticket.closing}} or {{note}}")
 	}
 	if wf.Finish == FinishDone && !strings.Contains(body, "focus done") {
 		warnings = append(warnings, Problem{
@@ -209,6 +266,8 @@ func (w *Workflow) Render(t Ticket, note string) string {
 		fieldTitle:    t.Title,
 		fieldBody:     strings.TrimSpace(t.Body),
 		fieldComments: formatComments(t.Comments),
+		fieldRef:      t.Ref(),
+		fieldClosing:  t.Closing(),
 		fieldNote:     strings.TrimSpace(note),
 	}
 	lines := strings.Split(w.Template, "\n")
@@ -226,6 +285,37 @@ func (w *Workflow) Render(t Ticket, note string) string {
 		}))
 	}
 	return strings.TrimSpace(strings.Join(out, "\n")) + "\n"
+}
+
+// GroupParagraph is what the first prompt of a session in a ticket group says
+// after the workflow's text, whichever workflow that is: the session does only
+// the part of the ticket in t.WorkRepo, each of the others has a session of
+// its own, and the pull request must not close the ticket, which would close
+// it for them all.
+func GroupParagraph(t Ticket, others []string) string {
+	sessions := "has a session of its own, so leave its part to that session"
+	if len(others) > 1 {
+		sessions = "have sessions of their own, so leave their parts to those sessions"
+	}
+	workRepo := t.WorkRepo
+	if workRepo == "" {
+		workRepo = t.Repo
+	}
+	return fmt.Sprintf("This ticket spans several repositories. This session works in %s: do only that repository's part of the ticket. "+
+		"%s %s. "+
+		"The body of your pull request must say \"Part of %s\", whatever the text above says, "+
+		"and must not use a closing word (such as Fixes, Closes or Resolves) for the ticket, "+
+		"since the first pull request to merge would close it for every repository.\n",
+		workRepo, joinAnd(others), sessions, t.FullRef())
+}
+
+// joinAnd lists names as a sentence does: "a", "a and b", "a, b and c".
+func joinAnd(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	last := len(names) - 1
+	return strings.Join(names[:last], ", ") + " and " + names[last]
 }
 
 // soleField reports the field a line holds when it holds nothing else.
