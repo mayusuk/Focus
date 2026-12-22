@@ -75,6 +75,9 @@ func (p Paths) Lock() string { return filepath.Join(p.Dir, "focus.lock") }
 // Log is the path of Focus's log file.
 func (p Paths) Log() string { return filepath.Join(p.Dir, "focus.log") }
 
+// NotifyLog is the path of the log that notification clicks write to.
+func (p Paths) NotifyLog() string { return filepath.Join(p.Dir, "notify.log") }
+
 // expandHome replaces a leading ~ or ~/ with the user's home directory.
 // "~user" forms are left alone; they are rare and need a user lookup.
 func expandHome(p string) (string, error) {
