@@ -103,7 +103,7 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
 20. **Moving between projects (`project-switching`).** These came up while building decision 18.
     - **What counts as a changed project for polling** is its name, tracker or repos. A new agent, model or workflow starts no pass.
     - **A row under "Not in the config" has no backlog count,** since nothing refreshes that backlog any more. A project with only cached tickets, or only archived sessions, has no row. A project whose sessions are all Stopped or Done has one, with zeros.
-    - **In such a project's view, `f` and `R` say why they do nothing,** and the hints leave them and `d` out.
+    - **In such a project's view, `f` and `R` say why they do nothing,** and the hints leave them and `d` out. `d` on a finished session says why too, before it would ask to dispatch again.
     - **With every project taken out of the config,** one line says how to add one, in place of the example block, so the sessions that are left have room.
 
 ## Left to later phases
