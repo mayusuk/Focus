@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────╮
+│ Sessions                                     ││ Peek                         │
+│   Needs you (3)                              ││ ◆ Blocked: question 4m · Cl… │
+│   ◆ Blocked: question 1h     #12 Add the di… ││ api #7 Add rate limits       │
+│     Asks:                                    ││                              │
+│   ◆ Blocked: question 4m     #7 Add rate li… ││ Asks:                        │
+│   ▾ api Blocked: question 4m · 1 more        ││ Which limit for api?         │
+│ ›   ◆ Blocked: question 4m   api #7 Add rat… ││                              │
+│       Asks: Which limit for api?             ││ r replies; attach with a to  │
+│     ● Ready for review       web #7 Add rat… ││ answer in its own screen.    │
+│   ◆ Blocked: question 1m     #13 Newer ques… ││                              │
+│     Asks:                                    ││                              │
+│   Backlog (6)                                ││                              │
+│   ○ #3 Show the board's order       acme/api ││                              │
+│   ○ #1 Fix the login redirect       acme/web ││                              │
+│   ○ #14 Rename the config key       acme/api ││                              │
+│   ○ #2 Handle a closed board        acme/api ││                              │
+│   ○ #4 Dark mode for the settings…  acme/web ││                              │
+│   ○ #21 Bump Go                     acme/api ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+Enter peek  r reply  a attach  s stop  m mark done  h close group
+ NORMAL  api                                                Blocked 3 · Review 1

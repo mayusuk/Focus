@@ -749,6 +749,12 @@ func TestAlertText(t *testing.T) {
 	}{
 		"question": {store.Session{TicketTitle: "Add  it\n", State: "blocked", Reason: "question", Waiting: raw(Waiting{Question: "\n  Which one?\nMore."})},
 			"api · #7 Add it", "Which one?"},
+		"in a ticket group": {store.Session{TicketTitle: "Add it", Repo: "acme/web", GroupID: "g1", State: "blocked", Reason: "question", Waiting: raw(Waiting{Question: "Which one?"})},
+			"api · #7 in acme/web · Add it", "Which one?"},
+		"in a ticket group, no title": {store.Session{Repo: "acme/web", GroupID: "g1", State: "blocked", Reason: "question", Summary: "Adds the store"},
+			"api · #7 in acme/web", "Adds the store"},
+		"not in a group": {store.Session{TicketTitle: "Add it", Repo: "acme/web", State: "blocked", Reason: "question", Summary: "Adds the store"},
+			"api · #7 Add it", "Adds the store"},
 		"a question that isn't known": {store.Session{State: "blocked", Reason: "question", Summary: "Adds the store"}, "api · #7", "Adds the store"},
 		"nothing known":               {store.Session{State: "blocked", Reason: "question"}, "api · #7", "Its agent stopped and waits for you"},
 		"escapes": {store.Session{TicketTitle: "a\x1b[2Jb\u202e", State: "blocked", Reason: "question", Waiting: raw(Waiting{Question: "x\x07"})},

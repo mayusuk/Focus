@@ -290,11 +290,16 @@ func alertFor(waiting []store.Session) (alert, bool) {
 // trim cuts text to n characters' width, ending it with an ellipsis.
 func trim(s string, n int) string { return ansi.Truncate(s, n, "…") }
 
-// alertName names a session: "<project> · #<n> <ticket title>".
+// alertName names a session: "<project> · #<n> <ticket title>". A session of
+// a ticket group shares its ticket with others, so its repo comes in between:
+// "<project> · #<n> in <repo> · <ticket title>".
 func alertName(s store.Session) string {
 	name := text.OneLine(s.Project) + " ·"
 	if s.TicketNumber != 0 {
 		name += fmt.Sprintf(" #%d", s.TicketNumber)
+	}
+	if s.GroupID != "" && s.Repo != "" {
+		name += " in " + text.OneLine(s.Repo) + " ·"
 	}
 	return strings.TrimSuffix(strings.TrimSpace(name+" "+text.OneLine(s.TicketTitle)), " ·")
 }

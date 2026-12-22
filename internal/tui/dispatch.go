@@ -64,6 +64,9 @@ type (
 // dispatches in; the Projects view's reads of the config reach it too.
 func (v *ProjectView) SetConfig(cfg *config.Config, err error) {
 	v.cfg, v.cfgErr = cfg, err
+	if v.loaded {
+		v.setRows() // a ticket group's sessions go by the config's repo order
+	}
 }
 
 // Receive takes the config as the Projects view reads it, the picker's
@@ -106,14 +109,14 @@ func (v *ProjectView) configProject() (config.Project, error) {
 }
 
 // dispatch is d: on a backlog ticket it opens the picker (US1.1); on a
-// Stopped or Done session's row it dispatches the ticket again, after the
-// warning (US1.5).
+// Stopped or Done session's row, or a ticket group's, it dispatches the
+// ticket again, after the warning (US1.5).
 func (v *ProjectView) dispatch(m *Model) tea.Cmd {
 	r, _ := v.list.Selected()
 	switch r := r.(type) {
 	case ticketRow:
 		return v.openPicker(m, dispatchTicket{id: tracker.TicketID{Repo: r.t.Repo, Number: r.t.Number}, title: r.t.Title}, "", false)
-	case sessionRow:
+	case sessionRow, groupRow:
 		return v.dispatchAgain(m)
 	}
 	m.Inform("Select a backlog ticket to dispatch it")
@@ -122,29 +125,44 @@ func (v *ProjectView) dispatch(m *Model) tea.Cmd {
 
 // dispatchAgain warns that the selected session's ticket already has a
 // session, and opens the picker for a second one on a yes (FR-007, US1.5),
-// with the session's own agent chosen. Only y or yes is a yes.
+// with the session's own agent chosen. Only y or yes is a yes. A ticket
+// group's row stands for its ticket, once every session is Stopped or Done.
 func (v *ProjectView) dispatchAgain(m *Model) tea.Cmd {
-	r, _ := v.list.Selected()
-	row, ok := r.(sessionRow)
+	if g, ok := v.selectedGroup(); ok {
+		if !g.g.finished() {
+			m.Inform(fmt.Sprintf("Dispatch again works once every session of %s is Stopped or Done: %s",
+				ticketName(g.g.first().session), g.reposText()))
+			return nil
+		}
+		return v.askAgain(m, g.g.first())
+	}
+	row, ok := v.selectedSession()
 	if !ok {
 		m.Inform("Select a Stopped or Done session to dispatch its ticket again")
 		return nil
 	}
 	s := row.sd.session
-	if s.TicketNumber == 0 {
-		m.Inform("This session has no ticket to dispatch again")
-		return nil
-	}
-	if st, ok := row.status(); !ok || (st.State != rules.Stopped && st.State != rules.Done) {
+	if st, ok := row.status(); s.TicketNumber != 0 && (!ok || (st.State != rules.Stopped && st.State != rules.Done)) {
 		text := "Starting"
 		if ok {
 			text = st.String()
 		}
-		m.Inform(fmt.Sprintf("#%d already has a session, which is %s; dispatch again works on a Stopped or Done session", s.TicketNumber, text))
+		m.Inform(fmt.Sprintf("%s already has a session, which is %s; dispatch again works on a Stopped or Done session", label(s), text))
+		return nil
+	}
+	return v.askAgain(m, row.sd)
+}
+
+// askAgain asks before it opens the picker for a second session on session
+// sd's ticket.
+func (v *ProjectView) askAgain(m *Model, sd sessionData) tea.Cmd {
+	s := sd.session
+	if s.TicketNumber == 0 {
+		m.Inform("This session has no ticket to dispatch again")
 		return nil
 	}
 	title := s.TicketTitle
-	if t := row.sd.ticket; t != nil && t.Title != "" {
+	if t := sd.ticket; t != nil && t.Title != "" {
 		title = t.Title
 	}
 	t := dispatchTicket{id: tracker.TicketID{Repo: s.TicketRepoName(), Number: s.TicketNumber}, title: title}
@@ -217,7 +235,7 @@ func (v *ProjectView) startDispatch(m *Model, req core.DispatchRequest, t dispat
 func (v *ProjectView) dispatched(m *Model, d dispatchDone) tea.Cmd {
 	key := d.ticket.key()
 	if id := d.out.Session.ID; id != "" && d.out.Session.Project == v.Project() {
-		v.selectKey = "session:" + id
+		v.selectKey = sessionKey(id)
 		if v.started == nil {
 			v.started = map[string]string{}
 		}
