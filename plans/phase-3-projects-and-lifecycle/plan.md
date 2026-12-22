@@ -125,6 +125,15 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
     - **A dispatch holds its session's lock until the agent has started,** so a session can't be archived or removed in between and then get an agent.
     - **A hook call whose session is removed while it runs** ends quietly with exit 0, as one for an unknown session does.
 
+23. **The keys to archive, remove and clean up (`tui-lifecycle`).** These came up while building `internal/tui/lifecycle.go` and `merged.go`.
+    - **`A` asks tmux whether the agent runs, not the session's state.** A session that is Done or Ready for review can still have a running agent, and only then is there something to ask about. `AgentRuns` in core says so.
+    - **`c` works on the Archived page too,** as `X` does: neither needs the session back. The other session keys say that `A` brings it back first.
+    - **Only the check is dropped when the developer moves on, never a command already confirmed.** A late check after `A`, `X` or `c` says that nothing was done and which key tries again; a late offer after `m` says nothing, since the hints keep offering.
+    - **One thing at a time per session.** While a check, an archive, a removal, a cleanup or a resume of a session runs, these keys say so and start nothing.
+    - **Enter alone on the branch question keeps the branch and removes the rest,** as n does. Only Esc calls it all off.
+    - **A merge is announced whatever view shows,** with the project's name when it isn't the one shown. The message waits while text is typed or another message shows, and merges that come meanwhile share one. A session marked done, brought back, or with no worktree is not announced.
+    - **When the last session in the list goes, the selection moves to the session before it,** not on to the backlog.
+
 ## Left to later phases
 
 Phase 4: the editor at a line (US7), outside sessions (US8), the help overlay and keymap file (US11), workflow starts (US14) and the Homebrew tap. Not in version 1: one session across several repos (spec.md, Must revisit), adding a repo to a group after its dispatch, and closing tickets from Focus.
