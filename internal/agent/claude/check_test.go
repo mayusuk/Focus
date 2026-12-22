@@ -268,6 +268,23 @@ func TestInstalled(t *testing.T) {
 	}
 }
 
+// A CLI that answers and exits 0 has succeeded, even if a child it left behind,
+// such as an update check, still holds the output open; one that fails has not.
+func TestExecRunnerLeavesAChildBehind(t *testing.T) {
+	start := time.Now()
+	out, err := ExecRunner(context.Background(), "sh", "-c", "echo '2.1.353 (Claude Code)'; sleep 20 & exit 0")
+	if err != nil || string(out) != "2.1.353 (Claude Code)\n" {
+		t.Errorf("ExecRunner = %q, %v; want the answer and no error", out, err)
+	}
+	var exit *exec.ExitError
+	if _, err = ExecRunner(context.Background(), "sh", "-c", "sleep 20 & exit 3"); !errors.As(err, &exit) || exit.ExitCode() != 3 {
+		t.Errorf("ExecRunner = %v, want exit status 3", err)
+	}
+	if took := time.Since(start); took > 15*time.Second {
+		t.Errorf("ExecRunner took %v, want it not to wait for the children", took)
+	}
+}
+
 // A wrapper's child can hold the output open after the wrapper is killed; the
 // runner must still return soon after its context ends.
 func TestExecRunnerEndsWithItsContext(t *testing.T) {

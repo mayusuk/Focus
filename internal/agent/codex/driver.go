@@ -42,6 +42,7 @@ package codex
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -82,13 +83,20 @@ var Models = []string{
 // exec.ErrNotFound. Tests pass a fake.
 type Runner func(ctx context.Context, name string, args ...string) ([]byte, error)
 
-// ExecRunner runs commands for real. When ctx ends it returns soon after, even
-// if the CLI is a wrapper whose child process still holds its output open, as
-// one installed through npm can be.
+// ExecRunner runs commands for real. It waits at most a second for the output
+// once the CLI has exited or ctx has ended, since a CLI that is a wrapper, as
+// one installed through npm can be, may leave a child process that holds the
+// output open. A CLI that exited 0 by itself has answered, so running out of
+// that second is no error.
 func ExecRunner(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.WaitDelay = time.Second
-	return cmd.Output()
+	out, err := cmd.Output()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		// Go returns it only for a process that exited 0 before ctx ended.
+		err = nil
+	}
+	return out, err
 }
 
 // Driver is Codex's AgentDriver.
