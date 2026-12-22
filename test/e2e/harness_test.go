@@ -5,6 +5,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -262,8 +263,7 @@ func newWorld(t *testing.T, projects ...projectSpec) *world {
 // committed, and its gh recordings. It returns the checkout's path.
 func (w *world) addRepo(r repoSpec, created *time.Time) string {
 	t := w.t
-	bare := filepath.Join(w.remotes, "acme", r.name+".git")
-	w.git(w.root, "init", "--quiet", "--bare", "--initial-branch=main", bare)
+	w.git(w.root, "init", "--quiet", "--bare", "--initial-branch=main", w.bare(r.name))
 
 	// The checkout lives in the suite's folder, so SC-006 can check it once
 	// every test has run.
@@ -297,7 +297,7 @@ func (w *world) addRepo(r repoSpec, created *time.Time) string {
 	checkouts = append(checkouts, c)
 	suiteMu.Unlock()
 
-	repo := "acme/" + r.name
+	repo := acme(r.name)
 	var listed []map[string]any
 	for _, tk := range r.tickets {
 		*created = created.Add(time.Hour)
@@ -308,20 +308,112 @@ func (w *world) addRepo(r repoSpec, created *time.Time) string {
 			viewed[k] = v
 		}
 		w.record(mustJSON(viewed), "issue", "view", fmt.Sprint(tk.number), "--repo", repo)
-
-		branch := fmt.Sprintf("pr-#%d", tk.number)
-		key := ghKey("pr", "list", "--repo", repo, "--head", branch)
-		w.writeFile(filepath.Join(w.ghDir, key+".when"), bare+" refs/heads/"+branch+"\n")
-		w.writeFile(filepath.Join(w.ghDir, key+".else"), "[]\n")
-		if tk.pr == 0 {
-			w.writeFile(filepath.Join(w.ghDir, key+".out"), "[]\n")
-			continue
-		}
-		w.writeFile(filepath.Join(w.ghDir, key+".out"), mustJSON([]any{prJSON(repo, branch, tk.pr)}))
-		w.record(prDiff(r.name), "pr", "diff", fmt.Sprint(tk.pr), "--repo", repo)
+		w.recordPR(r.name, tk.number, tk.pr)
 	}
 	w.record(mustJSON(listed), "issue", "list", "--repo", repo)
 	return path
+}
+
+// acme is repo's name on GitHub.
+func acme(repo string) string { return "acme/" + repo }
+
+// bare is repo's bare remote.
+func (w *world) bare(repo string) string {
+	return filepath.Join(w.remotes, "acme", repo+".git")
+}
+
+// prKey is the recording of the pull requests of ticket number's branch in
+// repo, without its extension.
+func (w *world) prKey(repo string, number int) string {
+	return filepath.Join(w.ghDir, ghKey("pr", "list", "--repo", acme(repo), "--head", branchOf(number)))
+}
+
+// branchOf is the branch of the first session on ticket number.
+func branchOf(number int) string { return fmt.Sprintf("pr-#%d", number) }
+
+// recordPR makes the code host list pull request pr for the branch pr-#<number>
+// of repo once that is pushed, or none when pr is 0. A ticket's own repo has
+// this from its ticketSpec; a test calls it for the other repos a ticket is
+// dispatched into.
+func (w *world) recordPR(repo string, number, pr int) {
+	w.t.Helper()
+	key := w.prKey(repo, number)
+	w.writeFile(key+".when", w.bare(repo)+" refs/heads/"+branchOf(number)+"\n")
+	w.writeFile(key+".else", "[]\n")
+	if pr == 0 {
+		w.writeFile(key+".out", "[]\n")
+		return
+	}
+	w.writeFile(key+".out", mustJSON([]any{prJSON(acme(repo), branchOf(number), pr)}))
+	w.record(prDiff(repo), "pr", "diff", fmt.Sprint(pr), "--repo", acme(repo))
+}
+
+// merge merges pull request pr of repo's branch pr-#<number>, which must be
+// pushed, as GitHub's "Squash and merge" does with "Automatically delete head
+// branches" on: main gets one new commit, the branch goes, and the pull
+// request is listed as merged. Focus sees it on its next poll, within
+// core.PRsEvery.
+func (w *world) merge(repo string, number, pr int) {
+	w.t.Helper()
+	bare, ref := w.bare(repo), "refs/heads/"+branchOf(number)
+	head := w.git(bare, "rev-parse", "--verify", ref)
+	main := w.git(bare, "rev-parse", "--verify", "refs/heads/main")
+	squashed := w.git(bare, "commit-tree", "-p", main, "-m", fmt.Sprintf("Merge #%d", pr), head+"^{tree}")
+	w.git(bare, "update-ref", "refs/heads/main", squashed, main)
+
+	merged := prJSON(acme(repo), branchOf(number), pr)
+	merged["state"], merged["mergedAt"] = "MERGED", time.Now().UTC().Format(time.RFC3339)
+	merged["headRefOid"], merged["reviewDecision"] = head, "APPROVED"
+	// Focus may be polling: each file is replaced in one step, and the
+	// recording stops depending on the branch before the branch goes.
+	key := w.prKey(repo, number)
+	w.replaceFile(key+".out", mustJSON([]any{merged}))
+	w.replaceFile(key+".when", bare+" refs/heads/main\n")
+	w.git(bare, "update-ref", "-d", ref, head)
+}
+
+// replaceFile replaces the file at path in one step, so a stub that reads it
+// meanwhile sees the old content or the new.
+func (w *world) replaceFile(path, content string) {
+	w.t.Helper()
+	w.writeFile(path+".new", content)
+	if err := os.Rename(path+".new", path); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// worktree is the folder of the first session on ticket number in repo.
+func (w *world) worktree(project, repo string, number int) string {
+	return filepath.Join(w.focusHome, "worktrees", project, repo, fmt.Sprintf("pr-%d", number))
+}
+
+// branchHead is the commit of repo's local branch for ticket number, or ""
+// when there is no such branch.
+func (w *world) branchHead(repo string, number int) string {
+	w.t.Helper()
+	return w.git(w.repos[repo].path, "for-each-ref", "--format=%(objectname)", "refs/heads/"+branchOf(number))
+}
+
+// exists reports whether there is a file or folder at path.
+func (w *world) exists(path string) bool {
+	w.t.Helper()
+	_, err := os.Lstat(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		w.t.Fatal(err)
+	}
+	return err == nil
+}
+
+// checkGone fails the test unless both the worktree and the local branch of
+// ticket number in repo are gone.
+func (w *world) checkGone(project, repo string, number int) {
+	w.t.Helper()
+	if dir := w.worktree(project, repo, number); w.exists(dir) {
+		w.t.Errorf("the worktree %s is still there", dir)
+	}
+	if head := w.branchHead(repo, number); head != "" {
+		w.t.Errorf("the branch %s of %s is still there, at %s", branchOf(number), repo, head)
+	}
 }
 
 // authStatus is gh auth status for a working login.
@@ -906,6 +998,69 @@ func (u *focusTUI) waitSession(within time.Duration, number int, title, state st
 	return u.waitFor(within, fmt.Sprintf("#%d %s", number, state), func() bool {
 		return u.shows(state, fmt.Sprintf("#%d %s", number, title))
 	})
+}
+
+// dispatchInto dispatches the ticket of repo own into own and other, a
+// project's two repos, both chosen in the picker. The caller waits for what
+// it did, since a repo may not start.
+func (u *focusTUI) dispatchInto(number int, title, own, other string) {
+	u.t.Helper()
+	u.find(fmt.Sprintf("#%d %s", number, title))
+	u.press("d")
+	u.waitText(fmt.Sprintf("Dispatch #%d %s", number, title))
+	u.waitText("Agent", "Claude Code", "✓ ready")
+	u.press("j", "j")
+	u.waitText("Repo", "‹[x] "+acme(own)+"›")
+	u.press("l")
+	u.waitText("Repo", "‹[ ] "+acme(other)+"›")
+	u.press(" ")
+	u.waitText("Repo", "[x] "+acme(own), "‹[x] "+acme(other)+"›")
+	u.press("enter")
+}
+
+// waitGroup waits for the ticket group's row of ticket, such as "#7 Add the
+// store", to show state, and each of repos, such as "web Working", on its
+// second line.
+func (u *focusTUI) waitGroup(within time.Duration, ticket, state string, repos ...string) {
+	u.t.Helper()
+	u.waitFor(within, fmt.Sprintf("the group of %s %s, with %q", ticket, state, repos), func() bool {
+		lines := u.lines()
+		for i := 0; i+1 < len(lines); i++ {
+			// The list is the left pane.
+			first, _, _ := strings.Cut(lines[i], "││")
+			second, _, _ := strings.Cut(lines[i+1], "││")
+			if !strings.Contains(first, state) || !strings.Contains(first, ticket) ||
+				!strings.Contains(second, "▸ ") && !strings.Contains(second, "▾ ") {
+				continue
+			}
+			all := true
+			for _, r := range repos {
+				all = all && strings.Contains(second, r)
+			}
+			if all {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// answer types text on the line Focus opened, such as a [y/N] question's, and
+// sends it with Enter.
+func (u *focusTUI) answer(text string) {
+	u.t.Helper()
+	u.typeText(text)
+	u.press("enter")
+}
+
+// toProjects goes back to the Projects view with Esc, which first closes the
+// peek panel when that is open.
+func (u *focusTUI) toProjects() {
+	u.t.Helper()
+	for i := 0; i < 3 && !u.onProjects(); i++ {
+		u.press("esc")
+	}
+	u.waitProjects()
 }
 
 // Watching the suite: FOCUS_E2E_WATCH names a file that every focus TUI's
