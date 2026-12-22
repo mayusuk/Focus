@@ -147,7 +147,15 @@ Codex asks permission only for what its sandbox doesn't allow, such as the netwo
 2. Attach isn't needed yet: leave the request untouched for **more than 10 minutes**. The row's wait counts up. (Focus holds a request for 55 minutes, then gives it back to the agent.)
 3. Press `y`: "Approved Bash for #\<C\>", and Codex runs the command and carries on. Record how long it was held.
 4. Reply, or follow up, with "Now run `curl -sI https://example.org`." When it is Blocked: permission, press `a`. The request is released, and **Codex's own approval dialog** is on screen. Answer it there, then detach with Ctrl-].
-5. Ask for one more command. While it is held, attach from a second terminal, which leaves the request held, to see what Codex shows meanwhile: `tmux ls` doesn't list Focus's server, so use the socket in `ls /private/tmp/tmux-$(id -u)/`: `tmux -L focus-<hash> attach -r`. Note what Codex shows, then press Ctrl-B and `d` to leave. Back in Focus, press `n` and Enter to deny it.
+5. Ask for one more command. While it is held, print what Codex shows from a second terminal, without attaching, and note it:
+
+   ```sh
+   socket=$(ls -t /private/tmp/tmux-$(id -u) | grep '^focus-' | head -1)
+   tmux -L "$socket" list-sessions -F '#{session_name} #{session_path}'   # C's ends in pr-<C>
+   tmux -L "$socket" capture-pane -p -t <session name>
+   ```
+
+   Back in Focus, press `n` and Enter to deny it.
 6. Record in [R1's findings](../spikes/r1-permission-hold/FINDINGS.md): the Codex version, the time held, what Codex showed while held, and that the release brought its dialog back. That page also asks for a payload captured by its own spike and for Esc and Ctrl-C while held: run its step 6 for those, and copy the payload into its `testdata/`. Then tick its Codex box.
 
 ## 4. Notifications (US9)
@@ -162,7 +170,7 @@ In the Terminal.app round, set `terminal = "terminal"` in `config.toml`, and run
 4. **The editor open from Focus.** Give D the delayed reply, go to the Projects view (Esc) and press `e`, which opens `config.toml` in your editor. The notification appears while you are in the editor. Quit the editor.
 5. **Three at once.** Dispatch enough of the five tickets for three sessions to be waiting for a reply, with Ctrl-D for one that is Done. Give each the delayed reply, one straight after another, then switch to another app. When all three have asked, Notification Center holds **one** Focus notification, "Focus: 3 sessions need you", which names the one that has waited longest. Questions more than 10 seconds apart start a new count, so if the agents took turns, try again. (R3: two in a row leave one.)
 6. **Do Not Disturb.** Turn it on in Control Center, give D the delayed reply and switch to another app. No banner appears. Turn it off: the notification is in Notification Center, and a click on it still works.
-7. **How text arrives.** Run the live test, which posts one notification whose text starts with characters the tool treats specially, and check that it reads as the test's log says:
+7. **How text arrives.** Run the live test, which posts one notification. Its text reads "- this message starts with a dash", with no backslash before the dash:
 
    ```sh
    FOCUS_LIVE=1 go test -v -count=1 -run Live ./internal/notify
