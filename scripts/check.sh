@@ -134,6 +134,8 @@ if [ "$stress" -gt 0 ]; then
 		echo "== stress: no Go package changed since $base"
 	else
 		echo "== stress: ${pkgs[*]}, $stress runs each"
-		run_tests ${tags[@]+"${tags[@]}"} -race -count="$stress" "${pkgs[@]}"
+		# go test's time limit covers all of a package's repeats together, and
+		# the default 10 minutes is too short for the slowest packages (#188).
+		run_tests ${tags[@]+"${tags[@]}"} -race -timeout 30m -count="$stress" "${pkgs[@]}"
 	fi
 fi
