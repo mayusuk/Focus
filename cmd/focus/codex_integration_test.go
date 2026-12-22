@@ -19,8 +19,7 @@ import (
 )
 
 // These tests run test/fakeagent under the name codex, which is how it is
-// told to be Codex, with Focus's hooks in a hooks.json. They use only the
-// steps whose payloads both agents share.
+// told to be Codex, with Focus's hooks in a hooks.json.
 
 // fakeAgentDrivers are both agents' drivers, each pointed at test/fakeagent;
 // Codex's through a symlink in root named codex.
@@ -36,23 +35,18 @@ func fakeAgentDrivers(t *testing.T, root string) core.Drivers {
 	return core.Drivers{claude.Name: &claude.Driver{Bin: fakeagentBin}, codex.Name: &codex.Driver{Bin: bin}}
 }
 
-// codexEnv writes a hooks.json in root and returns the environment that
-// points the fake agent at it. Without hooks the file has none, which looks
-// to Focus as Codex does until its hooks are trusted: it runs none and says
-// nothing.
-func codexEnv(t *testing.T, root string, hooks bool) []string {
+// codexEnv writes a hooks.json with Focus's hooks in root and returns the
+// environment that points the fake agent at it.
+func codexEnv(t *testing.T, root string) []string {
 	t.Helper()
 	dir := filepath.Join(root, "codex-home")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(dir, "hooks.json")
-	b := []byte("{}\n")
-	if hooks {
-		var err error
-		if b, _, err = codex.InstallHooks(nil, file, focusBin); err != nil {
-			t.Fatal(err)
-		}
+	b, _, err := codex.InstallHooks(nil, file, focusBin)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if err := os.WriteFile(file, b, 0o644); err != nil {
 		t.Fatal(err)
@@ -87,7 +81,7 @@ func TestCodexStates(t *testing.T) {
 }
 
 func testCodexStates(t *testing.T, viaTmux bool) {
-	r := startAgentAs(t, codex.Name, true, viaTmux, "fs-codex", config.FinishPR, `
+	r := startAgentAs(t, codex.Name, viaTmux, "fs-codex", config.FinishPR, `
 prompt
 wait
 ask Which database should I use?
@@ -137,7 +131,7 @@ func TestCodexCrash(t *testing.T) {
 }
 
 func testCodexCrash(t *testing.T, viaTmux bool) {
-	r := startAgentAs(t, codex.Name, true, viaTmux, "fs-codex-crash", config.FinishPR, "prompt\nwait\ncrash 3\n")
+	r := startAgentAs(t, codex.Name, viaTmux, "fs-codex-crash", config.FinishPR, "prompt\nwait\ncrash 3\n")
 	r.expect(itWorking, turnStarted)
 	r.typeLine("go")
 	w, _ := core.ReadWaiting(r.expect(itFailed, nil).Waiting)
@@ -146,15 +140,16 @@ func testCodexCrash(t *testing.T, viaTmux bool) {
 	}
 }
 
-// TestCodexUntrustedHooks: Codex runs, but none of Focus's hooks do. Once
-// the window for the first one has passed, the session is Blocked: unclear
-// and the hint names Codex's /hooks screen.
+// TestCodexUntrustedHooks: Focus's hooks are installed, but Codex runs none
+// of them, as before the developer trusts them. Once the window for the
+// first one has passed, the session is Blocked: unclear and the hint names
+// Codex's /hooks screen.
 func TestCodexUntrustedHooks(t *testing.T) {
 	bothWays(t, testCodexUntrustedHooks)
 }
 
 func testCodexUntrustedHooks(t *testing.T, viaTmux bool) {
-	r := startAgentAs(t, codex.Name, false, viaTmux, "fs-codex-nohooks", config.FinishPR, "prompt\nask Done?\nwait\n")
+	r := startAgentAs(t, codex.Name, viaTmux, "fs-codex-nohooks", config.FinishPR, "nohooks\nprompt\nask Done?\nwait\n")
 	r.waitOutput("Done?", 1)
 	// The poller's recompute, at a time after the window.
 	if _, err := core.Recompute(context.Background(), r.st, r.drivers, r.id, time.Now().Add(rules.PromptWindow+time.Second)); err != nil {
@@ -185,7 +180,7 @@ func TestDispatchAndReplyToCodexInTmux(t *testing.T) {
 	wf.Finish = config.FinishPush // needs no gh
 	r := newTmuxDispatch(t, "prompt\nask Which database should I use?\nwait\n", wf)
 	root := filepath.Dir(r.home)
-	for _, kv := range codexEnv(t, root, true) {
+	for _, kv := range codexEnv(t, root) {
 		k, v, _ := strings.Cut(kv, "=")
 		t.Setenv(k, v)
 	}

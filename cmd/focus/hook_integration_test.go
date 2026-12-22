@@ -97,16 +97,16 @@ func (l *lockedBuffer) String() string {
 	return l.b.String()
 }
 
-// startAgent is startAgentAs for Claude Code, with Focus's hooks installed.
+// startAgent is startAgentAs for Claude Code.
 func startAgent(t *testing.T, viaTmux bool, id string, finish config.Finish, script string) *agentRun {
 	t.Helper()
-	return startAgentAs(t, claude.Name, true, viaTmux, id, finish, script)
+	return startAgentAs(t, claude.Name, viaTmux, id, finish, script)
 }
 
-// startAgentAs sets everything up, takes the first prompt's mark as dispatch
-// does, and starts the fake agent as agentName with script, in a new tmux
-// session or behind pipes. Without hooks, the agent runs none of Focus's.
-func startAgentAs(t *testing.T, agentName string, hooks, viaTmux bool, id string, finish config.Finish, script string) *agentRun {
+// startAgentAs sets everything up, with Focus's hooks installed, takes the
+// first prompt's mark as dispatch does, and starts the fake agent as
+// agentName with script, in a new tmux session or behind pipes.
+func startAgentAs(t *testing.T, agentName string, viaTmux bool, id string, finish config.Finish, script string) *agentRun {
 	t.Helper()
 	if viaTmux {
 		integrationOnly(t)
@@ -156,11 +156,10 @@ func startAgentAs(t *testing.T, agentName string, hooks, viaTmux bool, id string
 
 	// Focus's hooks in the agent's own file, as focus hooks install writes
 	// them, pointing at the freshly built focus.
-	switch {
-	case agentName == codex.Name:
-		r.env = append(r.env, codexEnv(t, root, hooks)...)
+	if agentName == codex.Name {
+		r.env = append(r.env, codexEnv(t, root)...)
 		r.env = append(r.env, "PATH="+stubGH(t, root))
-	case hooks:
+	} else {
 		settings := filepath.Join(claudeDir, "settings.json")
 		after, _, err := claude.InstallHooks(nil, settings, focusBin)
 		if err != nil {
