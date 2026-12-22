@@ -209,8 +209,14 @@ func (ts *testServer) configProblems(tg host.Target, client string) []string {
 // every command they run there, with its arguments, and those hold the
 // test's folder, whose name comes from the test's. So the folder is taken
 // out before the words are looked for: a test named ...WithoutErrors must
-// not find "error" in its own paths.
+// not find "error" in its own paths. For the same reason the log of the
+// source-file that loads the config, as each Attach runs, is no problem,
+// though it names the file: that exact command and nothing after it. An error
+// in the file is logged on a line of its own.
 func messageShowsProblem(line, config, dir string) bool {
+	if strings.HasSuffix(line, " command: source-file "+config) {
+		return false
+	}
 	if strings.Contains(line, config) {
 		return true
 	}
@@ -238,7 +244,11 @@ func TestMessageShowsProblem(t *testing.T) {
 		"Thu Dec 19 22:52:40 2026: command: new-session -d -s cfg -c " + dir + " sleep 300":                         false,
 		"Thu Dec 19 22:52:40 2026: command: set-option -g status-right \"#('" + dir + "/focus bin/focus' status)\"": false,
 		"Thu Dec 19 22:52:41 2026: /dev/ttys003 command: show-options -gv repeat-time":                              false,
+		"09:15: client-2120 command: source-file " + config:                                                         false,
 		"": false,
+		"09:15: " + config + ":12: unknown command: source-file":                            true,
+		"09:15: client-2120 command: source-file " + config + ":12: invalid option: x":      true,
+		"09:15: client-2120 command: source-file " + config + ".old":                        true,
 		"Thu Dec 19 22:52:40 2026: " + config + ":12: invalid option: focus-no-such-option": true,
 		"Thu Dec 19 22:52:40 2026: " + config + ":3: something":                             true,
 		"Thu Dec 19 22:52:40 2026: unknown command: sett":                                   true,
