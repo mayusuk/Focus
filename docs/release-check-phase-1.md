@@ -94,9 +94,9 @@ Tick each when the steps named beside it went as written.
 
 ## 1. Set up Focus (J0, US12)
 
-1. Run `focus doctor`. It lists git, tmux, the GitHub CLI, Claude Code and Codex. Expected: Claude Code's hooks are missing, with the fix `focus hooks install`, and so are Codex's if you have Codex (if you don't, Codex is a warning); everything else is in place. Note anything else it flags.
+1. Run `focus doctor`. It lists git, tmux, the GitHub CLI, Claude Code, Codex, terminal-notifier, the main terminal and Automation; the last three are for Phase 2's notifications, and a warning or a skipped check there doesn't matter here. Expected: Claude Code's hooks are missing, with the fix `focus hooks install`, and so are Codex's if you have Codex (if you don't, Codex is a warning); everything else is in place. Note anything else it flags.
 2. Run `focus hooks install`. It shows the change to `~/.claude/settings.json` and asks first. Answer `y`. If you have Codex, it then asks the same for `~/.codex/hooks.json`; this check doesn't need it. Check that any hooks you had before are still in the file, beside Focus's, and that its `PermissionRequest` hook has `"timeout": 3600` (R1).
-3. Run `focus doctor` again: Claude Code's rows are all `ok`. What is left to look at is the config, which has no projects yet, and Codex if you don't use it or declined its hooks.
+3. Run `focus doctor` again: Claude Code's rows are all `ok`. What is left to look at is the config, which has no projects yet, Codex if you don't use it or declined its hooks, and any of the three notification rows.
 4. Run `focus`. With no projects, the Projects view says how to add one. Press `e`: `config.toml` opens in your editor. Add the two projects and save and quit:
 
    ```toml

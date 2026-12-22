@@ -25,9 +25,9 @@ The project follows spec-driven development: the product spec says what version 
 
 Phase 1 runs Claude Code on GitHub issues, on macOS.
 
-1. Install tmux, the GitHub CLI and Claude Code, and log in to both: `brew install tmux gh`, `gh auth login`, and `claude` once.
+1. Install tmux, the GitHub CLI and Claude Code, and log in to both: `brew install tmux gh`, `gh auth login`, and `claude` once. `brew install terminal-notifier` is optional: with it, a click on a notification opens Focus, and a new notification replaces the last.
 2. Build Focus from this repository and put it on your `PATH`: `go install ./cmd/focus` puts `focus` in `$(go env GOPATH)/bin`. Install it before the next steps, since the hooks name the binary by its path.
-3. Run `focus doctor`. It checks git, tmux, the GitHub CLI login, Claude Code and Codex, and says how to fix what's missing. One of the two agents is enough.
+3. Run `focus doctor`. It checks git, tmux, the GitHub CLI login, Claude Code, Codex, terminal-notifier and the terminal a notification opens Focus in, and says how to fix what's missing. One of the two agents is enough. macOS may ask whether your terminal may control iTerm2 or Terminal: allow it, so that Focus can bring its window to the front. `focus doctor --notify` also posts a test notification and asks whether it appeared.
 4. Run `focus hooks install`. For each agent you have, it shows the change to its settings (`~/.claude/settings.json`, and `~/.codex/hooks.json` for Codex) and asks before it adds Focus's hooks beside your own. Codex then asks once to trust them: open Codex, run `/hooks` and trust Focus's entries. `focus hooks remove` takes them out.
 5. Add a project. Run `focus` and press `e` on the Projects view to open `config.toml` in your editor (or edit it yourself: it lives in `~/Library/Application Support/Focus/`, or in `$FOCUS_HOME` when that is set). Add a block like this, then save and quit:
 
