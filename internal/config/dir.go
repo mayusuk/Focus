@@ -5,6 +5,8 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -31,6 +33,11 @@ func Dir() (string, error) {
 		}
 		return filepath.Abs(p)
 	}
+	return defaultDir()
+}
+
+// defaultDir is the data directory when $FOCUS_HOME is unset.
+func defaultDir() (string, error) {
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
@@ -77,6 +84,19 @@ func (p Paths) Log() string { return filepath.Join(p.Dir, "focus.log") }
 
 // NotifyLog is the path of the log that notification clicks write to.
 func (p Paths) NotifyLog() string { return filepath.Join(p.Dir, "notify.log") }
+
+// NotifyGroup is the group Focus's notifications are posted in, so that a
+// newer one replaces the last: "focus", or a name of its own for any data
+// directory but the default, so that tests and real use never replace each
+// other's. It goes by the directory and not by whether $FOCUS_HOME is set,
+// since a notification's click opens Focus with it set to the default.
+func (p Paths) NotifyGroup() string {
+	if def, err := defaultDir(); err == nil && filepath.Clean(p.Dir) == def {
+		return "focus"
+	}
+	sum := sha256.Sum256([]byte(filepath.Clean(p.Dir)))
+	return "focus-" + hex.EncodeToString(sum[:6])
+}
 
 // expandHome replaces a leading ~ or ~/ with the user's home directory.
 // "~user" forms are left alone; they are rare and need a user lookup.

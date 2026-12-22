@@ -16,6 +16,7 @@ import (
 	"github.com/mayusuk/focus/internal/codehost"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/ghcli"
+	"github.com/mayusuk/focus/internal/notify"
 	"github.com/mayusuk/focus/internal/terminal"
 	"github.com/mayusuk/focus/internal/tui"
 )
@@ -65,6 +66,10 @@ type app struct {
 	// tmux server, whose socket is under tmpDir, the TUI's $TMUX_TMPDIR, and
 	// reports whether there was one; tmux when nil.
 	detach func(dataDir, tmpDir, tty string) (bool, error)
+	// notifier posts notifications; the system's when nil. front asks macOS
+	// whether the TUI's window is in front; the terminal package when nil.
+	notifier notify.Notifier
+	front    func(context.Context, terminal.WindowRef) (terminal.Placement, error)
 	// runTUI runs the TUI once its start-up checks pass; tui.Run when nil.
 	runTUI func(context.Context, tui.RunOptions) error
 }

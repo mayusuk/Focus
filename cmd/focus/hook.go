@@ -35,8 +35,9 @@ const maxPayload = 64 << 20
 const hookUsage = "usage: focus hook claude | focus hook codex | focus hook tmux pane-died <session> <status> <signal> | focus hook tmux client-focus-in|client-focus-out <client tty>"
 
 // hookCommand is focus hook: it records what an agent's or tmux's hook
-// reports, checks the finish signal when the event calls for it, and
-// recomputes the session's state (plan.md, Commands).
+// reports, checks the finish signal when the event calls for it, recomputes
+// the session's state, and notifies the developer when the session is in a
+// new wait and Focus isn't in front (plan.md, Commands).
 func (a *app) hookCommand(args []string) int {
 	switch {
 	case len(args) == 1:
@@ -232,6 +233,10 @@ func (a *app) holdPermission(r *run, st *store.Store, paths config.Paths, drv ag
 			return end.fail(paths, fmt.Errorf("print the answer: %w", err))
 		}
 	}
+	if rerr == nil {
+		// Only once the agent can read its answer.
+		hk.Alerts.Notify(context.Background(), s)
+	}
 	end.log(done, nil)
 	return exitOK
 }
@@ -368,6 +373,7 @@ func (a *app) hook(st *store.Store, paths config.Paths, prTimeout time.Duration)
 		Capture:    a.capture,
 		Heads:      git,
 		StoreFirst: prTimeout > 0,
+		Alerts:     a.alerts(st, paths),
 		Now:        a.now,
 	}
 }

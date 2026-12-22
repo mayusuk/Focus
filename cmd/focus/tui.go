@@ -102,7 +102,7 @@ func (a *app) openTUI(session string) int {
 	// code host. Its fetch on open stores the pull request as a poll pass
 	// does, and S sends a failed check through core.Dispatcher.
 	codeHost := a.gitHubHost(a.ghClient())
-	prs := &core.Poller{Store: st, Drivers: drivers, Host: codeHost, Now: a.now}
+	prs := &core.Poller{Store: st, Drivers: drivers, Host: codeHost, Alerts: a.alerts(st, paths), Now: a.now}
 	diffView := tui.NewDiffView(tui.DiffOptions{
 		Workspaces:      workspace.New(paths.Worktrees()),
 		CodeHost:        codeHost,

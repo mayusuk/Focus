@@ -139,6 +139,7 @@ func (a *app) buildPoller(paths config.Paths, st *store.Store, drivers core.Driv
 			config.FinishPush: core.PushSignal{Heads: workspace.New(paths.Worktrees())},
 			config.FinishDone: core.DoneSignal{Store: st},
 		},
+		Alerts: a.alerts(st, paths),
 		Now:    a.now,
 		Errors: func(err error) { a.logLine(paths, "poll", err) },
 	}
