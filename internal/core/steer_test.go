@@ -515,18 +515,18 @@ func TestPromptRefusals(t *testing.T) {
 				f.t.Fatal(err)
 			}
 			f.wantStatus(failed)
-		}, "try again", ErrResumeLater, "resume comes in a later version"},
+		}, "try again", ErrNotRunning, "resume the session first"},
 		{"a session that ended cleanly", func(f *steerFixture) {
 			f.prompt()
 			f.agent(sessionEnd())
 			f.wantStatus(stopped)
-		}, "try again", ErrResumeLater, "resume comes in a later version"},
+		}, "try again", ErrNotRunning, "resume the session first"},
 		{"a session stopped from Focus", func(f *steerFixture) {
 			f.prompt()
 			if _, err := f.d.Stop(ctx, f.id); err != nil {
 				f.t.Fatal(err)
 			}
-		}, "try again", ErrResumeLater, "resume comes in a later version"},
+		}, "try again", ErrNotRunning, "resume the session first"},
 		{"a Done session", func(f *steerFixture) {
 			f.blocked()
 			if _, err := f.d.MarkDone(ctx, f.id); err != nil {

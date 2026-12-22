@@ -834,3 +834,17 @@ func TestFailingHookIsShown(t *testing.T) {
 		t.Errorf("output %q", p.lines())
 	}
 }
+
+// TestResumeWithAPrompt checks the first prompt step takes the prompt given
+// with a resume, and the next one a typed line.
+func TestResumeWithAPrompt(t *testing.T) {
+	f := newFixture(t, "prompt\nprompt\nexit\n")
+	p := f.run("typed\n", "--resume", "s9", "--", "- go on")
+	if code := p.wait(); code != 0 {
+		t.Fatalf("exit code %d\nstderr:\n%s", code, p.stderr)
+	}
+	want := []string{"fake agent: resumed session s9, model default", "prompt: - go on", "prompt: typed", "exit"}
+	if got := p.lines(); !slices.Equal(got, want) {
+		t.Errorf("output:\n got %q\nwant %q", got, want)
+	}
+}

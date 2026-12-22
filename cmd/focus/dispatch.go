@@ -149,6 +149,11 @@ func (s *tuiSteer) Stop(ctx context.Context, id string) (store.Session, error) {
 	return s.run(func(d *core.Dispatcher) (store.Session, error) { return d.Stop(ctx, id) })
 }
 
+// Resume starts a Stopped or Failed session's agent again.
+func (s *tuiSteer) Resume(ctx context.Context, id string, opts core.ResumeOptions) (store.Session, error) {
+	return s.run(func(d *core.Dispatcher) (store.Session, error) { return d.Resume(ctx, id, opts) })
+}
+
 func (s *tuiSteer) MarkDone(ctx context.Context, id string) (store.Session, error) {
 	return s.run(func(d *core.Dispatcher) (store.Session, error) { return d.MarkDone(ctx, id) })
 }

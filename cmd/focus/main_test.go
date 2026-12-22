@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/store"
 	"github.com/mayusuk/focus/internal/terminal"
 )
@@ -93,6 +94,7 @@ func testApp(in string) (*app, *bytes.Buffer, *bytes.Buffer) {
 	a.stdin = strings.NewReader(in)
 	a.stdout, a.stderr = &stdout, &stderr
 	a.capture = func(string, int) (string, error) { return "", fmt.Errorf("no tmux in this test") }
+	a.paneState = func(string) core.PaneState { return core.PaneUnknown }
 	a.notifier = notifierFunc(func(_, _, _, _ string) error { return nil })
 	a.front = func(context.Context, terminal.WindowRef) (terminal.Placement, error) { return terminal.NotInFront, nil }
 	return a, &stdout, &stderr

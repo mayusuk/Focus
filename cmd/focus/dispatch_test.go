@@ -166,6 +166,9 @@ func TestSteerForTheTUI(t *testing.T) {
 			t.Errorf("Capture of a session %s: %v, want ErrUnreachable", name, err)
 		}
 	}
+	if _, err := s.Resume(ctx, "s1", core.ResumeOptions{}); !errors.Is(err, core.ErrSessionDone) {
+		t.Errorf("Resume of a Done session: %v, want ErrSessionDone", err)
+	}
 	if _, err := s.Approve(ctx, "no-such-request"); !errors.Is(err, core.ErrNotWaiting) {
 		t.Errorf("Approve of a request never held: %v, want ErrNotWaiting", err)
 	}

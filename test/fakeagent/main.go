@@ -15,10 +15,11 @@
 //
 // # Claude Code mode
 //
-// It takes the arguments the driver's LaunchCommand and ResumeCommand build:
+// It takes the arguments the driver's LaunchCommand, ResumeCommand and
+// ResumePromptCommand build:
 //
 //	fakeagent --session-id <uuid> [--model <model>] [--] <first prompt>
-//	fakeagent --resume <uuid> [--model <model>]
+//	fakeagent --resume <uuid> [--model <model>] [[--] <prompt>]
 //
 // It reads Claude Code's hooks from FAKEAGENT_SETTINGS, or else from
 // settings.json in CLAUDE_CONFIG_DIR or ~/.claude, as Claude Code does, and
@@ -31,8 +32,9 @@
 // What it does comes from the script in the file FAKEAGENT_SCRIPT names: one
 // step per line, with blank lines and lines starting with "#" skipped.
 //
-//	prompt            UserPromptSubmit with the first prompt; once that is
-//	                  used, with the next line typed into the pane
+//	prompt            UserPromptSubmit with the prompt on the command line, a
+//	                  launch's or a resume's; once that is used, or with
+//	                  none, with the next line typed into the pane
 //	wait              waits for a line typed into the pane, then
 //	                  UserPromptSubmit with it
 //	tool <name>       PreToolUse, then PostToolUse, for the tool
@@ -72,7 +74,7 @@
 // The same scripts drive it. It takes the arguments the Codex driver builds:
 //
 //	fakeagent [--model <model>] [--] <first prompt>
-//	fakeagent resume [--model <model>] [--] <session id>
+//	fakeagent resume [--model <model>] [--] <session id> [<prompt>]
 //	fakeagent --version       prints "codex-cli 0.179.0"
 //	fakeagent login status    says it is logged in, and exits 0
 //
@@ -144,8 +146,8 @@ type options struct {
 	HasPrompt bool
 }
 
-// parseArgs reads the arguments Claude Code's LaunchCommand and
-// ResumeCommand build.
+// parseArgs reads the arguments Claude Code's LaunchCommand, ResumeCommand
+// and ResumePromptCommand build.
 func parseArgs(args []string) (options, error) {
 	var o options
 	var positional []string
