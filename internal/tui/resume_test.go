@@ -295,6 +295,32 @@ func TestResumeTextShowsUnderLongOutput(t *testing.T) {
 	}
 }
 
+// TestStartInANewWorktree: a session whose dispatch got no worktree has none
+// to start again in, so the question says one is made.
+func TestStartInANewWorktree(t *testing.T) {
+	p, v, f, _ := startPeek(t, peekSetup{})
+	if _, err := f.st.UpdateSession(ctx, "failed", func(s *store.Session) error {
+		s.Branch = ""
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	selectRow(p, v, "session:failed")
+	p.waitFor(5*time.Second, "the session without a branch", func(*Model) bool {
+		r, ok := v.selectedSession()
+		return ok && core.NeverHadWorktree(r.sd.session)
+	})
+	f.setErr(noConversation("failed"))
+	p.keys("u", "enter")
+	p.waitFor(5*time.Second, "the question", func(m *Model) bool {
+		return m.input != nil && m.input.Label == fmt.Sprintf(StartInNewWorktreeQuestion, "#17")
+	})
+	f.setErr(nil)
+	p.typeText("y")
+	p.keys("enter")
+	waitMessage(p, "Started #17 again with its first prompt")
+}
+
 // TestStartOverQuestionAt80Columns: the question is wider than the line, and
 // still shows its [y/N] and the answer typed.
 func TestStartOverQuestionAt80Columns(t *testing.T) {
