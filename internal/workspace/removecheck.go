@@ -372,11 +372,13 @@ type remoteHeads map[string]map[string]string
 
 // askRemotes asks the remotes that may hold the session's branch which
 // branches they have, and fetches that branch and the base branch where they
-// moved: origin, the branch's upstream, and any remote it was seen on.
-// Another branch that moved there is fetched too, when its remote-tracking
-// ref holds commits of the session's branch that are nowhere else. All of it
-// together takes FetchTimeout at most. stale is set, and wraps ErrStale, when
-// a remote didn't answer.
+// moved: origin, the branch's upstream, any remote it was seen on, and any
+// whose remote-tracking refs, of whatever name, hold commits of the session's
+// branch that the others are not known to have. Another branch that moved
+// there is fetched too, when its remote-tracking ref holds commits of the
+// session's branch that are nowhere else. All of it together takes
+// FetchTimeout at most. stale is set, and wraps ErrStale, when a remote didn't
+// answer.
 func (g *Git) askRemotes(w Worktree) (heads remoteHeads, stale, err error) {
 	repo := w.Repo.Path
 	out, err := g.runString(repo, "remote")
@@ -402,16 +404,12 @@ func (g *Git) askRemotes(w Worktree) (heads remoteHeads, stale, err error) {
 		}
 		return g.run(repo, left, args...)
 	}
-	for _, remote := range lines(out) {
+	askRemote := func(remote string) {
 		prefix := "refs/remotes/" + remote + "/"
-		_, seen := tracking[prefix+w.Branch]
-		if remote != "origin" && remote != upRemote && !seen {
-			continue
-		}
 		raw, err := ask("ls-remote", "--heads", remote)
 		if err != nil {
 			stale = fmt.Errorf("%w: %v", ErrStale, err)
-			continue
+			return
 		}
 		has := map[string]string{}
 		for _, line := range lines(string(raw)) {
@@ -442,8 +440,29 @@ func (g *Git) askRemotes(w Worktree) (heads remoteHeads, stale, err error) {
 			}
 		}
 	}
+	var others []string
+	for _, remote := range lines(out) {
+		_, seen := tracking["refs/remotes/"+remote+"/"+w.Branch]
+		if remote == "origin" || remote == upRemote || seen {
+			askRemote(remote)
+		} else {
+			others = append(others, remote)
+		}
+	}
 
-	moved, err := g.movedHolders(w, heads)
+	// What was last fetched from the others is no proof that they still have
+	// the commits, so each one that would count is asked as well.
+	holding, err := g.doubtfulHolders(w, heads, others)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, remote := range others {
+		if len(holding[remote]) > 0 {
+			askRemote(remote)
+		}
+	}
+
+	moved, err := g.doubtfulHolders(w, heads, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -459,11 +478,12 @@ func (g *Git) askRemotes(w Worktree) (heads remoteHeads, stale, err error) {
 	return heads, stale, nil
 }
 
-// movedHolders lists, by remote, the branches that are at another commit
-// there than their remote-tracking ref, when that ref holds commits of the
-// session's branch that no ref known to be current has. Only a fetch can say
-// whether the remote still has those commits.
-func (g *Git) movedHolders(w Worktree, heads remoteHeads) (map[string][]string, error) {
+// doubtfulHolders lists, by remote, the branches whose remote-tracking ref may
+// be out of date and holds commits of the session's branch that no ref out of
+// doubt has. In doubt are the refs of a branch that is at another commit on
+// its remote, where only a fetch can say whether the remote still has those
+// commits, and every ref of the remotes in unasked.
+func (g *Git) doubtfulHolders(w Worktree, heads remoteHeads, unasked []string) (map[string][]string, error) {
 	repo := w.Repo.Path
 	tracking, err := g.refs(repo, "refs/remotes")
 	if err != nil {
@@ -478,21 +498,28 @@ func (g *Git) movedHolders(w Worktree, heads remoteHeads) (map[string][]string, 
 		return nil, nil
 	}
 	type head struct{ remote, name string }
-	moved := map[string]head{} // by remote-tracking ref
+	doubtful := map[string]head{} // by remote-tracking ref
 	for remote, has := range heads {
 		for name, commit := range has {
 			full := "refs/remotes/" + remote + "/" + name
 			if r, ok := tracking[full]; ok && !r.symbolic && r.commit != commit {
-				moved[full] = head{remote, name}
+				doubtful[full] = head{remote, name}
 			}
 		}
 	}
-	if len(moved) == 0 {
+	for _, remote := range unasked {
+		for full, r := range tracking {
+			if name, ok := strings.CutPrefix(full, "refs/remotes/"+remote+"/"); ok && !r.symbolic {
+				doubtful[full] = head{remote, name}
+			}
+		}
+	}
+	if len(doubtful) == 0 {
 		return nil, nil
 	}
 
 	current, err := g.liveTracking(repo, heads, func(full string) bool {
-		_, ok := moved[full]
+		_, ok := doubtful[full]
 		return ok
 	})
 	if err != nil {
@@ -530,7 +557,7 @@ func (g *Git) movedHolders(w Worktree, heads remoteHeads) (map[string][]string, 
 	}
 	names := map[string][]string{}
 	for _, full := range lines(holders) {
-		if h, ok := moved[full]; ok {
+		if h, ok := doubtful[full]; ok {
 			names[h.remote] = append(names[h.remote], h.name)
 		}
 	}

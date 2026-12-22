@@ -56,6 +56,16 @@ func newRemoveFixture(t *testing.T) *fixture {
 // mine is the developer's own worktree, outside Root.
 func (f *fixture) mine() string { return filepath.Join(filepath.Dir(f.dev), "mine") }
 
+// addFork gives the developer's repository a second remote, "fork", which is
+// empty, and returns its path.
+func (f *fixture) addFork() string {
+	f.t.Helper()
+	fork := filepath.Join(filepath.Dir(f.dev), "fork.git")
+	runGit(f.t, filepath.Dir(f.dev), "init", "--quiet", "--bare", "--initial-branch=main", fork)
+	runGit(f.t, f.dev, "remote", "add", "fork", fork)
+	return fork
+}
+
 // ownWorktrees is git's list of worktrees without those under Root and the
 // ones a test adds for itself, whose folders start with "test-".
 func (f *fixture) ownWorktrees() string {
@@ -500,6 +510,33 @@ func TestCheckRemovalCountsUnpushedCommits(t *testing.T) {
 			runGit(t, f.other, "push", "--quiet", "--force", "origin", first+":refs/heads/feature/x")
 			return w, ""
 		}, 1},
+		{"pushed to another remote under another name, deleted there", func(t *testing.T, f *fixture) (Worktree, string) {
+			fork := f.addFork()
+			w := f.create("pr-#42")
+			commit(t, w.Path, "a.go", "package a\n")
+			runGit(t, w.Path, "push", "--quiet", "fork", "HEAD:refs/heads/feature/x")
+			runGit(t, f.other, "push", "--quiet", fork, "--delete", "feature/x")
+			return w, ""
+		}, 1},
+		{"pushed to another remote under another name, reset there", func(t *testing.T, f *fixture) (Worktree, string) {
+			fork := f.addFork()
+			w := f.create("pr-#42")
+			commit(t, w.Path, "a.go", "package a\n")
+			commit(t, w.Path, "b.go", "package b\n")
+			runGit(t, w.Path, "push", "--quiet", "fork", "HEAD:refs/heads/feature/x")
+			runGit(t, f.other, "push", "--quiet", "--force", fork, "main:refs/heads/feature/x")
+			return w, ""
+		}, 2},
+		{"pushed to two other remotes, deleted on both", func(t *testing.T, f *fixture) (Worktree, string) {
+			fork := f.addFork()
+			runGit(t, f.dev, "remote", "add", "fork2", fork)
+			w := f.create("pr-#42")
+			commit(t, w.Path, "a.go", "package a\n")
+			runGit(t, w.Path, "push", "--quiet", "fork", "HEAD:refs/heads/feature/x")
+			runGit(t, w.Path, "push", "--quiet", "fork2", "HEAD:refs/heads/feature/y")
+			runGit(t, f.other, "push", "--quiet", fork, "--delete", "feature/x", "feature/y")
+			return w, ""
+		}, 1},
 		{"no origin", func(t *testing.T, f *fixture) (Worktree, string) {
 			runGit(t, f.dev, "remote", "remove", "origin")
 			w := f.create("pr-#42")
@@ -522,6 +559,24 @@ func TestCheckRemovalCountsUnpushedCommits(t *testing.T) {
 			w := f.create("pr-#42")
 			commit(t, w.Path, "a.go", "package a\n")
 			runGit(t, w.Path, "push", "--quiet", "--set-upstream", "origin", "HEAD:refs/heads/feature/x")
+			return w, ""
+		}, 0},
+		{"pushed to another remote under another name", func(t *testing.T, f *fixture) (Worktree, string) {
+			f.addFork()
+			w := f.create("pr-#42")
+			commit(t, w.Path, "a.go", "package a\n")
+			runGit(t, w.Path, "push", "--quiet", "fork", "HEAD:refs/heads/feature/x")
+			return w, ""
+		}, 0},
+		{"pushed to origin, with another remote that is gone and has none of it", func(t *testing.T, f *fixture) (Worktree, string) {
+			fork := f.addFork()
+			runGit(t, f.dev, "push", "--quiet", "fork", "main")
+			w := f.create("pr-#42")
+			commit(t, w.Path, "a.go", "package a\n")
+			push(t, w)
+			if err := os.RemoveAll(fork); err != nil {
+				t.Fatal(err)
+			}
 			return w, ""
 		}, 0},
 		{"pushed under another name, which has moved on", func(t *testing.T, f *fixture) (Worktree, string) {
@@ -607,6 +662,14 @@ func TestCheckRemovalCantTell(t *testing.T) {
 		{"origin is too slow", func(t *testing.T, f *fixture) {
 			runGit(t, f.dev, "config", "remote.origin.uploadpack", "sleep 30; git-upload-pack")
 			f.g.FetchTimeout = 300 * time.Millisecond
+		}, true, ""},
+		{"only another remote had it, and that is gone", func(t *testing.T, f *fixture) {
+			fork := f.addFork()
+			runGit(t, f.dev, "push", "--quiet", "fork", "pr-#42:refs/heads/feature/x")
+			runGit(t, f.other, "push", "--quiet", "origin", "--delete", "pr-#42")
+			if err := os.RemoveAll(fork); err != nil {
+				t.Fatal(err)
+			}
 		}, true, ""},
 		{"the merged head is not in the repository", func(*testing.T, *fixture) {}, false, strings.Repeat("a", 40)},
 		{"the merged head is no commit ID", func(*testing.T, *fixture) {}, false, "--all"},
