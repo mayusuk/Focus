@@ -23,11 +23,7 @@ func TestSC007SessionsOutliveFocus(t *testing.T) {
 	asks, holds := w.session("api", 7), w.session("web", 3)
 
 	// :quit leaves Focus; the sessions keep running.
-	u.press(":")
-	u.waitStatus("INSERT")
-	u.typeText("quit")
-	u.press("enter")
-	u.waitExit()
+	u.quit()
 	for _, id := range []string{asks, holds} {
 		if !w.paneAlive(id) {
 			t.Fatalf("session %s's pane is gone after :quit, want it running:\n%s", id, w.pane(id))

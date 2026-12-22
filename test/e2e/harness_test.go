@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -21,14 +22,15 @@ import (
 	"github.com/creack/pty"
 
 	"github.com/mayusuk/focus/internal/host/tmux"
+	"github.com/mayusuk/focus/internal/store"
 )
 
 // The suite's set-up: focus and test/fakeagent built once; for each test a
-// world of its own, with HOME and FOCUS_HOME in temporary folders, bare
-// remotes and the developer's checkouts of them, recorded gh output, the
-// projects' config and Focus's hooks in Claude Code's settings; and the
-// real focus TUI on a pseudo-terminal, whose screen the test reads through
-// an emulator (vt).
+// world of its own, with HOME, CODEX_HOME and FOCUS_HOME in temporary
+// folders, bare remotes and the developer's checkouts of them, recorded gh
+// output, the projects' config and Focus's hooks in both agents' settings;
+// and the real focus TUI on a pseudo-terminal, whose screen the test reads
+// through an emulator (vt).
 
 // Deadlines.
 const (
@@ -140,6 +142,7 @@ type world struct {
 	t         *testing.T
 	root      string
 	home      string // HOME
+	codexHome string // CODEX_HOME
 	focusHome string // FOCUS_HOME
 	bin       string // the stubs, first on PATH
 	ghDir     string // gh's recordings
@@ -148,6 +151,9 @@ type world struct {
 	editorLog string
 	env       []string
 	socket    string // Focus's tmux server
+	// notifier, osascript and lsappinfo are the stubs that stand for the
+	// Mac: they note each call and answer as the test sets them.
+	notifier, osascript, lsappinfo recorder
 	// repos are the developer's checkouts, by repo name.
 	repos map[string]*checkout
 	// tuis are the focus TUIs started, whose screens a failed test shows.
@@ -165,6 +171,7 @@ func newWorld(t *testing.T, projects ...projectSpec) *world {
 		t:         t,
 		root:      root,
 		home:      filepath.Join(root, "home"),
+		codexHome: filepath.Join(root, "codex"),
 		focusHome: filepath.Join(root, "focus"),
 		bin:       filepath.Join(root, "bin"),
 		ghDir:     filepath.Join(root, "gh"),
@@ -174,8 +181,12 @@ func newWorld(t *testing.T, projects ...projectSpec) *world {
 		repos:     map[string]*checkout{},
 	}
 	w.socket = tmux.SocketName(w.focusHome)
-	for _, d := range []string{w.home, filepath.Join(w.home, ".config"), w.focusHome, w.bin, w.ghDir, w.scripts,
-		filepath.Join(w.remotes, "acme")} {
+	calls := filepath.Join(root, "calls")
+	w.notifier = recorder{dir: calls, name: "terminal-notifier"}
+	w.osascript = recorder{dir: calls, name: "osascript"}
+	w.lsappinfo = recorder{dir: calls, name: "lsappinfo"}
+	for _, d := range []string{w.home, filepath.Join(w.home, ".config"), w.codexHome, w.focusHome, w.bin, w.ghDir, w.scripts,
+		calls, filepath.Join(w.remotes, "acme")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -193,8 +204,9 @@ func newWorld(t *testing.T, projects ...projectSpec) *world {
 		"GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT", "TMUX", "TMUX_PANE",
 		"CLAUDE_CONFIG_DIR", "CODEX_HOME", "FOCUS_HOME", "FOCUS_SESSION", "FOCUS_ACTION_LOG", "FAKEAGENT_SCRIPT",
 		"FAKEAGENT_SETTINGS", "FAKEAGENT_FOCUS", "EDITOR", "VISUAL", "TERM", "LANG", "LC_ALL", "LC_CTYPE", "PATH",
-		"GH_TOKEN", "GITHUB_TOKEN", "GH_HOST"),
+		"GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "TERM_PROGRAM", "TERM_SESSION_ID", "ITERM_SESSION_ID", "__CFBundleIdentifier"),
 		"HOME="+w.home,
+		"CODEX_HOME="+w.codexHome,
 		"XDG_CONFIG_HOME="+filepath.Join(w.home, ".config"),
 		"GIT_CONFIG_NOSYSTEM=1",
 		"FOCUS_HOME="+w.focusHome,
@@ -204,17 +216,22 @@ func newWorld(t *testing.T, projects ...projectSpec) *world {
 		// A developer's terminal: without a UTF-8 locale, tmux draws
 		// characters that aren't ASCII as "_".
 		"TERM=xterm-256color", "LANG=en_US.UTF-8", "LC_ALL=en_US.UTF-8",
+		// It is Terminal.app, whose tabs Focus finds by their tty.
+		"TERM_PROGRAM=Apple_Terminal", "__CFBundleIdentifier=com.apple.Terminal",
 	)
 
 	writeExec(t, filepath.Join(w.bin, "gh"), ghStub(w.ghDir))
 	writeExec(t, filepath.Join(w.bin, "ssh"), sshStub(w.remotes))
-	writeExec(t, filepath.Join(w.bin, "claude"), claudeStub(fakeagentBin, filepath.Join(w.focusHome, "worktrees"), w.scripts))
-	writeExec(t, filepath.Join(w.bin, "codex"), codexStub())
+	worktrees := filepath.Join(w.focusHome, "worktrees")
+	writeExec(t, filepath.Join(w.bin, "claude"), claudeStub(fakeagentBin, worktrees, w.scripts))
+	writeExec(t, filepath.Join(w.bin, "codex"), codexStub(fakeagentBin, worktrees, w.scripts))
 	writeExec(t, filepath.Join(w.bin, "editor"), editorStub(w.editorLog))
-	writeExec(t, filepath.Join(w.bin, "terminal-notifier"), "#!/bin/sh\nexit 0\n")
-	for _, name := range []string{"osascript", "lsappinfo"} {
-		writeExec(t, filepath.Join(w.bin, name), "#!/bin/sh\nexit 1\n")
+	// terminal-notifier posts; osascript and lsappinfo fail until a test
+	// sets their answers.
+	for _, r := range []recorder{w.notifier, w.osascript, w.lsappinfo} {
+		writeExec(t, filepath.Join(w.bin, r.name), r.script())
 	}
+	w.notifier.answers(t, "", "", 0)
 	writeGitConfig(t, w.home, filepath.Join(w.bin, "ssh"))
 	w.record(authStatus, "auth", "status", "--hostname", "github.com")
 
@@ -487,6 +504,29 @@ func (w *world) paneAlive(id string) bool {
 	return err == nil && out == "0"
 }
 
+// openStore opens Focus's store, which focus made as it started, for what
+// the screen doesn't show.
+func (w *world) openStore() *store.Store {
+	w.t.Helper()
+	st, err := store.Open(context.Background(), filepath.Join(w.focusHome, "focus.db"))
+	if err != nil {
+		w.t.Fatalf("open Focus's store: %v", err)
+	}
+	w.t.Cleanup(func() { st.Close() })
+	return st
+}
+
+// wait waits up to within for cond, and fails the test when it doesn't
+// come.
+func (w *world) wait(within time.Duration, what string, cond func() bool) {
+	w.t.Helper()
+	for deadline := time.Now().Add(within); !cond(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			w.t.Fatalf("not %s within %v", what, within)
+		}
+	}
+}
+
 // clients lists the sessions the tmux server's clients are attached to.
 func (w *world) clients() []string {
 	out, err := w.tmux("list-clients", "-F", "#{client_session}")
@@ -509,7 +549,8 @@ func (w *world) waitClients(what string, want ...string) {
 }
 
 // dump logs what a failed test needs: each TUI's screen, every pane,
-// focus.log, and the gh calls nothing was recorded for.
+// focus.log and the clicks' notify.log, the notifications posted, and the
+// gh calls nothing was recorded for.
 func (w *world) dump() {
 	t := w.t
 	for i, u := range w.tuis {
@@ -520,7 +561,11 @@ func (w *world) dump() {
 			t.Logf("pane of session %s:\n%s", id, w.pane(id))
 		}
 	}
-	for _, f := range []string{filepath.Join(w.focusHome, "focus.log"), filepath.Join(w.ghDir, "unknown.log")} {
+	for i, n := range w.notifier.notifications(t) {
+		t.Logf("notification %d: %+v", i+1, n)
+	}
+	for _, f := range []string{filepath.Join(w.focusHome, "focus.log"), filepath.Join(w.focusHome, "notify.log"),
+		filepath.Join(w.ghDir, "unknown.log")} {
 		if b, err := os.ReadFile(f); err == nil {
 			t.Logf("%s:\n%s", filepath.Base(f), b)
 		}
@@ -563,13 +608,19 @@ type focusTUI struct {
 	exited chan struct{}
 }
 
-// startFocus runs focus with no arguments in its own session, with the
-// pseudo-terminal as its controlling terminal, and waits for it to draw.
-// Clean-up asks it to stop with SIGTERM and kills it when it doesn't.
+// startFocus runs focus with no arguments, as startTUI does.
 func (w *world) startFocus() *focusTUI {
+	w.t.Helper()
+	return w.startTUI(focusBin)
+}
+
+// startTUI runs a command that becomes focus's TUI in its own session, with
+// the pseudo-terminal as its controlling terminal, and waits for it to
+// draw. Clean-up asks it to stop with SIGTERM and kills it when it doesn't.
+func (w *world) startTUI(name string, args ...string) *focusTUI {
 	t := w.t
 	t.Helper()
-	cmd := exec.Command(focusBin)
+	cmd := exec.Command(name, args...)
 	cmd.Env, cmd.Dir = w.env, w.root
 	f, err := pty.StartWithAttrs(cmd, &pty.Winsize{Rows: termRows, Cols: termCols}, &syscall.SysProcAttr{Setsid: true, Setctty: true})
 	if err != nil {
@@ -763,6 +814,16 @@ func (u *focusTUI) waitExit() {
 	}
 }
 
+// quit leaves Focus with :quit, as SC-007 does.
+func (u *focusTUI) quit() {
+	u.t.Helper()
+	u.press(":")
+	u.waitStatus("INSERT")
+	u.typeText("quit")
+	u.press("enter")
+	u.waitExit()
+}
+
 // find selects the first row after the selection that holds text, with /.
 func (u *focusTUI) find(text string) {
 	u.t.Helper()
@@ -793,6 +854,38 @@ func (u *focusTUI) dispatch(number int, title string) {
 	u.waitText("Agent", "Claude Code", "✓ ready")
 	u.press("enter")
 	u.waitStatus(fmt.Sprintf("on #%d in a new worktree, on pr-#%d.", number, number))
+}
+
+// dispatchTo dispatches the ticket to the agent called label with model,
+// the first the picker lists for it, both chosen in the picker.
+func (u *focusTUI) dispatchTo(label, model string, number int, title string) {
+	u.t.Helper()
+	u.find(fmt.Sprintf("#%d %s", number, title))
+	u.press("d")
+	u.waitText(fmt.Sprintf("Dispatch #%d %s", number, title))
+	u.waitText("Agent", "Claude Code", "✓ ready")
+	if label != "Claude Code" {
+		u.press("l")
+		u.waitText("Agent", label, "✓ ready")
+	}
+	u.press("j", "l")
+	u.waitText("Model", model)
+	u.press("enter")
+	u.waitStatus(fmt.Sprintf("Started %s · %s on #%d in a new worktree, on pr-#%d.", label, model, number, number))
+}
+
+// waitPanel waits for the open peek panel to show text, which the session's
+// row shows too, after "Asks: ".
+func (u *focusTUI) waitPanel(text string) {
+	u.t.Helper()
+	u.waitFor(waitDeadline, fmt.Sprintf("showing %q in the peek panel", text), func() bool {
+		for _, s := range u.segments() {
+			if strings.Contains(s, text) && !strings.Contains(s, "Asks: ") {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // waitSession waits for the session row of ticket number to show state.
