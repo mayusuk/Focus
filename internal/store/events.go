@@ -30,6 +30,26 @@ type Event struct {
 
 // AppendEvent records an event and returns its ID. Time defaults to now.
 func (s *Store) AppendEvent(ctx context.Context, e Event) (int64, error) {
+	return s.appendEvent(ctx, e, nil)
+}
+
+// AppendAgentEvent is AppendEvent for an event that carries the agent's own
+// session ID. When the session has none yet, the same transaction stores it;
+// one it has never changes, whatever a later event carries.
+func (s *Store) AppendAgentEvent(ctx context.Context, e Event, agentSessionID string) (int64, error) {
+	return s.appendEvent(ctx, e, func(tx *sql.Tx) error {
+		if agentSessionID == "" {
+			return nil
+		}
+		_, err := tx.ExecContext(ctx,
+			`UPDATE sessions SET agent_session_id = ?, updated = ? WHERE id = ? AND agent_session_id = ''`,
+			agentSessionID, stamp(s.now()), e.Session)
+		return err
+	})
+}
+
+// appendEvent records an event, and runs also, when set, in its transaction.
+func (s *Store) appendEvent(ctx context.Context, e Event, also func(tx *sql.Tx) error) (int64, error) {
 	switch e.Source {
 	case SourceAgent, SourceTmux, SourceFocus:
 	default:
@@ -52,8 +72,10 @@ func (s *Store) AppendEvent(ctx context.Context, e Event) (int64, error) {
 		if err != nil {
 			return err
 		}
-		id, err = res.LastInsertId()
-		return err
+		if id, err = res.LastInsertId(); err != nil || also == nil {
+			return err
+		}
+		return also(tx)
 	})
 	if err != nil {
 		return 0, fmt.Errorf("store: append %s event to session %s: %w", e.Kind, e.Session, err)
