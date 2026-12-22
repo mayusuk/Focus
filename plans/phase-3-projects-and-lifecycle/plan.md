@@ -100,10 +100,6 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
     - **A session keeps its repo in messages and alerts after its group is down to one.** The alert knows only the session's group ID, and the ticket may still have other sessions.
     - **An alert's title** reads `<project> · #7 in acme/api · <ticket title>`. The Diff view's title names the repo as well.
     - **Dispatching a group's ticket again** starts the picker on the agent of its first session, in the config's repo order.
-20. **The resume key (`tui-resume`).** These came up while building `internal/tui/resume.go`.
-    - **While a resume runs, the panel says only "Resuming it…",** and a second `u` on that session starts nothing. What the panel had read of the old pane is dropped, with any read still under way, so the old agent's output never shows as the new one's.
-    - **Attach is refused on a Failed session at once,** as on a Stopped one, and names `u`. Before, the key showed in the hints and the check then refused it, since the agent has ended.
-    - **A question wider than the line loses its middle, not its end.** At 80 columns the start-over question would hide its `[y/N]` and the answer typed. This holds for every line typed in Insert mode.
 
 20. **Guarded removal (`workspace-remove`).** These came up while building `internal/workspace/remove.go` and `removecheck.go`.
     - **The calls are `CheckRemoval(w, mergedHead)` and `Remove(w, withBranch, opts)`.** `opts` carries the merged pull request's head and the commit the developer agreed to lose, which must be the branch's full commit ID. `Remove` also returns what it removed, since a branch can stay and other branches are named. plan.md's Interfaces still shows `Remove(w, withBranch) error`.
@@ -115,6 +111,11 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
     - **More that git's own guard misses is refused:** changes in files marked `assume-unchanged` or `skip-worktree`, and another worktree inside an ignored folder of this one, whose uncommitted work would go with it. A folder git can't read, untracked or ignored, is refused as well: git only warns about it, and would delete the rest before failing on it.
     - **A folder deleted by hand is finished off only while the worktrees folder itself is there,** since otherwise its disk may just not be mounted. Commits on a detached HEAD still block it, as git's entry is all that holds them.
     - **When git fails part-way through deleting the folder,** such as on a file it may not delete, git drops its entry all the same. The next `Remove` then refuses the leftover folder, and the developer deletes it by hand.
+
+21. **The resume key (`tui-resume`).** These came up while building `internal/tui/resume.go`.
+    - **While a resume runs, the panel says only "Resuming it…",** and a second `u` on that session starts nothing. What the panel had read of the old pane is dropped, with any read still under way, so the old agent's output never shows as the new one's.
+    - **Attach is refused on a Failed session at once,** as on a Stopped one, and names `u`. Before, the key showed in the hints and the check then refused it, since the agent has ended.
+    - **A question wider than the line loses its middle, not its end.** At 80 columns the start-over question would hide its `[y/N]` and the answer typed. This holds for every line typed in Insert mode.
 
 ## Left to later phases
 
