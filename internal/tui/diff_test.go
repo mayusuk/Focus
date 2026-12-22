@@ -831,7 +831,7 @@ func TestDiffSendCheckFails(t *testing.T) {
 	f := newDiffFixture(t, reviewPR())
 	opts := f.options()
 	opts.SendFailedCheck = func(context.Context, string, string) (store.Session, error) {
-		return store.Session{}, core.ErrResumeLater
+		return store.Session{}, core.ErrNotRunning
 	}
 	f.start(opts)
 	f.open(3)

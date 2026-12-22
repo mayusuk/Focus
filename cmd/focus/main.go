@@ -40,6 +40,8 @@ type app struct {
 	codeHost codehost.CodeHost
 	// capture returns the last lines of a tmux target's pane.
 	capture func(target string, lines int) (string, error)
+	// paneState says what a tmux target's pane is doing.
+	paneState func(target string) core.PaneState
 	// holdDeadline is how long focus hook holds a permission request before
 	// it releases it; core.HoldDeadline of the agent's driver when zero.
 	holdDeadline time.Duration
@@ -78,7 +80,7 @@ type app struct {
 }
 
 func newApp() *app {
-	return &app{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, now: time.Now, capture: tmuxCapture,
+	return &app{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, now: time.Now, capture: tmuxCapture, paneState: tmuxPaneState,
 		ppid: os.Getppid, focusBin: executable, getenv: os.Getenv}
 }
 

@@ -3,6 +3,11 @@
 // its hook payloads onto the rules' facts, its permission answers, and a
 // session's one-line summary from its transcript (plan.md, Interfaces and
 // Session state engine; spikes/FINDINGS.md, Inputs for Phase 1).
+//
+// Resuming with a prompt follows `claude --help` of Claude Code 2.1.355: its
+// usage is "claude [options] [command] [prompt]", and "--resume [value]" is
+// one of the options, so the prompt after "--" is the same argument a launch
+// passes. Only the help was checked, not a session resumed that way.
 package claude
 
 import (
@@ -72,6 +77,7 @@ var (
 	_ agent.HookTimer      = (*Driver)(nil)
 	_ agent.InstallChecker = (*Driver)(nil)
 	_ agent.SessionIDTaker = (*Driver)(nil)
+	_ agent.PromptResumer  = (*Driver)(nil)
 )
 
 // New returns the driver for the developer's own Claude Code: claude from
@@ -128,4 +134,10 @@ func (d *Driver) ResumeCommand(s agent.Session) []string {
 		argv = append(argv, "--model", s.Model)
 	}
 	return argv
+}
+
+// ResumePromptCommand is ResumeCommand with a prompt as its last argument,
+// after a "--" as in LaunchCommand.
+func (d *Driver) ResumePromptCommand(s agent.Session, prompt string) []string {
+	return append(d.ResumeCommand(s), "--", prompt)
 }

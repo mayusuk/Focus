@@ -603,13 +603,16 @@ func (p *Poller) reconcile(ctx context.Context) error {
 }
 
 func (p *Poller) reconcileOne(ctx context.Context, h *Hook, s store.Session) error {
+	// A resume between reading the pane and recording its exit would give the
+	// new agent the old one's exit.
+	defer lockSession(s.ID)()
 	var problem error
 	if p.Panes != nil {
-		target := s.TmuxTarget
-		if target == "" {
-			target = s.ID
+		resume, err := h.latestResume(ctx, s.ID)
+		if err != nil {
+			return err
 		}
-		ex, err := p.Panes.Exit(target)
+		ex, err := p.Panes.Exit(targetOf(s))
 		switch {
 		case err != nil:
 			problem = fmt.Errorf("read its pane: %w", err)
@@ -620,7 +623,7 @@ func (p *Poller) reconcileOne(ctx context.Context, h *Hook, s store.Session) err
 			}
 			if !exited {
 				exit, code := ex.rules()
-				res, err := h.exited(ctx, s.ID, "start-up", exit, code, ex.Signal)
+				res, err := h.exited(ctx, s.ID, "start-up", exit, code, ex.Signal, resume)
 				if err != nil {
 					return err
 				}

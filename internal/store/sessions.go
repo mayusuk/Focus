@@ -187,6 +187,11 @@ func (s *Store) InsertSession(ctx context.Context, ss Session) (Session, error) 
 // Updated is set to now, and StateSince too when State changes. If change
 // returns an error, nothing is written and UpdateSession returns that error.
 func (s *Store) UpdateSession(ctx context.Context, id string, change func(*Session) error) (Session, error) {
+	return s.updateSession(ctx, id, func(_ *sql.Tx, ss *Session) error { return change(ss) })
+}
+
+// updateSession is UpdateSession, with the transaction passed to change.
+func (s *Store) updateSession(ctx context.Context, id string, change func(tx *sql.Tx, ss *Session) error) (Session, error) {
 	var out Session
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		ss, err := scanSession(tx.QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM sessions WHERE id = ?`, id))
@@ -197,7 +202,7 @@ func (s *Store) UpdateSession(ctx context.Context, id string, change func(*Sessi
 			return err
 		}
 		before := ss
-		if err := change(&ss); err != nil {
+		if err := change(tx, &ss); err != nil {
 			return err
 		}
 		ss.ID, ss.Created, ss.Updated = id, before.Created, s.now()
@@ -287,6 +292,47 @@ func (s *Store) UpdateSessionReading(ctx context.Context, id string, change func
 		return Session{}, false, fmt.Errorf("store: update session %s: %w", id, err)
 	}
 	return out, true, nil
+}
+
+// Writer is a Reader that also writes, for UpdateSessionWriting. Its reads
+// see what it wrote.
+type Writer struct {
+	Reader
+	now func() time.Time
+}
+
+// AppendEvent is Store.AppendEvent in the transaction.
+func (w Writer) AppendEvent(e Event) error {
+	if err := checkEvent(e); err != nil {
+		return err
+	}
+	if e.Time.IsZero() {
+		e.Time = w.now()
+	}
+	if _, err := insertEvent(w.ctx, w.tx, e); err != nil {
+		return fmt.Errorf("store: append %s event to session %s: %w", e.Kind, e.Session, err)
+	}
+	return nil
+}
+
+// ReleaseHeld is Store.ReleaseHeld in the transaction.
+func (w Writer) ReleaseHeld(session, kind string, at time.Time) ([]string, error) {
+	if at.IsZero() {
+		at = w.now()
+	}
+	return releaseHeld(w.ctx, w.tx, session, kind, at)
+}
+
+// UpdateSessionWriting is UpdateSession for a change that also appends
+// events or releases requests, and depends on what the session is now: all of
+// it is one transaction holding the write lock. So of two processes that
+// both try a change only one state allows, such as a resume, the second sees
+// what the first wrote. If change returns an error, nothing is written, its
+// events included, and UpdateSessionWriting returns that error.
+func (s *Store) UpdateSessionWriting(ctx context.Context, id string, change func(w Writer, ss *Session) error) (Session, error) {
+	return s.updateSession(ctx, id, func(tx *sql.Tx, ss *Session) error {
+		return change(Writer{Reader: Reader{ctx: ctx, tx: tx}, now: s.now}, ss)
+	})
 }
 
 // stateSince is StateSince for a row written over before: at, when the

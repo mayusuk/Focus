@@ -117,6 +117,9 @@ const (
 	// hook call: Codex runs no hook until the developer trusts it (plan.md
 	// R6; Phase 2 plan decision 15).
 	HintUntrustedHooks = "Codex hasn't run Focus's hooks: trust them once in Codex's /hooks screen"
+	// HintResumed: Focus resumed the session without a prompt, and the agent
+	// has sent nothing since: it waits for one (Phase 3 plan decision 2).
+	HintResumed = "Resumed with its earlier conversation: tell it what to do next"
 	// HintUnknown: hook calls came, but none says what the agent is doing.
 	HintUnknown = "the agent's hook calls don't say what it is doing; attach to see"
 )
