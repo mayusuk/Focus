@@ -42,21 +42,27 @@ type Removed struct {
 type UncommittedError struct{ Check RemovalCheck }
 
 func (e *UncommittedError) Error() string {
+	return "the worktree has " + e.Check.UncommittedText() + ", so it was not removed"
+}
+
+// UncommittedText names the work HasUncommitted finds: "3 uncommitted files, a
+// merge in progress". Empty when there is none.
+func (c RemovalCheck) UncommittedText() string {
 	var what []string
-	if n := len(e.Check.Uncommitted); n > 0 {
+	if n := len(c.Uncommitted); n > 0 {
 		what = append(what, count(n, "uncommitted file"))
 	}
-	if n := e.Check.DetachedCommits; n > 0 {
+	if n := c.DetachedCommits; n > 0 {
 		loose := count(n, "commit") + " on no branch"
-		if e.Check.DetachedCantTell != nil {
-			loose = fmt.Sprintf("%s on a detached HEAD that may be on no branch (%v)", count(n, "commit"), e.Check.DetachedCantTell)
+		if c.DetachedCantTell != nil {
+			loose = fmt.Sprintf("%s on a detached HEAD that may be on no branch (%v)", count(n, "commit"), c.DetachedCantTell)
 		}
 		what = append(what, loose)
 	}
-	for _, op := range e.Check.InProgress {
+	for _, op := range c.InProgress {
 		what = append(what, "a "+op+" in progress")
 	}
-	return "the worktree has " + strings.Join(what, ", ") + ", so it was not removed"
+	return strings.Join(what, ", ")
 }
 
 // UnpushedError is Remove refusing to delete a branch because its commits

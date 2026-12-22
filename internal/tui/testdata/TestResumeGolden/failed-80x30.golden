@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────╮╭──────────────────────────────╮
-│ Sessions                                     ││ Peek                         │
+│ Sessions │ Archived (0)                      ││ Peek                         │
 │   Needs you (5)                              ││ ✗ Failed 2h · Claude Code    │
 │ › ✗ Failed 2h                    #17 Parse … ││ #17 Parse the new hook payl… │
 │     Exited (exit status 3): panic: nil map   ││                              │
@@ -26,5 +26,5 @@
 │   ○ #4 Dark mode for the settings…  acme/web ││                              │
 │                                              ││                              │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────╯
-Enter peek  u resume  s stop  m mark done  b next blocked  f filter backlog
+Enter peek  u resume  s stop  m mark done  A archive  X remove  b next blocked
  NORMAL  api                                     Blocked 5 (1 failed) · Review 1

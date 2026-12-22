@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────╮
+│ Sessions │ Archived (0)                      ││ Peek                         │
+│   Needs you (5)                              ││ ✓ Done · Claude Code         │
+│   ✗ Failed 2h                    #17 Parse … ││ #21 Bump Go                  │
+│     Exited (exit status 3): panic: nil map   ││                              │
+│   ◆ Blocked: unclear 30m         #16 Retry … ││ Cleaned up: its worktree is  │
+│     no hook call from the agent since the p… ││ gone.                        │
+│   ◆ Blocked: question 12m        #14 Rename… ││ D still shows the diff of PR │
+│     Asks: Should I keep the old key as an a… ││ #27.                         │
+│   ◆ Blocked: permission 4m       #12 Add th… ││                              │
+│     Wants to use Bash: npm test -- --watch=… ││                              │
+│   ◆ Blocked: limit or login 1m   #15 Cache … ││                              │
+│     usage limit: Limit resets at 3pm         ││                              │
+│   Ready for review (1)                       ││                              │
+│   ● Ready for review             #18 Show t… ││                              │
+│   Working (1)                                ││                              │
+│   ◐ Working                      #19 closed… ││                              │
+│   Stopped (1)                                ││                              │
+│   ■ Stopped                      #20 Try th… ││                              │
+│   Done (1)                                   ││                              │
+│ › ✓ Done                         #21 Bump Go ││                              │
+│   Backlog (4)                                ││                              │
+│   ○ #3 Show the board's order       acme/api ││                              │
+│   ○ #1 Fix the login redirect       acme/web ││                              │
+│   ○ #2 Handle a closed board        acme/api ││                              │
+│   ○ #4 Dark mode for the settings…  acme/web ││                              │
+│                                              ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+Enter peek  d dispatch  A archive  X remove  b next blocked  f filter backlog
+ NORMAL  api                                     Blocked 5 (1 failed) · Review 1

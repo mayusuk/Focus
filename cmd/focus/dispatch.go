@@ -158,6 +158,15 @@ func (s *tuiSteer) MarkDone(ctx context.Context, id string) (store.Session, erro
 	return s.run(func(d *core.Dispatcher) (store.Session, error) { return d.MarkDone(ctx, id) })
 }
 
+// AgentRuns reports whether a session's agent still runs.
+func (s *tuiSteer) AgentRuns(ctx context.Context, id string) (bool, error) {
+	d, err := s.make()
+	if err != nil {
+		return false, err
+	}
+	return d.AgentRuns(ctx, id)
+}
+
 // Archive puts a session out of the lists, stopping its agent first.
 func (s *tuiSteer) Archive(ctx context.Context, id string) (store.Session, error) {
 	return s.run(func(d *core.Dispatcher) (store.Session, error) { return d.Archive(ctx, id) })

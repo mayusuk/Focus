@@ -300,7 +300,7 @@ func TestResumeTextShowsUnderLongOutput(t *testing.T) {
 func TestStartInANewWorktree(t *testing.T) {
 	p, v, f, _ := startPeek(t, peekSetup{})
 	if _, err := f.st.UpdateSession(ctx, "failed", func(s *store.Session) error {
-		s.Branch = ""
+		s.WorktreePath, s.Branch = "", ""
 		return nil
 	}); err != nil {
 		t.Fatal(err)

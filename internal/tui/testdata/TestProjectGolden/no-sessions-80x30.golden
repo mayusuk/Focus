@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────╮╭──────────────────────────────╮
-│ Sessions                                     ││ Peek                         │
+│ Sessions │ Archived (0)                      ││ Peek                         │
 │   No sessions yet. Pick a ticket and press d ││ Enter peeks at the selected  │
 │   to dispatch.                               ││ session: its latest output,  │
 │   Backlog (7)                                ││ or the question or           │
@@ -26,5 +26,5 @@
 │                                              ││                              │
 │                                              ││                              │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────╯
-d dispatch  b next blocked  f filter backlog  R refresh backlog  j down  k up
+d dispatch  b next blocked  f filter backlog  R refresh backlog  Tab next page
  NORMAL  api                                                Blocked 0 · Review 0

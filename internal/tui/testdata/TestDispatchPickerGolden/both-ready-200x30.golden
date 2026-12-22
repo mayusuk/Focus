@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
-│ Sessions                                                                                                             ││ Peek                                                                         │
+│ Sessions │ Archived (0)                                                                                              ││ Peek                                                                         │
 │   No sessions yet. Pick a ticket and press d to dispatch.                                                            ││ Enter peeks at the selected session: its latest output, or the question or   │
 │   Backlog (7)                                                                                                        ││ permission it waits on.                                                      │
 │ › ○ #3 Show the board's order                                                             acme/api · feature · @dev1 ││                                                                              │

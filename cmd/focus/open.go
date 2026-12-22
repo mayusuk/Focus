@@ -76,8 +76,8 @@ func (a *app) open(session string) int {
 	return exitOK
 }
 
-// sessionKnown reports whether Focus has the session and shows it: an
-// archived one is in no view.
+// sessionKnown reports whether Focus has the session and opens it. It
+// doesn't open an archived one: a running TUI only says where that is.
 func sessionKnown(ctx context.Context, st *store.Store, id string) (bool, error) {
 	s, err := st.GetSession(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
@@ -124,9 +124,9 @@ func (a *app) handOver(paths config.Paths, session string, pid int) int {
 
 // bringUp asks the running TUI, u, to open session, brings it back from an
 // attach (plan decision 9), and raises its window. Each step is tried
-// whatever became of the one before. For a session Focus doesn't have, the
-// TUI only says so, and an attach is left alone; with no session, the
-// window is only raised.
+// whatever became of the one before. For a session Focus doesn't have, or an
+// archived one, the TUI only says so, and an attach is left alone; with no
+// session, the window is only raised.
 func (a *app) bringUp(ctx context.Context, r *run, paths config.Paths, st *store.Store, u store.UI, session string, known bool) int {
 	var did []string
 	var errs []error

@@ -86,6 +86,8 @@ func (v *ProjectView) Receive(m *Model, msg tea.Msg) tea.Cmd {
 		}
 	case dispatchDone:
 		return v.dispatched(m, msg)
+	case archiveChecked, removalChecked, lifecycleDone:
+		return v.receiveLifecycle(m, msg)
 	case resumeDone:
 		return v.receiveResume(m, msg)
 	case attachChecked, attachDone:
@@ -116,7 +118,7 @@ func (v *ProjectView) configProject() (config.Project, error) {
 // Stopped or Done session's row, or a ticket group's, it dispatches the
 // ticket again, after the warning (US1.5).
 func (v *ProjectView) dispatch(m *Model) tea.Cmd {
-	r, _ := v.list.Selected()
+	r, _ := v.shown().Selected()
 	switch r := r.(type) {
 	case ticketRow:
 		return v.openPicker(m, dispatchTicket{id: tracker.TicketID{Repo: r.t.Repo, Number: r.t.Number}, title: r.t.Title}, "", false)
@@ -146,6 +148,9 @@ func (v *ProjectView) dispatchAgain(m *Model) tea.Cmd {
 		return nil
 	}
 	s := row.sd.session
+	if refuse(m, "dispatch", row) {
+		return nil
+	}
 	if st, ok := row.status(); s.TicketNumber != 0 && (!ok || (st.State != rules.Stopped && st.State != rules.Done)) {
 		text := "Starting"
 		if ok {

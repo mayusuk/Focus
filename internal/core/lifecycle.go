@@ -66,6 +66,23 @@ func (d *Dispatcher) Archive(ctx context.Context, id string) (store.Session, err
 	})
 }
 
+// AgentRuns reports whether the session's agent still runs, so that archiving
+// it would stop it.
+func (d *Dispatcher) AgentRuns(ctx context.Context, id string) (bool, error) {
+	s, err := d.Store.GetSession(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	if err := d.ours(s); err != nil {
+		return false, fmt.Errorf("can't check session %s: %w", id, err)
+	}
+	runs, err := d.running(s)
+	if err != nil {
+		return false, fmt.Errorf("can't check session %s: %w", id, err)
+	}
+	return runs, nil
+}
+
 // Unarchive brings an archived session back to the lists, in the state its
 // facts give now. Its ticket leaves the backlog again. Bringing back a session
 // that isn't archived does nothing.

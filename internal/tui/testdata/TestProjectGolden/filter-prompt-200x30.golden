@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
-│ Sessions                                                                                                             ││ Peek                                                                         │
+│ Sessions │ Archived (0)                                                                                              ││ Peek                                                                         │
 │ Labels: bug, feature, good first issue                                                                               ││ Enter peeks at the selected session: its latest output, or the question or   │
 │ Assignees: @dev1, @dev2, no:assignee                                                                                 ││ permission it waits on.                                                      │
 │ Separate them with commas; Tab completes.                                                                            ││                                                                              │

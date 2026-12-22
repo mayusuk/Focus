@@ -27,8 +27,7 @@ type asked struct {
 	// notice is a line to show; session is empty then.
 	notice string
 	// session is the ID of the session to open, and found its record, nil
-	// when there is no such session or it is archived. err is a failure to
-	// look it up.
+	// when there is no such session. err is a failure to look it up.
 	session string
 	found   *store.Session
 	err     error
@@ -55,9 +54,9 @@ func takeAsked(ctx context.Context, st *store.Store, now time.Time, away store.A
 		a := asked{session: r.Payload}
 		s, err := st.GetSession(ctx, r.Payload)
 		switch {
-		case err == nil && !s.Archived:
+		case err == nil:
 			a.found = &s
-		case err != nil && !errors.Is(err, store.ErrNotFound):
+		case !errors.Is(err, store.ErrNotFound):
 			a.err = err
 		}
 		out = append(out, a)
@@ -84,6 +83,9 @@ func (m *Model) answer(r readDone) tea.Cmd {
 		case a.found == nil:
 			// There is nowhere to go, so what the developer is doing stays.
 			m.Fail(fmt.Sprintf("Session %s no longer exists", oneLine(a.session)))
+		case a.found.Archived:
+			// It was put out of sight on purpose, so this only says where it is.
+			m.Fail(fmt.Sprintf("%s is archived: it is on the Archived page of %s", label(*a.found), oneLine(a.found.Project)))
 		default:
 			cmds = append(cmds, m.openSession(*a.found))
 		}

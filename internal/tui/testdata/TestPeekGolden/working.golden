@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────╮
-│ Sessions                                                             ││ Peek                                         │
+│ Sessions │ Archived (0)                                              ││ Peek                                         │
 │   Needs you (5)                                                      ││ ◐ Working · Claude Code                      │
 │   ✗ Failed 2h                    #17 Parse the new hook payload      ││ #19 closed · Drop the old migration          │
 │     Exited (exit status 3): panic: nil map                           ││                                              │
@@ -26,5 +26,5 @@
 │   ○ #4 Dark mode for the settings page                      acme/web ││                                              │
 │                                                                      ││                                              │
 ╰──────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯
-Enter peek  a attach  s stop  m mark done  b next blocked  f filter backlog  R refresh backlog  j down  k up  / search
+Enter peek  a attach  s stop  m mark done  b next blocked  f filter backlog  R refresh backlog  A archive  X remove
  NORMAL  api                                                                             Blocked 5 (1 failed) · Review 1

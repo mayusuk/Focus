@@ -59,6 +59,15 @@ type Steer interface {
 	Stop(ctx context.Context, id string) (store.Session, error)
 	Resume(ctx context.Context, id string, opts core.ResumeOptions) (store.Session, error)
 	MarkDone(ctx context.Context, id string) (store.Session, error)
+
+	// AgentRuns says whether archiving the session would stop its agent, and
+	// CheckRemoval what removing it or cleaning it up would stop and lose.
+	AgentRuns(ctx context.Context, id string) (bool, error)
+	Archive(ctx context.Context, id string) (store.Session, error)
+	Unarchive(ctx context.Context, id string) (store.Session, error)
+	CheckRemoval(ctx context.Context, id string) (core.Removal, error)
+	Remove(ctx context.Context, id string, opts core.RemoveOptions) (core.Removed, error)
+	CleanUp(ctx context.Context, id string, opts core.RemoveOptions) (core.Removed, error)
 }
 
 // peekState is the panel's: whether it is open, the output it read of
@@ -97,6 +106,8 @@ type (
 	steerDone struct {
 		done, failed string
 		err          error
+		// offer is the session m made Done, to offer the cleanup of.
+		offer *store.Session
 	}
 )
 
@@ -125,7 +136,11 @@ func (v *ProjectView) peekHints() []string {
 	if !ok {
 		return nil
 	}
-	out := []string{"peek"}
+	var out []string
+	if refusal("clean-up", r) == "" {
+		out = append(out, "clean-up")
+	}
+	out = append(out, "peek")
 	for _, name := range []string{"resume", "reply", "approve", "deny", "attach", "stop", "mark-done"} {
 		if refusal(name, r) == "" {
 			out = append(out, name)
@@ -134,9 +149,9 @@ func (v *ProjectView) peekHints() []string {
 	return out
 }
 
-// selectedSession is the selected row when it is a session.
+// selectedSession is the selected row on the page shown, when it is a session.
 func (v *ProjectView) selectedSession() (sessionRow, bool) {
-	r, ok := v.list.Selected()
+	r, ok := v.shown().Selected()
 	if !ok {
 		return sessionRow{}, false
 	}
@@ -193,7 +208,23 @@ func refusal(action string, r sessionRow) string {
 	}
 	permission := known && st.State == rules.Blocked && st.Reason == rules.Permission
 	resumable := known && (st.State == rules.Stopped || st.State == rules.Failed)
+	if r.sd.session.Archived {
+		switch action {
+		case "resume", "reply", "approve", "deny", "stop", "mark-done", "attach", "dispatch":
+			return archivedRefusal(name)
+		}
+	}
 	switch action {
+	case "clean-up":
+		switch {
+		case known && st.State == rules.Stopped:
+			return fmt.Sprintf("Clean up works on a Done session; %s is Stopped: X removes it", name)
+		case !known || st.State != rules.Done:
+			return fmt.Sprintf("Clean up works on a Done session; %s is %s", name, state)
+		case r.sd.session.WorktreePath == "":
+			return fmt.Sprintf("%s has no worktree left to clean up", name)
+		}
+		return ""
 	case "resume":
 		if resumable {
 			return ""
@@ -349,16 +380,20 @@ func (v *ProjectView) receivePeek(m *Model, msg tea.Msg) tea.Cmd {
 		} else {
 			m.Inform(msg.done)
 		}
+		if s := msg.offer; s != nil && v.stillOn(m, s.ID) {
+			return tea.Batch(m.Reload(), v.checkRemoval(m, removal{id: s.ID, name: label(*s), clean: true, offered: true}))
+		}
 		return m.Reload()
 	}
 	return nil
 }
 
 // showsOutput reports whether the panel shows session r's latest output:
-// every state but Blocked and Failed, which show what they wait on.
+// every state but Blocked and Failed, which show what they wait on. One that
+// was cleaned up has no pane left to read.
 func showsOutput(r sessionRow) bool {
 	st, ok := r.status()
-	return !ok || (st.State != rules.Blocked && st.State != rules.Failed)
+	return !ok || (st.State != rules.Blocked && st.State != rules.Failed && !cleanedUp(r))
 }
 
 // steer runs a steering command off the UI goroutine; its result shows in
@@ -488,15 +523,25 @@ func (v *ProjectView) stop(m *Model) tea.Cmd {
 	})
 }
 
-// markDone marks the selected session done (FR-050).
+// markDone marks the selected session done (FR-050). The offer to clean it up
+// follows once it is Done (US4.5); a stopped one stays Stopped.
 func (v *ProjectView) markDone(m *Model) tea.Cmd {
 	r, ok := v.target(m, "mark")
 	if !ok || refuse(m, "mark-done", r) || !v.canSteer(m) {
 		return nil
 	}
 	id, name := r.sd.session.ID, label(r.sd.session)
-	return v.steer("Marked "+name+" done", "Couldn't mark "+name+" done",
-		func(ctx context.Context, s Steer) (store.Session, error) { return s.MarkDone(ctx, id) })
+	s := v.opts.Steer
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), SteerTimeout)
+		defer cancel()
+		out, err := s.MarkDone(ctx, id)
+		msg := steerDone{done: "Marked " + name + " done", failed: "Couldn't mark " + name + " done", err: err}
+		if err == nil && statusOf(out).State == rules.Done && out.WorktreePath != "" {
+			msg.offer = &out
+		}
+		return msg
+	}
 }
 
 // syncRequests lists the shown session's held requests while the panel is
@@ -542,7 +587,7 @@ func (v *ProjectView) peekAbove(width, height int) string {
 	r, ok := v.selectedSession()
 	if !ok {
 		text := "Select a session to peek at it."
-		if t, isTicket := v.list.Selected(); isTicket {
+		if t, isTicket := v.shown().Selected(); isTicket {
 			if t, isTicket := t.(ticketRow); isTicket {
 				text = fmt.Sprintf("#%d is in the backlog, with no session yet: d dispatches it.", t.t.Number)
 			}
@@ -585,6 +630,10 @@ func peekHeader(r sessionRow, width int) []string {
 func (v *ProjectView) peekBody(r sessionRow, width int) (lines []string, tail bool) {
 	s, w := r.sd.session, r.sd.waiting
 	st, known := r.status()
+	next := ResumeText
+	if s.Archived {
+		next = ArchivedText
+	}
 	text := func(t string) { lines = append(lines, wrapText(t, width)...) }
 	muted := func(t string) {
 		for _, l := range wrapText(t, width) {
@@ -649,7 +698,7 @@ func (v *ProjectView) peekBody(r sessionRow, width int) (lines []string, tail bo
 		if out == "" {
 			muted("Focus has no output from it.")
 			lines = append(lines, "")
-			muted(ResumeText)
+			muted(next)
 			return lines, false
 		}
 		muted("Its last output:")
@@ -657,14 +706,32 @@ func (v *ProjectView) peekBody(r sessionRow, width int) (lines []string, tail bo
 			text(l)
 		}
 		lines = append(lines, "")
-		muted(ResumeText)
+		muted(next)
 		return lines, true
 	case known && st.State == rules.Stopped:
 		lines = append(v.outputLines(s, width), "")
-		muted(ResumeText)
+		muted(next)
 		return lines, true
+	case cleanedUp(r):
+		text(CleanedUpText)
+		if pr := r.sd.pr; pr != nil && pr.Number != 0 {
+			muted(fmt.Sprintf("D still shows the diff of PR #%d.", pr.Number))
+		}
+		if s.Archived {
+			muted(ArchivedText)
+		}
+		return lines, false
 	}
-	return v.outputLines(s, width), true
+	lines = v.outputLines(s, width)
+	if refusal("clean-up", r) == "" {
+		lines = append(lines, "")
+		muted(CleanUpText)
+	}
+	if s.Archived {
+		lines = append(lines, "")
+		muted(ArchivedText)
+	}
+	return lines, true
 }
 
 // outputLines are session s's latest output, as the pane was last read.
