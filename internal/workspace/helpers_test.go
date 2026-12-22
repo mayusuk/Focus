@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -21,6 +22,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	templates.dir = filepath.Join(tmp, "templates")
 	global := filepath.Join(tmp, "gitconfig")
 	if err := os.WriteFile(global, nil, 0o644); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -56,11 +58,71 @@ type fixture struct {
 	repo   Repo
 }
 
-// newFixture builds the repositories in t.TempDir(), with one commit on
-// base pushed to origin. Nothing needs the network.
+// templates holds the repositories tests start from. Each kind is built once
+// and copied for each test, since a git process costs far more than copying a
+// few small files.
+var templates struct {
+	dir  string
+	mu   sync.Mutex
+	done map[string]bool
+}
+
+// fromTemplate returns a new temporary folder with a copy of what build makes
+// for name. The paths git wrote into its own files are changed to the copy's.
+func fromTemplate(t *testing.T, name string, build func(dir string)) string {
+	t.Helper()
+	src := filepath.Join(templates.dir, name)
+	func() {
+		templates.mu.Lock()
+		defer templates.mu.Unlock()
+		if templates.done[name] {
+			return
+		}
+		if err := os.MkdirAll(src, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		build(src)
+		if templates.done == nil {
+			templates.done = map[string]bool{}
+		}
+		templates.done[name] = true
+	}()
+
+	// Not t.TempDir(), whose name has the test's: a '#' there would start a
+	// comment in git's config.
+	dst, err := os.MkdirTemp("", "focus-fixture-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dst) })
+	if err := os.CopyFS(dst, os.DirFS(src)); err != nil {
+		t.Fatal(err)
+	}
+	paths := strings.NewReplacer(resolve(src), resolve(dst), src, resolve(dst))
+	err = filepath.WalkDir(dst, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || d.Name() != "config" && d.Name() != "gitdir" && d.Name() != ".git" {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(path, []byte(paths.Replace(string(data))), 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dst
+}
+
+// newFixture makes the repositories in a temporary folder, with one commit on base
+// pushed to origin. Nothing needs the network.
 func newFixture(t *testing.T, base string) *fixture {
 	t.Helper()
-	tmp := t.TempDir()
+	return fixtureIn(t, base, fromTemplate(t, base, func(dir string) { buildRepos(t, base, dir) }))
+}
+
+func fixtureIn(t *testing.T, base, tmp string) *fixture {
 	f := &fixture{
 		t:      t,
 		origin: filepath.Join(tmp, "origin.git"),
@@ -68,6 +130,15 @@ func newFixture(t *testing.T, base string) *fixture {
 		other:  filepath.Join(tmp, "other"),
 		root:   filepath.Join(tmp, "focus-home", "worktrees"),
 	}
+	f.g = New(f.root)
+	f.repo = Repo{Project: "Demo project", Name: "api", Path: f.dev, Base: base}
+	return f
+}
+
+// buildRepos makes a fixture's repositories in tmp.
+func buildRepos(t *testing.T, base, tmp string) {
+	t.Helper()
+	f := fixtureIn(t, base, tmp)
 	runGit(t, tmp, "init", "--quiet", "--bare", "--initial-branch="+base, f.origin)
 	runGit(t, tmp, "clone", "--quiet", f.origin, f.dev)
 	writeFile(t, filepath.Join(f.dev, "README.md"), "# Demo\n")
@@ -78,9 +149,6 @@ func newFixture(t *testing.T, base string) *fixture {
 	runGit(t, f.dev, "commit", "--quiet", "-m", "first")
 	runGit(t, f.dev, "push", "--quiet", "origin", base)
 	runGit(t, tmp, "clone", "--quiet", "--branch", base, f.origin, f.other)
-	f.g = New(f.root)
-	f.repo = Repo{Project: "Demo project", Name: "api", Path: f.dev, Base: base}
-	return f
 }
 
 // pushOther commits a file in the other clone and pushes it to branch on

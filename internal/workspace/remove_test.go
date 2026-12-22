@@ -19,20 +19,23 @@ import (
 // was (SC-006).
 func newRemoveFixture(t *testing.T) *fixture {
 	t.Helper()
-	f := newFixture(t, "main")
-	runGit(t, f.dev, "checkout", "--quiet", "-b", "my-feature")
-	writeFile(t, filepath.Join(f.dev, "README.md"), "# Demo, edited\n")
-	writeFile(t, filepath.Join(f.dev, "staged.go"), "package main\n")
-	runGit(t, f.dev, "add", "staged.go")
-	writeFile(t, filepath.Join(f.dev, "notes.txt"), "mine\n")
-	writeFile(t, filepath.Join(f.dev, "debug.log"), "ignored\n")
-	runGit(t, f.dev, "worktree", "add", "--quiet", "-b", "mine", f.mine())
-	unmounted := filepath.Join(filepath.Dir(f.dev), "unmounted")
-	runGit(t, f.dev, "worktree", "add", "--quiet", "-b", "away", unmounted)
-	if err := os.RemoveAll(unmounted); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, filepath.Join(f.mine(), "wip.txt"), "wip\n")
+	f := fixtureIn(t, "main", fromTemplate(t, "remove", func(dir string) {
+		buildRepos(t, "main", dir)
+		f := fixtureIn(t, "main", dir)
+		runGit(t, f.dev, "checkout", "--quiet", "-b", "my-feature")
+		writeFile(t, filepath.Join(f.dev, "README.md"), "# Demo, edited\n")
+		writeFile(t, filepath.Join(f.dev, "staged.go"), "package main\n")
+		runGit(t, f.dev, "add", "staged.go")
+		writeFile(t, filepath.Join(f.dev, "notes.txt"), "mine\n")
+		writeFile(t, filepath.Join(f.dev, "debug.log"), "ignored\n")
+		runGit(t, f.dev, "worktree", "add", "--quiet", "-b", "mine", f.mine())
+		unmounted := filepath.Join(dir, "unmounted")
+		runGit(t, f.dev, "worktree", "add", "--quiet", "-b", "away", unmounted)
+		if err := os.RemoveAll(unmounted); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(f.mine(), "wip.txt"), "wip\n")
+	}))
 
 	dev, mine, own := snapshot(t, f.dev), snapshot(t, f.mine()), f.ownWorktrees()
 	t.Cleanup(func() {
