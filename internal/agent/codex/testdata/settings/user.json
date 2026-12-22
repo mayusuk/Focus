@@ -1,0 +1,26 @@
+{
+  "description": "My hooks: héllo <world> & \"friends\"",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {"type": "command", "command": "~/.codex/hooks/block-rm.sh", "timeout": 30, "statusMessage": "Checking the command"}
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {"type": "command", "command": "say done", "async": true}
+        ]
+      }
+    ],
+    "SessionStart": [
+      {"matcher": "startup|resume", "hooks": [{"type": "command", "command": "echo hi"}]}
+    ],
+    "PostModelRequest": [
+      {"hooks": [{"type": "mcp_tool", "server": "metrics", "tool": "record", "input": {"kind": "usage", "big": 9007199254740993, "ratio": 1.50}}]}
+    ]
+  }
+}
