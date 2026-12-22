@@ -63,7 +63,7 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
 ### Resume
 
 1. **Resume takes an optional prompt.** An agent that crashed mid-turn comes back idle at its prompt, so the developer nearly always has something to tell it. The resume question has a text field: with text, the agent resumes on it as a prompt (a new prompt mark, Working at once); empty, it just comes back. The text goes on the agent's command line, not through a paste, which could arrive before the agent's screen is up.
-2. **Resumed with no prompt, a session shows Blocked: unclear** (rule 11, since a resume starts the rules again and no event has come yet), with the hint "Resumed with its earlier conversation: tell it what to do next". No rule and no hook is added for it.
+2. **Resumed with no prompt, a session shows Blocked: unclear** (rule 11, since a resume starts the rules again and no event has come yet), with the hint "Resumed with its earlier conversation: tell it what to do next". No rule and no hook is added for it. When its pull request has merged, rule 3 would make it Done at once, so `Resume` refuses with `ErrMergedNeedsPrompt` and asks for a prompt (#180 F3).
 3. **No conversation to go back to** (check first). Focus has none when it never learned the agent's session ID, or no hook event ever came from the agent, such as when it never started. Resume then says so and offers to start the agent again in the same worktree with the ticket's first prompt. It never does that without asking, since the agent may have worked without its hooks and would start over.
 
 ### Remove, clean up and archive

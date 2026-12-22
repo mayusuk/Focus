@@ -608,6 +608,10 @@ func (p *Poller) reconcileOne(ctx context.Context, h *Hook, s store.Session) err
 	defer lockSession(s.ID)()
 	var problem error
 	if p.Panes != nil {
+		resume, err := h.latestResume(ctx, s.ID)
+		if err != nil {
+			return err
+		}
 		ex, err := p.Panes.Exit(targetOf(s))
 		switch {
 		case err != nil:
@@ -619,7 +623,7 @@ func (p *Poller) reconcileOne(ctx context.Context, h *Hook, s store.Session) err
 			}
 			if !exited {
 				exit, code := ex.rules()
-				res, err := h.exited(ctx, s.ID, "start-up", exit, code, ex.Signal)
+				res, err := h.exited(ctx, s.ID, "start-up", exit, code, ex.Signal, resume)
 				if err != nil {
 					return err
 				}

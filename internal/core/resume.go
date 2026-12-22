@@ -33,6 +33,10 @@ var (
 	// from the agent, as when it never started. ResumeOptions.StartOver
 	// starts the agent again instead.
 	ErrNoConversation = errors.New("it has no earlier conversation to go back to; start its agent again with the first prompt")
+	// ErrMergedNeedsPrompt refuses a resume that sends no prompt when the pull
+	// request has merged. An idle session with a merged pull request is Done
+	// (rule 3), so it could be neither replied to nor resumed again.
+	ErrMergedNeedsPrompt = errors.New("its pull request has merged, so without a prompt it would only show Done; resume it with a prompt")
 )
 
 // ErrPromptNotSent says the session was resumed, but without the prompt,
@@ -63,7 +67,8 @@ type ResumeOptions struct {
 // agent that doesn't start leaves the session Failed with the error, as in
 // Dispatch.
 func (d *Dispatcher) Resume(ctx context.Context, id string, opts ResumeOptions) (store.Session, error) {
-	// Another resume of the session must not stop the pane this one starts.
+	// Another resume or a stop of the session must not stop the pane this one
+	// starts.
 	defer lockSession(id)()
 
 	s, err := d.Store.GetSession(ctx, id)
@@ -75,6 +80,11 @@ func (d *Dispatcher) Resume(ctx context.Context, id string, opts ResumeOptions) 
 	}
 	r, err := d.planResume(ctx, s, opts)
 	if err != nil {
+		return store.Session{}, err
+	}
+
+	getPR := func(repo, branch string) (store.PullRequest, error) { return d.Store.GetPR(ctx, repo, branch) }
+	if err := r.checkMerged(getPR, s); err != nil {
 		return store.Session{}, err
 	}
 
@@ -96,6 +106,10 @@ func (d *Dispatcher) Resume(ctx context.Context, id string, opts ResumeOptions) 
 	started, err := d.Store.UpdateSessionWriting(ctx, id, func(w store.Writer, ss *store.Session) error {
 		// Another process may have resumed or archived it meanwhile.
 		if err := d.resumable(*ss); err != nil {
+			return err
+		}
+		// Or the poller may have seen its pull request merge.
+		if err := r.checkMerged(w.GetPR, *ss); err != nil {
 			return err
 		}
 		if _, err := w.ReleaseHeld(id, store.RequestKindPermission, at); err != nil {
@@ -163,6 +177,25 @@ type resumePlan struct {
 	agentSessionID string
 	// unsent says the developer's prompt is not in argv.
 	unsent bool
+}
+
+// checkMerged refuses a resume whose command carries no prompt when session
+// s's pull request, as getPR reads it from the cache, has merged.
+func (r resumePlan) checkMerged(getPR prGetter, s store.Session) error {
+	if r.prompt != "" {
+		return nil
+	}
+	pr, err := sessionPR(getPR, s)
+	if err != nil {
+		return err
+	}
+	if !merged(pr) {
+		return nil
+	}
+	if r.unsent {
+		return fmt.Errorf("can't resume session %s: %w, which its agent doesn't take; dispatch its ticket again", s.ID, ErrMergedNeedsPrompt)
+	}
+	return fmt.Errorf("can't resume session %s: %w", s.ID, ErrMergedNeedsPrompt)
 }
 
 // planResume checks that session s has all a resume needs, and works out its
@@ -252,14 +285,14 @@ func firstPrompt(evs []decoded) string {
 	return ""
 }
 
-// sessionLocks holds a *sync.Mutex for each session resumed, or checked at
-// start-up, by ID.
+// sessionLocks holds a *sync.Mutex for each session resumed, stopped, or
+// checked at start-up, by ID.
 var sessionLocks sync.Map
 
-// lockSession keeps this process's resumes of session id, and the poller's
-// start-up check of it, apart, and returns the unlock. The store alone can't:
-// they also stop and read the session's pane. Focus runs one TUI at a time
-// (FR-033), and no other process does either.
+// lockSession keeps this process's resumes and stops of session id, and the
+// poller's start-up check of it, apart, and returns the unlock. The store
+// alone can't: they also stop and read the session's pane. Focus runs one TUI
+// at a time (FR-033), and no other process does either.
 func lockSession(id string) (unlock func()) {
 	v, _ := sessionLocks.LoadOrStore(id, new(sync.Mutex))
 	mu := v.(*sync.Mutex)

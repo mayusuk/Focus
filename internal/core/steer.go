@@ -181,7 +181,14 @@ func (d *Dispatcher) answer(ctx context.Context, requestID string, allow bool, n
 // the session shows Stopped at once (rule 1), releases any permission
 // request it holds, then stops its pane on the host. The worktree and branch
 // stay. Stopping a session whose agent already exited still sets the flag.
+//
+// It holds the session's lock throughout. The host names a pane by its
+// session, so a stop still waiting for the old agent would otherwise kill the
+// one a resume starts meanwhile, and one that came between a resume's record
+// and its start would find no pane to stop.
 func (d *Dispatcher) Stop(ctx context.Context, id string) (store.Session, error) {
+	defer lockSession(id)()
+
 	s, err := d.Store.GetSession(ctx, id)
 	if err != nil {
 		return store.Session{}, err

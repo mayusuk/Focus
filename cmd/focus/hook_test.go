@@ -613,7 +613,12 @@ func TestHookBinaryTimeBudget(t *testing.T) {
 func TestHookPaneDiedAfterAResume(t *testing.T) {
 	h := newHome(t, focusSession("fs-1", config.FinishDone))
 	a, _, stderr := testApp("")
-	a.paneRuns = func(target string) bool { return target == "fs-1" }
+	a.paneState = func(target string) core.PaneState {
+		if target != "fs-1" {
+			return core.PaneUnknown
+		}
+		return core.PaneRuns
+	}
 	if code := a.run([]string{"hook", "tmux", "pane-died", "fs-1", "2", ""}); code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, stderr)
 	}
@@ -622,5 +627,19 @@ func TestHookPaneDiedAfterAResume(t *testing.T) {
 	}
 	if lines := h.logLines(); len(lines) != 1 || !strings.Contains(lines[0], "started again") {
 		t.Errorf("log %q", lines)
+	}
+}
+
+func TestParsePaneState(t *testing.T) {
+	for out, want := range map[string]core.PaneState{
+		"fs-1:0\n":  core.PaneRuns,
+		"fs-1:1\n":  core.PaneDead,
+		":\n":       core.PaneGone, // tmux's answer for a session that is gone
+		"fs-12:0\n": core.PaneGone,
+		"":          core.PaneUnknown,
+	} {
+		if got := parsePaneState("fs-1", out); got != want {
+			t.Errorf("%q: %v, want %v", out, got, want)
+		}
 	}
 }

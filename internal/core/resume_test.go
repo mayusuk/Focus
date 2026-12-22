@@ -8,12 +8,14 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/mayusuk/focus/internal/agent"
 	"github.com/mayusuk/focus/internal/agent/claude"
 	"github.com/mayusuk/focus/internal/agent/codex"
+	"github.com/mayusuk/focus/internal/codehost"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/host"
 	"github.com/mayusuk/focus/internal/rules"
@@ -25,11 +27,14 @@ type resumeHost struct {
 	steerHost
 	starts   []started
 	startErr error
-	// onStop runs in each Stop.
-	onStop func()
+	// onStop runs in each Stop, and onStart in each Start.
+	onStop, onStart func()
 }
 
 func (h *resumeHost) Start(id, dir string, argv []string, env map[string]string) (host.Target, error) {
+	if h.onStart != nil {
+		h.onStart()
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.starts = append(h.starts, started{id: id, dir: dir, argv: argv, env: env})
@@ -584,9 +589,9 @@ func TestALatePaneDiedAfterAResume(t *testing.T) {
 	f.firstTurn()
 	f.stop()
 	f.resume(ResumeOptions{Prompt: "go on"})
-	running := true
+	pane := PaneRuns
 	var asked string
-	f.hook.Running = func(target string) bool { asked = target; return running }
+	f.hook.Pane = func(target string) PaneState { asked = target; return pane }
 	res, err := f.hook.PaneDied(ctx, f.id, "", "2")
 	if err != nil {
 		t.Fatal(err)
@@ -595,8 +600,177 @@ func TestALatePaneDiedAfterAResume(t *testing.T) {
 	if asked != f.id || len(res.Problems) != 1 || res.Session.ID != f.id {
 		t.Errorf("asked about %q; result %+v", asked, res)
 	}
-	running = false
+	pane = PaneDead
 	f.crash()
+}
+
+// TestAPaneDiedDuringAResume: tmux's hook for the old pane runs beside the
+// resume, before the new pane is up, and its exit still doesn't count.
+func TestAPaneDiedDuringAResume(t *testing.T) {
+	// ignored checks a hook call that must have recorded nothing.
+	ignored := func(t *testing.T, f *resumeFixture, res Result, err error) {
+		t.Helper()
+		if err != nil || !slices.Equal(res.Problems, []string{problemStartedAgain}) || res.Session.ID != f.id {
+			t.Errorf("result %+v, %v", res, err)
+		}
+		f.wantStatus(working)
+		if e := f.lastEvent(); e.Kind != "prompt" {
+			t.Errorf("last event %s, want the resume's prompt", e.Kind)
+		}
+	}
+	for _, status := range []string{"3", "0"} {
+		t.Run("resumed after the look at the pane, status "+status, func(t *testing.T) {
+			f := newResumeFixture(t, claude.Name)
+			f.firstTurn()
+			f.stop()
+			f.hook.Pane = func(string) PaneState {
+				f.resume(ResumeOptions{Prompt: "go on"})
+				return PaneDead // as it was before the resume
+			}
+			res, err := f.hook.PaneDied(ctx, f.id, status, "")
+			ignored(t, f, res, err)
+		})
+		t.Run("resumed before the look at the pane, status "+status, func(t *testing.T) {
+			f := newResumeFixture(t, claude.Name)
+			f.firstTurn()
+			f.stop()
+			f.hook.Pane = func(string) PaneState { return PaneGone }
+			f.host.onStart = func() {
+				res, err := f.hook.PaneDied(ctx, f.id, status, "")
+				ignored(t, f, res, err)
+			}
+			f.resume(ResumeOptions{Prompt: "go on"})
+			f.wantStatus(working)
+		})
+	}
+}
+
+// TestAPaneDiedWithItsPaneGone: a session never resumed has had only one
+// pane, so its exit counts although the pane is gone.
+func TestAPaneDiedWithItsPaneGone(t *testing.T) {
+	f := newResumeFixture(t, claude.Name)
+	f.firstTurn()
+	f.hook.Pane = func(string) PaneState { return PaneGone }
+	f.crash()
+}
+
+// TestResumeWaitsForAStop: a stop that still waits for the old agent when
+// its session is resumed ends before the resume touches the pane.
+func TestResumeWaitsForAStop(t *testing.T) {
+	f := newResumeFixture(t, claude.Name)
+	f.firstTurn()
+	stopping, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	f.host.onStop = func() {
+		// Only the first waits: a sync.Once would hold up the second too.
+		if calls.Add(1) == 1 {
+			close(stopping)
+			<-release
+		}
+	}
+	stopEnded, resumeEnded := make(chan error, 1), make(chan error, 1)
+	go func() {
+		_, err := f.d.Stop(ctx, f.id)
+		stopEnded <- err
+	}()
+	<-stopping
+	f.wantStatus(stopped)
+	go func() {
+		_, err := f.d.Resume(ctx, f.id, ResumeOptions{Prompt: "go on"})
+		resumeEnded <- err
+	}()
+	select {
+	case err := <-resumeEnded:
+		t.Errorf("the resume ended (%v) while the stop still ran", err)
+		resumeEnded <- err
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	if err := errors.Join(<-stopEnded, <-resumeEnded); err != nil {
+		t.Fatal(err)
+	}
+	f.wantStatus(working)
+	if len(f.host.stops) != 2 || len(f.host.starts) != 1 {
+		t.Errorf("stopped %v, started %+v; want the stop, then the resume's stop and start", f.host.stops, f.host.starts)
+	}
+}
+
+// TestStopWaitsForAResume: a stop between a resume's record and its start
+// stops the agent the resume starts.
+func TestStopWaitsForAResume(t *testing.T) {
+	f := newResumeFixture(t, claude.Name)
+	f.firstTurn()
+	f.crash()
+	stopEnded := make(chan error, 1)
+	f.host.onStart = func() {
+		go func() {
+			_, err := f.d.Stop(ctx, f.id)
+			stopEnded <- err
+		}()
+		time.Sleep(50 * time.Millisecond)
+		if f.session().Stopped {
+			t.Error("the stop was recorded before the agent started")
+		}
+	}
+	f.resume(ResumeOptions{Prompt: "go on"})
+	if err := <-stopEnded; err != nil {
+		t.Fatal(err)
+	}
+	f.wantStatus(stopped)
+	if len(f.host.stops) != 2 {
+		t.Errorf("stopped %v, want the old pane and then the new one", f.host.stops)
+	}
+}
+
+// TestResumeWithAMergedPullRequest: idle, the session would be Done at once
+// (rule 3), so it needs a prompt.
+func TestResumeWithAMergedPullRequest(t *testing.T) {
+	merge := func(f *resumeFixture) {
+		f.t.Helper()
+		s := f.session()
+		if err := f.st.UpsertPR(ctx, store.PullRequest{Repo: s.Repo, Branch: s.Branch, Number: 24,
+			State: string(codehost.Merged), Merged: true, FetchedAt: f.clock.Now()}); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	stoppedSession := func(t *testing.T) *resumeFixture {
+		f := newResumeFixture(t, claude.Name)
+		f.firstTurn()
+		f.stop()
+		return f
+	}
+	refused := func(t *testing.T, f *resumeFixture, opts ResumeOptions, in string) {
+		t.Helper()
+		before := f.kinds()
+		if _, err := f.d.Resume(ctx, f.id, opts); !errors.Is(err, ErrMergedNeedsPrompt) || !strings.Contains(err.Error(), in) {
+			t.Fatalf("Resume: %v, want ErrMergedNeedsPrompt with %q", err, in)
+		}
+		f.wantStatus(stopped)
+		if len(f.host.starts) != 0 || !slices.Equal(f.kinds(), before) {
+			t.Errorf("started %+v; events %v, were %v", f.host.starts, f.kinds(), before)
+		}
+	}
+	t.Run("merged before", func(t *testing.T) {
+		f := stoppedSession(t)
+		merge(f)
+		refused(t, f, ResumeOptions{Prompt: " \n"}, "resume it with a prompt")
+		if len(f.host.stops) != 0 {
+			t.Errorf("stopped %v", f.host.stops)
+		}
+		f.resume(ResumeOptions{Prompt: "One more thing."})
+		f.wantStatus(working)
+	})
+	t.Run("merged during the resume", func(t *testing.T) {
+		f := stoppedSession(t)
+		f.host.onStop = func() { merge(f) }
+		refused(t, f, ResumeOptions{}, "resume it with a prompt")
+	})
+	t.Run("agent takes no prompt", func(t *testing.T) {
+		f := stoppedSession(t)
+		merge(f)
+		f.d.Drivers[claude.Name] = unpromptedDriver{f.claude}
+		refused(t, f, ResumeOptions{Prompt: "go on"}, "dispatch its ticket again")
+	})
 }
 
 // TestStartUpCheckThenResume: a pane lost in a restart shows Stopped, and
