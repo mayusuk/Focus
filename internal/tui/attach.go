@@ -95,11 +95,11 @@ func (v *ProjectView) attach(m *Model) tea.Cmd {
 	}
 }
 
-// stillWantsAttach reports whether the attach a check was for is still
-// what the developer wants: the Project view shows, in Normal mode with no
-// overlay, with that session selected. A check that comes back late, after
-// the developer moved on or started typing, must not take the terminal.
-func (v *ProjectView) stillWantsAttach(m *Model, id string) bool {
+// stillOn reports whether the developer is still on session id: the Project
+// view shows, in Normal mode with no overlay, with that session selected. A
+// command that comes back late, after the developer moved on or started
+// typing, must not take the terminal or the keyboard.
+func (v *ProjectView) stillOn(m *Model, id string) bool {
 	if m.Current().ID() != Project || m.Mode() != Normal || m.Overlay() != nil {
 		return false
 	}
@@ -125,7 +125,7 @@ func (v *ProjectView) receiveAttach(m *Model, msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		v.attaching = ""
-		if msg.err == nil && !v.stillWantsAttach(m, msg.id) {
+		if msg.err == nil && !v.stillOn(m, msg.id) {
 			m.Inform(fmt.Sprintf("Didn't attach to %s: you moved on while Focus checked it. a tries again.", msg.name))
 			return nil
 		}

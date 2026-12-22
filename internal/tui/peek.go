@@ -21,7 +21,7 @@ import (
 // US4.5, US4.6, FR-017, FR-020, FR-041, FR-050): beside the Project view's
 // list, it shows the selected session's latest output, or the question or
 // permission it waits on. Enter opens it, and it follows the cursor while
-// it is open. Its keys (r, y, n, s and m) steer the selected session with
+// it is open. Its keys (u, r, y, n, s and m) steer the selected session with
 // the panel open or closed, so each is one key from a row (FR-038).
 
 // Timings and sizes of the peek panel.
@@ -57,6 +57,7 @@ type Steer interface {
 	Approve(ctx context.Context, requestID string) (store.Session, error)
 	Deny(ctx context.Context, requestID, note string) (store.Session, error)
 	Stop(ctx context.Context, id string) (store.Session, error)
+	Resume(ctx context.Context, id string, opts core.ResumeOptions) (store.Session, error)
 	MarkDone(ctx context.Context, id string) (store.Session, error)
 }
 
@@ -105,6 +106,7 @@ func (v *ProjectView) peekActions() []Action {
 	in := []ViewID{Project}
 	return []Action{
 		{Name: "peek", Views: in, Keys: []string{"enter"}, Hint: "peek", HintNow: v.enterHint, Run: v.enter},
+		{Name: "resume", Views: in, Keys: []string{"u"}, Hint: "resume", Run: v.resume},
 		{Name: "reply", Views: in, Keys: []string{"r"}, Hint: "reply", Run: v.reply},
 		{Name: "approve", Views: in, Keys: []string{"y"}, Hint: "approve", Run: v.approve},
 		{Name: "deny", Views: in, Keys: []string{"n"}, Hint: "deny", Run: v.deny},
@@ -124,7 +126,7 @@ func (v *ProjectView) peekHints() []string {
 		return nil
 	}
 	out := []string{"peek"}
-	for _, name := range []string{"reply", "approve", "deny", "attach", "stop", "mark-done"} {
+	for _, name := range []string{"resume", "reply", "approve", "deny", "attach", "stop", "mark-done"} {
 		if refusal(name, r) == "" {
 			out = append(out, name)
 		}
@@ -190,7 +192,13 @@ func refusal(action string, r sessionRow) string {
 		state = st.String()
 	}
 	permission := known && st.State == rules.Blocked && st.Reason == rules.Permission
+	resumable := known && (st.State == rules.Stopped || st.State == rules.Failed)
 	switch action {
+	case "resume":
+		if resumable {
+			return ""
+		}
+		return fmt.Sprintf("Resume works on a Stopped or Failed session; %s is %s", name, state)
 	case "reply":
 		switch {
 		case !known:
@@ -201,6 +209,8 @@ func refusal(action string, r sessionRow) string {
 			return fmt.Sprintf("%s waits on a permission prompt: y approves it, n denies it, or attach with a to answer it", name)
 		case st.State == rules.Blocked || st.State == rules.ReadyForReview:
 			return ""
+		case resumable:
+			return fmt.Sprintf("Reply works on a Blocked or Ready for review session; %s is %s: u resumes it", name, state)
 		}
 		return fmt.Sprintf("Reply works on a Blocked or Ready for review session; %s is %s", name, state)
 	case "approve", "deny":
@@ -226,9 +236,11 @@ func refusal(action string, r sessionRow) string {
 		return ""
 	case "attach":
 		switch {
+		case resumable:
+			return fmt.Sprintf("%s is %s: its agent has ended, so there is nothing to attach to; u resumes it", name, state)
 		case r.sd.session.TmuxTarget == "":
 			return fmt.Sprintf("%s has no tmux pane, so there is nothing to attach to", name)
-		case known && (st.State == rules.Stopped || st.State == rules.Done):
+		case known && st.State == rules.Done:
 			return fmt.Sprintf("%s is %s: its pane has closed, so there is nothing to attach to", name, state)
 		}
 		return ""
@@ -305,7 +317,7 @@ func (v *ProjectView) readPane(gen int) tea.Cmd {
 	next := tea.Tick(v.peekEvery(), func(time.Time) tea.Msg { return peekTick{gen: gen} })
 	r, ok := v.selectedSession()
 	capture := v.opts.Capture
-	if !ok || !showsOutput(r) || capture == nil || r.sd.session.TmuxTarget == "" {
+	if !ok || !showsOutput(r) || v.resuming[r.sd.session.ID] || capture == nil || r.sd.session.TmuxTarget == "" {
 		return next
 	}
 	s := r.sd.session
@@ -580,6 +592,9 @@ func (v *ProjectView) peekBody(r sessionRow, width int) (lines []string, tail bo
 		}
 	}
 	switch {
+	case v.resuming[s.ID]:
+		muted(ResumingText)
+		return lines, false
 	case known && st.State == rules.Blocked && st.Reason == rules.Question:
 		muted("Asks:")
 		text(visible(orDefault(strings.TrimSpace(w.Question), strings.TrimSpace(s.Summary))))
@@ -633,12 +648,20 @@ func (v *ProjectView) peekBody(r sessionRow, width int) (lines []string, tail bo
 		out := strings.TrimRight(ansi.Strip(s.LastOutput), "\n ")
 		if out == "" {
 			muted("Focus has no output from it.")
+			lines = append(lines, "")
+			muted(ResumeText)
 			return lines, false
 		}
 		muted("Its last output:")
 		for _, l := range strings.Split(out, "\n") {
 			text(l)
 		}
+		lines = append(lines, "")
+		muted(ResumeText)
+		return lines, true
+	case known && st.State == rules.Stopped:
+		lines = append(v.outputLines(s, width), "")
+		muted(ResumeText)
 		return lines, true
 	}
 	return v.outputLines(s, width), true

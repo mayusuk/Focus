@@ -14,7 +14,7 @@ import (
 )
 
 // Archiving, removing and cleaning up sessions (US13.2 to US13.6, FR-047 to
-// FR-049; Phase 3 plan decisions 4 to 10 and 21). Each command holds the
+// FR-049; Phase 3 plan decisions 4 to 10 and 22). Each command holds the
 // session's lock throughout, so of two on one session the second sees what the
 // first left. None deletes uncommitted work: workspace.Remove refuses.
 

@@ -8,7 +8,7 @@
 │   ◆ Blocked: question 12m        #14 Rename the config key           ││ running tests                                │
 │     Asks: Should I keep the old key as an alias?                     ││ panic: nil map                               │
 │   ◆ Blocked: permission 4m       #12 Add the dispatch picker         ││                                              │
-│     Wants to use Bash: npm test -- --watch=false                     ││                                              │
+│     Wants to use Bash: npm test -- --watch=false                     ││ u resumes it, with a prompt if you type one. │
 │   ◆ Blocked: limit or login 1m   #15 Cache the board query           ││                                              │
 │     usage limit: Limit resets at 3pm                                 ││                                              │
 │   Ready for review (1)                                               ││                                              │
@@ -26,5 +26,5 @@
 │   ○ #4 Dark mode for the settings page                      acme/web ││                                              │
 │                                                                      ││                                              │
 ╰──────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯
-Enter peek  s stop  m mark done  b next blocked  f filter backlog  R refresh backlog  j down  k up  / search  z zoom
+Enter peek  u resume  s stop  m mark done  b next blocked  f filter backlog  R refresh backlog  j down  k up  / search
  NORMAL  api                                                                             Blocked 5 (1 failed) · Review 1

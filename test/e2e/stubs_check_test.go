@@ -244,6 +244,25 @@ func TestClaudeStub(t *testing.T) {
 	if out := run(t, env, wt, claude, "--session-id", "abc", "--", "Do it"); out != want {
 		t.Errorf("claude in the worktree ran %q, want %q", out, want)
 	}
+
+	// A resume runs the script for resumed sessions once there is one.
+	script := filepath.Join(scripts, "shop", "api", "pr-7")
+	resume := []string{"--resume", "abc", "--", "Go on"}
+	if out, want := run(t, env, wt, claude, resume...), script+" --resume abc -- Go on"; out != want {
+		t.Errorf("a resume ran %q, want %q", out, want)
+	}
+	if err := os.MkdirAll(filepath.Dir(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(script+".resumed", nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, want := run(t, env, wt, claude, resume...), script+".resumed --resume abc -- Go on"; out != want {
+		t.Errorf("a resume with a script of its own ran %q, want %q", out, want)
+	}
+	if out := run(t, env, wt, claude, "--session-id", "abc", "--", "Do it"); out != want {
+		t.Errorf("a launch beside it ran %q, want %q", out, want)
+	}
 }
 
 // TestCodexStub: it runs the fake agent in Codex mode, with the script for
@@ -269,6 +288,25 @@ func TestCodexStub(t *testing.T) {
 	}
 	if out := run(t, os.Environ(), root, codex, "login", "status"); !strings.HasSuffix(out, " --agent codex login status") {
 		t.Errorf("codex login status ran %q, want it passed on", out)
+	}
+
+	// A resume runs the script for resumed sessions once there is one.
+	script := filepath.Join(scripts, "shop", "web", "pr-3")
+	resume := []string{"resume", "--", "abc", "Go on"}
+	if out, want := run(t, os.Environ(), wt, codex, resume...), script+" --agent codex resume -- abc Go on"; out != want {
+		t.Errorf("a resume ran %q, want %q", out, want)
+	}
+	if err := os.MkdirAll(filepath.Dir(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(script+".resumed", nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, want := run(t, os.Environ(), wt, codex, resume...), script+".resumed --agent codex resume -- abc Go on"; out != want {
+		t.Errorf("a resume with a script of its own ran %q, want %q", out, want)
+	}
+	if out := run(t, os.Environ(), wt, codex, "--model", "m", "--", "Do it"); out != want {
+		t.Errorf("a launch beside it ran %q, want %q", out, want)
 	}
 }
 
