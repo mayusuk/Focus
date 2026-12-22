@@ -427,6 +427,50 @@ func TestHookClientFocus(t *testing.T) {
 	}
 }
 
+// TestHookClientFocusLate: a hook that started before the row's front state
+// was recorded, as when it waited for the store while the developer detached,
+// leaves the TUI's newer state alone.
+func TestHookClientFocusLate(t *testing.T) {
+	for _, src := range []store.FrontSource{store.FrontFocusEvent, store.FrontEditor} {
+		t.Run(string(src), func(t *testing.T) {
+			h := newHome(t)
+			since := time.Now()
+			st := h.open()
+			if err := st.PutUI(context.Background(), store.UI{PID: 4242, TTY: "/dev/ttys003",
+				FrontSource: src, FrontSince: since}); err != nil {
+				t.Fatal(err)
+			}
+			st.Close()
+			hook := func(started time.Time) {
+				t.Helper()
+				a, _, stderr := testApp("")
+				a.now = func() time.Time { return started }
+				if code := a.run([]string{"hook", "tmux", "client-focus-in", "/dev/ttys003"}); code != 0 {
+					t.Fatalf("exit %d, stderr %q", code, stderr)
+				}
+			}
+
+			before := h.changes()
+			hook(since.Add(-time.Second))
+			if u := h.ui(); u.Front || u.FrontSource != src {
+				t.Errorf("a late hook replaced the newer state: ui row = %+v", u)
+			}
+			if after := h.changes(); after != before {
+				t.Errorf("the store changed (%d to %d)", before, after)
+			}
+			if lines := h.logLines(); !strings.Contains(lines[len(lines)-1], "outcome=stale") {
+				t.Errorf("last log line %q, want outcome=stale", lines[len(lines)-1])
+			}
+
+			// One that started after it is recorded.
+			hook(since.Add(time.Second))
+			if u := h.ui(); !u.Front || u.FrontSource != store.FrontTmux {
+				t.Errorf("after a newer hook, ui row = %+v; want in front from tmux", u)
+			}
+		})
+	}
+}
+
 // TestHookClientFocusWithNoDatabase: with no database the hook creates
 // nothing, not even the data directory.
 func TestHookClientFocusWithNoDatabase(t *testing.T) {
