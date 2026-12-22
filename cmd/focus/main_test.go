@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mayusuk/focus/internal/store"
+	"github.com/mayusuk/focus/internal/terminal"
 )
 
 // focusBin is a focus binary built from this package for the tests that run
@@ -93,6 +94,7 @@ func testApp(in string) (*app, *bytes.Buffer, *bytes.Buffer) {
 	a.stdout, a.stderr = &stdout, &stderr
 	a.capture = func(string, int) (string, error) { return "", fmt.Errorf("no tmux in this test") }
 	a.notifier = notifierFunc(func(_, _, _, _ string) error { return nil })
+	a.front = func(context.Context, terminal.WindowRef) (terminal.Placement, error) { return terminal.NotInFront, nil }
 	return a, &stdout, &stderr
 }
 

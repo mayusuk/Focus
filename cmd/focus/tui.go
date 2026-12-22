@@ -105,11 +105,10 @@ func (a *app) openTUI(session string) int {
 	// The Diff view reads worktrees with git and pull requests through the
 	// code host. Its fetch on open stores the pull request as a poll pass
 	// does, and S sends a failed check through core.Dispatcher.
-	codeHost := a.gitHubHost(a.ghClient())
-	prs := &core.Poller{Store: st, Drivers: drivers, Host: codeHost, Now: a.now}
+	prs := a.prPoller(paths, st, drivers)
 	diffView := tui.NewDiffView(tui.DiffOptions{
 		Workspaces:      workspace.New(paths.Worktrees()),
-		CodeHost:        codeHost,
+		CodeHost:        prs.Host,
 		RefreshPR:       prs.RefreshPR,
 		SendFailedCheck: a.tuiSendFailedCheck(paths, st, drivers, cfgs.get),
 	})

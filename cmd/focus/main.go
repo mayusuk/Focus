@@ -65,12 +65,14 @@ type app struct {
 	// mainTerminal is the terminal focus doctor checks, by the same name;
 	// terminal.New when nil.
 	mainTerminal func(configured string) *terminal.Mac
-	// notifier posts notifications; the system's when nil.
-	notifier notify.Notifier
 	// detach detaches the tmux client on a tty from the data directory's
 	// tmux server, whose socket is under tmpDir, the TUI's $TMUX_TMPDIR, and
 	// reports whether there was one; tmux when nil.
 	detach func(dataDir, tmpDir, tty string) (bool, error)
+	// notifier posts notifications; the system's when nil. front asks macOS
+	// whether the TUI's window is in front; the terminal package when nil.
+	notifier notify.Notifier
+	front    func(context.Context, terminal.WindowRef) (terminal.Placement, error)
 	// runTUI runs the TUI once its start-up checks pass; tui.Run when nil.
 	runTUI func(context.Context, tui.RunOptions) error
 }

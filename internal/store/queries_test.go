@@ -22,6 +22,7 @@ func fullSession() Session {
 		PromptMark: PromptMark{At: t0.Add(-time.Minute), PushedHead: "abc", LocalHead: "def"},
 		PRNumber:   41, PRURL: "https://github.com/mayusuk/focus/pull/41",
 		Stopped: true, Done: true, Archived: false,
+		WaitKey: "w-2", NotifiedKey: "w-1", NotifiedAt: t0.Add(-2 * time.Minute),
 		Created: t0.Add(-time.Hour), Updated: t0.Add(-time.Hour),
 	}
 }

@@ -523,15 +523,6 @@ func groupOf(s store.Session) group {
 	return groupWorking
 }
 
-// since is when the session entered its state, or its last write when
-// that wasn't kept.
-func since(s store.Session) time.Time {
-	if !s.StateSince.IsZero() {
-		return s.StateSince
-	}
-	return s.Updated
-}
-
 // orderSessions sorts sessions into their groups; inside a group, the
 // longest wait first for Blocked and Failed, and the newest to enter its
 // state first otherwise.
@@ -543,7 +534,7 @@ func orderSessions(sessions []sessionData) []sessionData {
 		if ga != gb {
 			return ga < gb
 		}
-		ta, tb := since(a), since(b)
+		ta, tb := core.StateSince(a), core.StateSince(b)
 		if !ta.Equal(tb) {
 			if ga == groupNeedsYou {
 				return ta.Before(tb)

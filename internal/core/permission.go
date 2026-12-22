@@ -111,7 +111,8 @@ func HeldPermissions(ctx context.Context, st *store.Store, id string) ([]HeldPer
 // Permission records a PermissionRequest from session id's agent and holds
 // it: a held requests row keyed by its request ID, then the event and a
 // recompute, so the session shows Blocked: permission with a request the
-// panel can answer at once. The caller then waits with a Hold. If recording
+// panel can answer at once, and the developer is notified. The caller then
+// waits with a Hold, which finds an answer given meanwhile. If recording
 // the event fails, the row is withdrawn again, so nothing is left held that
 // no hook waits on.
 func (h *Hook) Permission(ctx context.Context, id string, e agent.Event) (Result, error) {

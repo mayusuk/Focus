@@ -65,6 +65,9 @@ type Dispatcher struct {
 	// FocusBin is the focus binary's absolute path. Its folder goes first
 	// on the agent's PATH, so the agent's `focus done` runs this focus.
 	FocusBin string
+	// Alerts notifies the developer when a command leaves its session in a
+	// new wait, such as an agent that couldn't start; nil doesn't.
+	Alerts *Alerts
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
 	// NewID makes Focus's ID for a new session, and NewAgentSessionID the
@@ -244,7 +247,18 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (Dispatc
 // mark from the branch's heads, and a prompt event, so the session shows
 // Working at once. Replies and follow-ups call it.
 func (d *Dispatcher) Prompt(ctx context.Context, id, text string) (store.Session, error) {
-	return prompted(ctx, d.Store, d.Drivers, d.Workspaces, id, text, d.now())
+	return d.notified(ctx)(prompted(ctx, d.Store, d.Drivers, d.Workspaces, id, text, d.now()))
+}
+
+// notified passes on what a recompute returned, after notifying about the
+// session when it is in a new wait.
+func (d *Dispatcher) notified(ctx context.Context) func(store.Session, error) (store.Session, error) {
+	return func(s store.Session, err error) (store.Session, error) {
+		if err == nil {
+			d.Alerts.Notify(ctx, s)
+		}
+		return s, err
+	}
 }
 
 // failed records session id as Failed with cause as its last output, and
@@ -256,7 +270,7 @@ func (d *Dispatcher) failed(ctx context.Context, out Dispatched, id string, caus
 	if _, err := d.Store.AppendEvent(ctx, e); err != nil {
 		return out, errors.Join(cause, fmt.Errorf("record the failed start: %w", err))
 	}
-	s, err := Recompute(ctx, d.Store, d.Drivers, id, at)
+	s, err := d.notified(ctx)(Recompute(ctx, d.Store, d.Drivers, id, at))
 	if err != nil {
 		return out, errors.Join(cause, err)
 	}

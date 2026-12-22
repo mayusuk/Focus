@@ -48,6 +48,8 @@ func (d *Dispatcher) Attach(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	// A release keeps the session in the wait it was in, so there is nothing
+	// new to notify about.
 	if _, err := Release(ctx, d.Store, d.Drivers, id, d.now()); err != nil {
 		return fmt.Errorf("release session %s's permission requests before the attach: %w", id, err)
 	}

@@ -139,6 +139,7 @@ func (a *app) buildPoller(paths config.Paths, st *store.Store, drivers core.Driv
 			config.FinishPush: core.PushSignal{Heads: workspace.New(paths.Worktrees())},
 			config.FinishDone: core.DoneSignal{Store: st},
 		},
+		Alerts: a.alerts(st, paths),
 		Now:    a.now,
 		Errors: func(err error) { a.logLine(paths, "poll", err) },
 	}
@@ -160,6 +161,13 @@ func (a *app) buildPoller(paths config.Paths, st *store.Store, drivers core.Driv
 		a.logLine(paths, "poll", fmt.Errorf("reach Focus's tmux server, so the sessions' panes aren't checked at start-up: %w", err))
 	}
 	return p
+}
+
+// prPoller makes the poller the Diff view reads its pull request through
+// when it opens: RefreshPR stores and recomputes as a poll pass does. It is
+// never started.
+func (a *app) prPoller(paths config.Paths, st *store.Store, drivers core.Drivers) *core.Poller {
+	return &core.Poller{Store: st, Drivers: drivers, Host: a.gitHubHost(a.ghClient()), Alerts: a.alerts(st, paths), Now: a.now}
 }
 
 // tmuxPanes is the tmux server's Exit as the poller asks it (core.Panes).
