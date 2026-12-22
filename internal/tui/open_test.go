@@ -147,7 +147,7 @@ func TestOpenRequestWithThePickerOpen(t *testing.T) {
 func TestOpenRequestForAMissingSession(t *testing.T) {
 	for id, says := range map[string]string{
 		"no-such": "Session no-such no longer exists",
-		"a-old":   "session a-old is archived: it is on the Archived page of api",
+		"a-old":   "#107 is archived: it is on the Archived page of api", // named by its ticket, as in other messages
 	} {
 		st := newStore(t)
 		seedProjects(t, st, jumpSessions...)
