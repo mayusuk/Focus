@@ -41,8 +41,9 @@ import (
 // implementation.
 type Workspaces interface {
 	// BranchName returns the first of pr-#<issue>, pr-#<issue>-2, pr-#<issue>-3
-	// and so on that is used neither locally nor on origin (FR-008).
-	BranchName(repo Repo, issue int) (string, error)
+	// and so on that is used neither locally nor on origin, and isn't one of
+	// used (FR-008).
+	BranchName(repo Repo, issue int, used ...string) (string, error)
 	// Create makes a new worktree on a new branch from the repo's base branch.
 	Create(repo Repo, branch string) (Worktree, error)
 	// Heads returns the worktree's HEAD and its pushed head: the prompt marks

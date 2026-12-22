@@ -112,6 +112,14 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
     - **A folder deleted by hand is finished off only while the worktrees folder itself is there,** since otherwise its disk may just not be mounted. Commits on a detached HEAD still block it, as git's entry is all that holds them.
     - **When git fails part-way through deleting the folder,** such as on a file it may not delete, git drops its entry all the same. The next `Remove` then refuses the leftover folder, and the developer deletes it by hand.
 
+21. **Archive, remove and clean up in core (`lifecycle-core`).** These came up while building `internal/core/lifecycle.go`.
+    - **A branch name is used once, even after its branch is deleted.** A dispatch passes over every name that a session in the store has, or that a pull request Focus knows of was opened from. GitHub finds a pull request by its branch's name, so a new session under the name of a merged one would show Done as soon as it was idle. git alone doesn't remember such a name once a fetch has pruned it. A removed session that never had a pull request leaves its name free.
+    - **Cleaning up marks the session done,** also when its merge had made it Done, so that no late event of the agent can turn a session with no worktree back into Working.
+    - **An archived session whose pane is gone though it shows Working or Blocked** is marked stopped, since nothing would correct it later. Failed, Stopped, Done and Ready for review stay as they are when no agent runs.
+    - **Remove and clean up also close the pane a dead agent left,** as nothing points to it afterwards. Archive leaves it, so its last output can still be read.
+    - **A dispatch holds its session's lock until the agent has started,** so a session can't be archived or removed in between and then get an agent.
+    - **A hook call whose session is removed while it runs** ends quietly with exit 0, as one for an unknown session does.
+
 ## Left to later phases
 
 Phase 4: the editor at a line (US7), outside sessions (US8), the help overlay and keymap file (US11), workflow starts (US14) and the Homebrew tap. Not in version 1: one session across several repos (spec.md, Must revisit), adding a repo to a group after its dispatch, and closing tickets from Focus.

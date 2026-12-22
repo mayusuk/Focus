@@ -34,9 +34,11 @@ type Session struct {
 	// AgentSessionID is the agent's own ID for the session.
 	AgentSessionID string
 	// Origin is who started the session: "focus" in Phase 1.
-	Origin       string
-	Host         string
-	TmuxTarget   string
+	Origin     string
+	Host       string
+	TmuxTarget string
+	// WorktreePath is empty once the session was cleaned up. Branch then still
+	// names the branch, so the session's pull request is found.
 	WorktreePath string
 	Branch       string
 	BaseBranch   string
@@ -73,7 +75,8 @@ type Session struct {
 	PRURL      string
 	Stopped    bool
 	Done       bool
-	// Archived hides the session. Phase 3.
+	// Archived puts the session out of every list and count but
+	// ArchivedSessions, until the developer brings it back (US13.6, FR-047).
 	Archived bool
 	Created  time.Time
 	Updated  time.Time
@@ -384,9 +387,74 @@ func (s *Store) ActiveSessions(ctx context.Context) ([]Session, error) {
 	return out, nil
 }
 
+// ArchivedSessions returns a project's archived sessions, the latest updated
+// first.
+func (s *Store) ArchivedSessions(ctx context.Context, project string) ([]Session, error) {
+	out, err := sessionsBy(ctx, s.db, `updated DESC, id`, `WHERE project = ? AND archived = 1`, project)
+	if err != nil {
+		return nil, fmt.Errorf("store: archived sessions of %s: %w", project, err)
+	}
+	return out, nil
+}
+
+// DeleteSession deletes session id with its events and requests, or returns
+// ErrNotFound. The cached state of its branch's pull request stays, so that
+// UsedBranches still knows the branch.
+func (s *Store) DeleteSession(ctx context.Context, id string) error {
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE id = ?`, id)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("store: delete session %s: %w", id, err)
+	}
+	return nil
+}
+
+// UsedBranches returns the branches of repo that a session has, or that a
+// pull request was opened from, whether or not git still has them.
+func (s *Store) UsedBranches(ctx context.Context, repo string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT branch FROM sessions WHERE repo = ? COLLATE NOCASE AND branch <> ''
+		UNION
+		SELECT branch FROM pull_requests WHERE repo = ? COLLATE NOCASE AND number > 0
+		ORDER BY branch`, repo, repo)
+	if err != nil {
+		return nil, fmt.Errorf("store: used branches of %s: %w", repo, err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var b string
+		if err := rows.Scan(&b); err != nil {
+			return nil, fmt.Errorf("store: used branches of %s: %w", repo, err)
+		}
+		out = append(out, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: used branches of %s: %w", repo, err)
+	}
+	return out, nil
+}
+
 // sessionsWhere reads the sessions that where selects, oldest first.
 func sessionsWhere(ctx context.Context, q querier, where string, args ...any) ([]Session, error) {
-	rows, err := q.QueryContext(ctx, `SELECT `+sessionColumns+` FROM sessions `+where+` ORDER BY created, id`, args...)
+	return sessionsBy(ctx, q, `created, id`, where, args...)
+}
+
+// sessionsBy reads the sessions that where selects, in the given order.
+func sessionsBy(ctx context.Context, q querier, order, where string, args ...any) ([]Session, error) {
+	rows, err := q.QueryContext(ctx, `SELECT `+sessionColumns+` FROM sessions `+where+` ORDER BY `+order, args...)
 	if err != nil {
 		return nil, err
 	}

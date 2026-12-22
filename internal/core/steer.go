@@ -220,7 +220,7 @@ func (d *Dispatcher) Stop(ctx context.Context, id string) (store.Session, error)
 }
 
 // MarkDone marks a session done (FR-050): it shows Done (rule 2), whatever
-// its agent does. Phase 3 adds the cleanup offer.
+// its agent does. CleanUp then takes its worktree and branch away.
 func (d *Dispatcher) MarkDone(ctx context.Context, id string) (store.Session, error) {
 	s, err := d.Store.GetSession(ctx, id)
 	if err != nil {

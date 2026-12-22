@@ -89,6 +89,23 @@ func (e *NotRemovableError) Error() string {
 	return fmt.Sprintf("won't remove %s: %s", e.Path, e.Reason)
 }
 
+// Refusal is the error Remove gives for worktree w when it finds check c, or
+// nil when it would go ahead. A caller that has something to do before the
+// removal, such as stopping the agent, asks it first.
+func (c RemovalCheck) Refusal(w Worktree, withBranch bool, loseCommit string) error {
+	if withBranch && w.Branch == w.Repo.Base {
+		return fmt.Errorf("won't delete %s: it is the repo's base branch", w.Branch)
+	}
+	if c.HasUncommitted() {
+		return &UncommittedError{Check: c}
+	}
+	deleteBranch := withBranch && c.BranchHead != "" && c.CheckedOutAt == ""
+	if deleteBranch && !c.Pushed() && loseCommit != c.BranchHead {
+		return &UnpushedError{Check: c, Branch: w.Branch, Agreed: loseCommit}
+	}
+	return nil
+}
+
 func count(n int, what string) string {
 	if n == 1 {
 		return "1 " + what
@@ -119,19 +136,12 @@ func count(n int, what string) string {
 // and another call finishes the job.
 func (g *Git) Remove(w Worktree, withBranch bool, opts RemoveOptions) (Removed, error) {
 	var done Removed
-	if withBranch && w.Branch == w.Repo.Base {
-		return done, fmt.Errorf("won't delete %s: it is the repo's base branch", w.Branch)
-	}
 	check, target, err := g.checkRemoval(w, opts.MergedHead, withBranch)
 	if err != nil {
 		return done, err
 	}
-	if check.HasUncommitted() {
-		return done, &UncommittedError{Check: check}
-	}
-	deleteBranch := withBranch && check.BranchHead != "" && check.CheckedOutAt == ""
-	if deleteBranch && !check.Pushed() && opts.LoseCommit != check.BranchHead {
-		return done, &UnpushedError{Check: check, Branch: w.Branch, Agreed: opts.LoseCommit}
+	if err := check.Refusal(w, withBranch, opts.LoseCommit); err != nil {
+		return done, err
 	}
 	done.OtherBranches = check.OtherBranches
 

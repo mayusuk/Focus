@@ -18,12 +18,18 @@ import (
 // merged is not reused either. When origin can't be reached, the name is
 // chosen from the local and remote-tracking refs alone, and the error wraps
 // ErrStale.
-func (g *Git) BranchName(repo Repo, issue int) (string, error) {
+//
+// used are more names to pass over: ones git may have forgotten, since Remove
+// deletes branches and a pruning fetch drops their remote-tracking refs.
+func (g *Git) BranchName(repo Repo, issue int, used ...string) (string, error) {
 	if issue <= 0 {
 		return "", fmt.Errorf("issue number %d is not positive", issue)
 	}
 	first := fmt.Sprintf("pr-#%d", issue)
 	taken := map[string]bool{}
+	for _, name := range used {
+		taken[branchOf(name)] = true
+	}
 	var stale error
 
 	// A ref under pr-#42/ takes pr-#42 too, since git can't have both, and
