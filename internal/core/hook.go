@@ -38,8 +38,9 @@ type Hook struct {
 	// meanwhile is the one with no signal, such as Blocked: question.
 	StoreFirst bool
 	// Alerts notifies the developer when the call leaves the session in a
-	// new wait; nil doesn't. The state StoreFirst stores is not notified
-	// about, since the check may well change it.
+	// new wait; nil doesn't. A state stored while the finish check runs, by
+	// StoreFirst or by another process, is not notified about, since the
+	// check may well change it.
 	Alerts *Alerts
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
@@ -86,7 +87,7 @@ func (h *Hook) Agent(ctx context.Context, id string, e agent.Event) (Result, err
 	if _, err := h.Store.AppendAgentEvent(ctx, AgentEvent(id, e, at), e.AgentSessionID); err != nil {
 		return res, err
 	}
-	if e.Kind == rules.KindTurnEnded || (e.Kind == rules.KindExit && e.Exit.Clean()) {
+	if checksFinish(e.Kind, e.Exit) {
 		if err := h.checkFinish(ctx, id, &res); err != nil {
 			return res, err
 		}
@@ -152,7 +153,11 @@ func (h *Hook) Done(ctx context.Context, id string) (Result, error) {
 func (h *Hook) recompute(ctx context.Context, id string, res Result) (Result, error) {
 	s, err := Recompute(ctx, h.Store, h.Drivers, id, h.now())
 	res.Session = s
-	if err == nil {
+	switch {
+	case err != nil:
+	case h.Signals[finishOf(s)] == nil:
+		h.Alerts.notify(ctx, s) // no check runs that could change the wait
+	default:
 		h.Alerts.Notify(ctx, s)
 	}
 	return res, err

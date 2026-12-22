@@ -11,6 +11,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/mayusuk/focus/internal/codehost"
 	"github.com/mayusuk/focus/internal/notify"
 	"github.com/mayusuk/focus/internal/rules"
 	"github.com/mayusuk/focus/internal/store"
@@ -35,6 +36,11 @@ const (
 	AlertPostTimeout = notify.DefaultTimeout
 	// AlertProbeTimeout bounds asking macOS whether Focus is in front.
 	AlertProbeTimeout = time.Second
+	// FinishCheckLimit is how long after a turn ended its finish check may
+	// still be running: the pr signal's code host call, and the hook's work
+	// around it. With no result by then, the agent killed the hook, and the
+	// wait is notified about without one.
+	FinishCheckLimit = codehost.HookTimeout + 2*time.Second
 )
 
 // The most characters a notification's title, and its message, show.
@@ -76,10 +82,26 @@ type Alerts struct {
 // AlertProbeTimeout and AlertPostTimeout together, plus short store
 // transactions, and never fails: errors go to Errors.
 //
+// A wait whose finish check may still be running is left alone, since the
+// check may make the session Ready for review. The hook that checks deals
+// with it afterwards, or, if that was killed, the poller's time pass does.
+//
 // A post that fails is not tried again, since the wait counts as dealt with
 // from the moment it is taken; the session still shows Blocked or Failed.
 func (a *Alerts) Notify(ctx context.Context, s store.Session) {
-	if a == nil || s.WaitKey == "" || s.WaitKey == s.NotifiedKey || s.Origin != store.OriginFocus || s.Archived {
+	if !readWait(s.WaitKey).Checking {
+		a.notify(ctx, s)
+	}
+}
+
+// waitsUnnotified reports whether s is in a wait that nobody has dealt with.
+func waitsUnnotified(s store.Session) bool {
+	return s.WaitKey != "" && s.WaitKey != s.NotifiedKey && s.Origin == store.OriginFocus && !s.Archived
+}
+
+// notify is Notify for a wait no finish check can change.
+func (a *Alerts) notify(ctx context.Context, s store.Session) {
+	if a == nil || !waitsUnnotified(s) {
 		return
 	}
 	if ctx.Err() != nil {
@@ -335,15 +357,29 @@ type wait struct {
 	At     int64  `json:"at"`
 	// Requests are the permission requests held when the wait began. One
 	// held later begins another wait; one answered doesn't.
+	//
+	// The store's migration 9 writes this field too, for the sessions that
+	// waited before there were keys.
 	Requests []string `json:"requests,omitempty"`
+	// Checking says the finish check of the turn that just ended may still
+	// be running, so the session may yet be Ready for review.
+	Checking bool `json:"checking,omitempty"`
+}
+
+// readWait reads a WaitKey; an empty or unreadable one is an empty wait.
+func readWait(key string) wait {
+	var w wait
+	_ = json.Unmarshal([]byte(key), &w)
+	return w
 }
 
 // waitKey is the WaitKey for a session a recompute moved from was to is, at
-// now, with the permission requests held that block it. A new wait begins
-// (plan decision 6) when the session becomes Blocked or Failed from neither,
-// a Blocked one becomes Failed, its reason changes, or another permission
-// request is held; otherwise the key stays.
-func waitKey(was, is store.Session, held []store.Request, now time.Time) string {
+// now, with the permission requests held that block it, and whether its
+// finish check may still be running. A new wait begins (plan decision 6) when
+// the session becomes Blocked or Failed from neither, a Blocked one becomes
+// Failed, its reason changes, or another permission request is held.
+// Otherwise the key stays, except that Checking ends with the check.
+func waitKey(was, is store.Session, held []store.Request, checking bool, now time.Time) string {
 	if !needsYou(is.State) {
 		return ""
 	}
@@ -354,13 +390,16 @@ func waitKey(was, is store.Session, held []store.Request, now time.Time) string 
 			ids = append(ids, r.ID)
 		}
 	}
-	var old wait
-	_ = json.Unmarshal([]byte(was.WaitKey), &old) // empty for a wait from before waits had keys
+	old := readWait(was.WaitKey)
 	begins := !needsYou(was.State) ||
 		(was.State == blocked && (is.State != blocked || is.Reason != was.Reason)) ||
 		slices.ContainsFunc(ids, func(id string) bool { return !slices.Contains(old.Requests, id) })
 	if !begins {
+		if old.Checking && !checking && was.WaitKey != was.NotifiedKey {
+			old.Checking = false
+			return string(mustJSON(old))
+		}
 		return was.WaitKey
 	}
-	return string(mustJSON(wait{State: is.State, Reason: is.Reason, At: now.UnixNano(), Requests: ids}))
+	return string(mustJSON(wait{State: is.State, Reason: is.Reason, At: now.UnixNano(), Requests: ids, Checking: checking}))
 }

@@ -221,7 +221,10 @@ ALTER TABLE ui ADD COLUMN tmux_tmpdir TEXT NOT NULL DEFAULT '';
 	// 9: notifications (Phase 2 plan decisions 6 and 7): which wait a
 	// Blocked or Failed session is in, the last wait of it that was dealt
 	// with and when, and the group of sessions the last notification is
-	// about, in at most one row.
+	// about, in at most one row. A session that waits already gets a key
+	// that counts as dealt with and names the requests it holds, as
+	// internal/core's wait does, so the update notifies about none of them
+	// but a request held later still notifies.
 	`
 ALTER TABLE sessions ADD COLUMN wait_key TEXT NOT NULL DEFAULT '';
 ALTER TABLE sessions ADD COLUMN notified_key TEXT NOT NULL DEFAULT '';
@@ -233,6 +236,11 @@ CREATE TABLE notify_group (
 	seq     INTEGER NOT NULL,
 	members TEXT NOT NULL
 );
+UPDATE sessions SET wait_key = json_object('state', state, 'reason', reason, 'at', 0, 'requests',
+	(SELECT json_group_array(id) FROM requests
+		WHERE session = sessions.id AND kind = 'permission' AND status = 'held'))
+	WHERE state IN ('blocked', 'failed');
+UPDATE sessions SET notified_key = wait_key;
 `,
 }
 

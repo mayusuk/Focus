@@ -5,7 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -69,7 +70,8 @@ type Intervals struct {
 //     change is stored and its sessions recomputed, so a merge makes them
 //     Done (rule 3) and a new PR gives the pr finish signal (US2.6).
 //   - Time: every TimeEvery, the sessions in a prompt's mid-turn window are
-//     recomputed, so they leave Working on time.
+//     recomputed, so they leave Working on time, and so are those in a wait
+//     nobody has dealt with, such as one whose finish check never ended.
 //   - Start-up: before the loops, every session not Done has its pane
 //     checked; one lost or dead with no exit recorded gets one, and every
 //     session is recomputed (US2.9, FR-016).
@@ -540,30 +542,30 @@ func checksJSON(b []byte) []byte {
 
 // pollTime recomputes every Working session in a prompt's mid-turn window,
 // and those the last pass found there, so a session whose window just
-// closed (or closed while the machine slept) leaves Working.
+// closed (or closed while the machine slept) leaves Working. With Alerts, it
+// also recomputes the sessions in a wait nobody has dealt with, such as one
+// whose hook was killed during the finish check, so they notify.
 func (p *Poller) pollTime(ctx context.Context) error {
 	sessions, err := p.Store.ActiveSessions(ctx)
 	if err != nil {
 		return err
 	}
 	now := p.now()
-	due := map[string]bool{}
+	inWindow := map[string]bool{}
+	due := maps.Clone(p.inWindow)
+	if due == nil {
+		due = map[string]bool{}
+	}
 	for _, s := range sessions {
 		if s.State == StateName(rules.Working) && !s.PromptMark.At.IsZero() && now.Sub(s.PromptMark.At) < rules.PromptWindow {
+			inWindow[s.ID], due[s.ID] = true, true
+		}
+		if p.Alerts != nil && waitsUnnotified(s) {
 			due[s.ID] = true
 		}
 	}
-	ids := make([]string, 0, len(due)+len(p.inWindow))
-	for id := range due {
-		ids = append(ids, id)
-	}
-	for id := range p.inWindow {
-		if !due[id] {
-			ids = append(ids, id)
-		}
-	}
-	sort.Strings(ids)
-	p.inWindow = due
+	p.inWindow = inWindow
+	ids := slices.Sorted(maps.Keys(due))
 	var errs []error
 	for _, id := range ids {
 		if err := p.recompute(ctx, id, now); err != nil && !errors.Is(err, store.ErrNotFound) {

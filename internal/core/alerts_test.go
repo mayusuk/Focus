@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mayusuk/focus/internal/agent"
+	"github.com/mayusuk/focus/internal/codehost"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/rules"
 	"github.com/mayusuk/focus/internal/store"
@@ -532,6 +533,185 @@ func TestStoreFirstDoesNotNotifyBeforeTheCheck(t *testing.T) {
 	f.wantPosts("ready for review")
 	if s := f.session(); s.WaitKey != "" {
 		t.Errorf("a session that doesn't wait has the wait %q", s.WaitKey)
+	}
+}
+
+// signalFunc is a FinishSignal.
+type signalFunc func() (bool, error)
+
+func (f signalFunc) Given(context.Context, store.Session) (bool, error) { return f() }
+
+// TestNobodyNotifiesDuringTheFinishCheck: while a Stop hook checks the finish
+// signal, the poller's passes and other processes' recomputes see a turn that
+// ended without one. They must not notify, since the check may make the
+// session Ready for review; if it doesn't, the hook notifies, once.
+func TestNobodyNotifiesDuringTheFinishCheck(t *testing.T) {
+	for name, c := range map[string]struct {
+		given, storeFirst bool
+		err               error
+		want              rules.Status
+		posts             []string
+	}{
+		"given":                   {given: true, want: ready},
+		"given, stored first":     {given: true, storeFirst: true, want: ready},
+		"not given":               {want: question, posts: []string{"demo"}},
+		"not given, stored first": {storeFirst: true, want: question, posts: []string{"demo"}},
+		"can't tell":              {err: errors.New("no answer"), want: unclear, posts: []string{"demo"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newAlertFixture(t)
+			p := f.poller(newTracker())
+			p.Alerts = f.hook.Alerts
+			f.host.pr = func(context.Context) (*codehost.PullRequest, error) { return openPR("abc"), nil }
+			checks := 0
+			f.hook.StoreFirst = c.storeFirst
+			f.hook.Signals = map[config.Finish]FinishSignal{config.FinishDone: signalFunc(func() (bool, error) {
+				checks++
+				if err := p.pollTime(ctx); err != nil {
+					t.Error(err)
+				}
+				f.wantStatus(question) // the pass did recompute the session
+				if err := p.RefreshPR(ctx, "acme/demo", "pr-#7"); err != nil {
+					t.Error(err)
+				}
+				f.repeat(f.id)
+				f.wantPosts("during the check")
+				return c.given, c.err
+			})}
+			f.prompt()
+			f.agent(turnStarted("open the PR"))
+			f.agent(stop("I opened the pull request."))
+			f.wantStatus(c.want)
+			f.wantPosts("after the check", c.posts...)
+			if checks != 1 {
+				t.Errorf("%d finish checks, want 1", checks)
+			}
+			if err := p.pollTime(ctx); err != nil {
+				t.Fatal(err)
+			}
+			f.repeat(f.id)
+			f.wantPosts("recomputed again")
+		})
+	}
+}
+
+// TestAKilledFinishCheckStillNotifies: a hook its agent killed during the
+// check records no result, so once the check can't still be running, the
+// poller's time pass notifies, long after the prompt's window too.
+func TestAKilledFinishCheckStillNotifies(t *testing.T) {
+	f := newAlertFixture(t)
+	p := f.poller(newTracker())
+	p.Alerts = f.hook.Alerts
+	pass := func() {
+		t.Helper()
+		if err := p.pollTime(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.prompt()
+	f.agent(turnStarted("go"))
+	f.clock.Advance(rules.PromptWindow + time.Second)
+	pass() // the session leaves the window
+
+	// What StoreFirst leaves behind when the hook is killed.
+	if _, err := f.st.AppendAgentEvent(ctx, AgentEvent(f.id, stop("Which?"), f.clock.Now()), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Recompute(ctx, f.st, f.hook.Drivers, f.id, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	f.wantStatus(question)
+	pass()
+	f.wantPosts("the check may still run")
+	f.clock.Advance(FinishCheckLimit)
+	pass()
+	f.wantPosts("the check can't still run", "demo")
+	pass()
+	f.wantPosts("the next pass")
+}
+
+// TestWaitsFromBeforeTheUpdateStayQuiet: the store's migration 9 gives a
+// session that waited already a key that counts as dealt with (its own test
+// checks this text). The requests it names don't notify; one held later does.
+func TestWaitsFromBeforeTheUpdateStayQuiet(t *testing.T) {
+	f := newAlertFixture(t)
+	alerts := f.hook.Alerts
+	f.hook.Alerts = nil
+	hold := func(tool, id string) {
+		t.Helper()
+		if _, err := f.hook.Permission(ctx, f.id, permission(tool, id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.agent(turnStarted("go"))
+	hold("Bash", "r1")
+	hold("Write", "r2")
+	const migrated = `{"state":"blocked","reason":"permission","at":0,"requests":["r1","r2"]}`
+	if _, err := f.st.UpdateSession(ctx, f.id, func(s *store.Session) error {
+		s.WaitKey, s.NotifiedKey = migrated, migrated
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.hook.Alerts = alerts
+	f.repeat(f.id)
+	f.wantPosts("two requests held before the update")
+	if _, err := Answer(ctx, f.st, f.hook.Drivers, "r1", true, "", f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	f.repeat(f.id)
+	f.wantPosts("one of them answered")
+	hold("Edit", "r3")
+	f.wantPosts("a request held after the update", "demo")
+}
+
+// TestSteeringNotifies: the Dispatcher's own commands notify about a wait
+// their recompute leaves the session in that nobody has dealt with.
+func TestSteeringNotifies(t *testing.T) {
+	f := newSteerFixture(t)
+	notes := &fakeNotifier{}
+	f.d.Alerts = newAlerts(f.st, notes, f.clock)
+	f.agent(turnStarted("go"))
+	// Held by hooks that didn't notify, as when they were killed.
+	f.hold(permission("Bash", "r1"))
+	f.hold(permission("Write", "r2"))
+	if _, err := f.d.Approve(ctx, "r1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := notes.take(); len(got) != 1 || !strings.HasPrefix(got[0].body, "Wants to use Write") || got[0].click != "focus open fs-1" {
+		t.Errorf("approved one of two: posted %+v, want one about the other", got)
+	}
+	if _, err := f.d.Deny(ctx, "r2", "no"); err != nil {
+		t.Fatal(err)
+	}
+	if got := notes.take(); len(got) != 0 {
+		t.Errorf("denied the last: posted %+v, want nothing", got)
+	}
+}
+
+// TestAFailedDispatchNotifiesOnce: an agent that couldn't start leaves its
+// session Failed.
+func TestAFailedDispatchNotifiesOnce(t *testing.T) {
+	f := newDispatchFixture(t)
+	f.host.err = errors.New("tmux: server exited")
+	notes := &fakeNotifier{}
+	f.d.Alerts = newAlerts(f.st, notes, f.clock)
+	out, err := f.d.Dispatch(ctx, f.request())
+	if err == nil {
+		t.Fatal("the dispatch succeeded")
+	}
+	got := notes.take()
+	if len(got) != 1 || got[0].title != "demo · #7 Add the store" ||
+		!strings.HasPrefix(got[0].body, "Exited (didn't start): ") || got[0].click != "focus open "+out.Session.ID {
+		t.Errorf("posted %+v, want one about the failed start", got)
+	}
+	s, err := Recompute(ctx, f.st, f.d.Drivers, out.Session.ID, f.clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.d.Alerts.Notify(ctx, s)
+	if got := notes.take(); len(got) != 0 {
+		t.Errorf("recomputed again: posted %+v", got)
 	}
 }
 

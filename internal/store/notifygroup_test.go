@@ -108,8 +108,10 @@ func TestSeeWait(t *testing.T) {
 	}
 }
 
-// TestMigrationKeepsWaitsQuiet: a version 8 database's Blocked session has no
-// wait key, so nothing notifies about a wait from before the upgrade.
+// TestMigrationKeepsWaitsQuiet: a version 8 database's Blocked and Failed
+// sessions get a wait key that counts as dealt with and names the permission
+// requests they hold, so nothing notifies about a wait from before the update.
+// internal/core reads the key (TestWaitsFromBeforeTheUpdateStayQuiet).
 func TestMigrationKeepsWaitsQuiet(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "focus.db")
 	db, err := sql.Open("sqlite", path)
@@ -118,18 +120,29 @@ func TestMigrationKeepsWaitsQuiet(t *testing.T) {
 	}
 	for _, q := range append(append([]string(nil), migrations[:8]...),
 		`PRAGMA user_version = 8`,
-		`INSERT INTO sessions (id, project, state, reason, created, updated) VALUES ('old', 'p', 'blocked', 'question', 1, 1)`) {
+		`INSERT INTO sessions (id, project, state, reason, created, updated) VALUES
+			('asks', 'p', 'blocked', 'question', 1, 1), ('holds', 'p', 'blocked', 'permission', 1, 1),
+			('failed', 'p', 'failed', '', 1, 1), ('works', 'p', 'working', '', 1, 1)`,
+		`INSERT INTO requests (id, session, kind, status, held_at) VALUES ('r1', 'holds', 'permission', 'held', 1),
+			('r2', 'holds', 'permission', 'held', 2), ('r0', 'holds', 'permission', 'allowed', 1)`) {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%.40s: %v", q, err)
 		}
 	}
 	db.Close()
 	s := open(t, path)
-	got, err := s.GetSession(ctx, "old")
-	if err != nil || got.WaitKey != "" || got.NotifiedKey != "" || !got.NotifiedAt.IsZero() {
-		t.Errorf("migrated session %+v, %v; want the new columns empty", got, err)
-	}
-	if ok, err := s.StartNotification(ctx, "old", t0, time.Second); err != nil || ok {
-		t.Errorf("StartNotification = %v, %v; want false", ok, err)
+	for id, want := range map[string]string{
+		"asks":   `{"state":"blocked","reason":"question","at":0,"requests":[]}`,
+		"holds":  `{"state":"blocked","reason":"permission","at":0,"requests":["r1","r2"]}`,
+		"failed": `{"state":"failed","reason":"","at":0,"requests":[]}`,
+		"works":  "",
+	} {
+		got, err := s.GetSession(ctx, id)
+		if err != nil || got.WaitKey != want || got.NotifiedKey != want || !got.NotifiedAt.IsZero() {
+			t.Errorf("migrated %s: wait %q, notified %q at %v, %v; want %q for both", id, got.WaitKey, got.NotifiedKey, got.NotifiedAt, err, want)
+		}
+		if ok, err := s.StartNotification(ctx, id, t0, time.Second); err != nil || ok {
+			t.Errorf("StartNotification(%s) = %v, %v; want false", id, ok, err)
+		}
 	}
 }

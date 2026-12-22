@@ -52,7 +52,8 @@ type Session struct {
 	// internal/core writes and reads; empty for any other state.
 	Waiting json.RawMessage
 	// WaitKey names the wait a Blocked or Failed session is in, as
-	// internal/core made it when the wait began; empty for any other state.
+	// internal/core made it when the wait began (or migration 9, for a wait
+	// from before it); empty for any other state.
 	// NotifiedKey is the last wait dealt with, by a notification or because
 	// the developer saw it with Focus in front, and NotifiedAt when. A wait
 	// whose key is not NotifiedKey still has to be (StartNotification).
