@@ -60,13 +60,17 @@ type started struct {
 	env     map[string]string
 }
 
-// fakeSessionHost records its starts, and fails them when err is set.
+// fakeSessionHost records its starts, and fails them when err is set, or
+// errIn for the worktree's repo folder.
 type fakeSessionHost struct {
 	host.SessionHost
 	mu     sync.Mutex
 	starts []started
 	err    error
+	errIn  map[string]error
 }
+
+func (h *fakeSessionHost) Stop(host.Target) error { return nil }
 
 func (h *fakeSessionHost) Where() string { return config.Host }
 
@@ -74,8 +78,8 @@ func (h *fakeSessionHost) Start(id, dir string, argv []string, env map[string]st
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.starts = append(h.starts, started{id: id, dir: dir, argv: argv, env: env})
-	if h.err != nil {
-		return "", h.err
+	if err := errors.Join(h.err, h.errIn[filepath.Base(filepath.Dir(dir))]); err != nil {
+		return "", err
 	}
 	return host.Target(id), nil
 }
@@ -336,6 +340,12 @@ func TestDispatchStartsTheAgentInANewWorktree(t *testing.T) {
 	}
 	if len(out.Warnings) != 0 {
 		t.Errorf("warnings %q", out.Warnings)
+	}
+	if strings.Contains(prompt, "spans several repositories") {
+		t.Errorf("a dispatch into one repo has the group's paragraph:\n%s", prompt)
+	}
+	if out.GroupID != "" || len(out.Repos) != 1 || out.Repos[0].Session.ID != s.ID || out.Repos[0].Err != nil {
+		t.Errorf("group %q, repos %+v; want no group and the one repo", out.GroupID, out.Repos)
 	}
 }
 
@@ -615,7 +625,7 @@ func TestDispatchFailuresBeforeTheWorktreeLeaveNothing(t *testing.T) {
 func TestDispatchToAChosenRepo(t *testing.T) {
 	f := newDispatchFixture(t)
 	req := f.request()
-	req.Repo = f.project.Repos[0]
+	req.Repos = f.project.Repos[:1]
 	s := f.dispatch(req).Session
 	if s.RepoPath != f.dev || s.Repo != "acme/demo" {
 		t.Errorf("repo %q at %q", s.Repo, s.RepoPath)
@@ -631,7 +641,7 @@ func TestDispatchAcrossRepos(t *testing.T) {
 	f.tracker.tickets[tracker.TicketID{Repo: "acme/web", Number: 7}] = tracker.Ticket{Repo: "acme/web", Number: 7, Title: "Web's ticket"}
 	req := f.request()
 	req.Ticket = tracker.TicketID{Repo: "acme/web", Number: 7}
-	req.Repo = f.project.Repos[0] // acme/demo
+	req.Repos = f.project.Repos[:1] // acme/demo
 	s := f.dispatch(req).Session
 	if s.Repo != "acme/demo" || s.TicketRepo != "acme/web" || s.TicketNumber != 7 || s.TicketTitle != "Web's ticket" {
 		t.Errorf("session repo %q, ticket %s#%d %q; want acme/demo, acme/web#7", s.Repo, s.TicketRepo, s.TicketNumber, s.TicketTitle)
@@ -684,7 +694,7 @@ func TestDispatchNamesTheTicketFromTheWorkRepo(t *testing.T) {
 			if tt.earlier != nil {
 				insert(t, f.st, *tt.earlier)
 			}
-			f.dispatch(DispatchRequest{Project: f.project, Ticket: id, Repo: f.project.Repos[0], Again: true})
+			f.dispatch(DispatchRequest{Project: f.project, Ticket: id, Repos: f.project.Repos, Again: true})
 			argv := f.host.starts[0].argv
 			want := "Work on acme/web#7: Web's ticket\n\n" +
 				"When done, commit, push the branch and open a draft PR whose body says \"" + tt.want + "\".\n"

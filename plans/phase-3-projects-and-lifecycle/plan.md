@@ -131,6 +131,12 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
     - **In such a project's view, `f` and `R` say why they do nothing,** and the hints leave them and `d` out. `d` on a finished session says why too, before it would ask to dispatch again.
     - **With every project taken out of the config,** one line says how to add one, in place of the example block, so the sessions that are left have room.
 
+24. **A dispatch into several repos (`group-dispatch-core`).** These came up while building `internal/core/dispatch.go`.
+    - **The repos start at the same time,** so each has the whole of the dispatch's time, and one that hangs only holds up the result. What happened is still recorded once the time is up, so a worktree always has its session. A repo that got no worktree is recorded as soon as any other has one, not when the last repo finishes.
+    - **`Dispatch` returns an error when any repo didn't start,** naming each. `Dispatched.Repos` has every repo's session, warnings and error.
+    - **Two chosen repos with the same name, such as `acme/web` and `other/web`, are refused** before anything is made: their worktrees would be the same folder.
+    - **A session that never got a worktree has neither a path nor a branch.** That tells it from one whose worktree is gone. Without `StartOver`, `Resume` refuses it with `ErrNoConversation`, so `u` asks whether to make its worktree. When making it carried on past a problem, such as a base it couldn't fetch, `Resume` returns a `ResumeWarning` though the agent started, and the message area shows it as it does a dispatch's.
+
 ## Left to later phases
 
 Phase 4: the editor at a line (US7), outside sessions (US8), the help overlay and keymap file (US11), workflow starts (US14) and the Homebrew tap. Not in version 1: one session across several repos (spec.md, Must revisit), adding a repo to a group after its dispatch, and closing tickets from Focus.
