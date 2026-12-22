@@ -1,9 +1,9 @@
 // Command focus is the Focus binary. Phase 1 builds it up a command at a
 // time (plan.md, Source layout; Commands): so far it has the TUI (focus
-// with no arguments), --version, the hooks that agents and tmux call (focus
-// hook claude, focus hook tmux), focus done, focus status, focus doctor,
-// and focus hooks install and remove. The other subcommands come with their
-// tasks.
+// with no arguments, or focus --open <session>), --version, the hooks that
+// agents and tmux call (focus hook claude, focus hook tmux), focus done,
+// focus status, focus open, focus doctor, and focus hooks install and
+// remove. The other subcommands come with their tasks.
 package main
 
 import (
@@ -17,6 +17,7 @@ import (
 	"github.com/mayusuk/focus/internal/codehost"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/ghcli"
+	"github.com/mayusuk/focus/internal/terminal"
 	"github.com/mayusuk/focus/internal/tui"
 )
 
@@ -58,6 +59,12 @@ type app struct {
 	gh     ghcli.Runner
 	// getenv reads the environment, for the TUI's start-up check of $TMUX.
 	getenv func(string) string
+	// terminal controls the terminal that [defaults] terminal names, for
+	// focus open; terminal.New when nil.
+	terminal func(configured string) terminal.Terminal
+	// detach detaches the tmux client on a tty from the data directory's
+	// tmux server, and reports whether there was one; tmux when nil.
+	detach func(dataDir, tty string) (bool, error)
 	// runTUI runs the TUI once its start-up checks pass; tui.Run when nil.
 	runTUI func(context.Context, tui.RunOptions) error
 }
@@ -84,7 +91,7 @@ func (a *app) run(args []string) int {
 		return exitOK
 	}
 	if len(args) == 0 {
-		return a.openTUI()
+		return a.openTUI("")
 	}
 	switch args[0] {
 	case "hook":
@@ -101,6 +108,21 @@ func (a *app) run(args []string) int {
 		}
 		fmt.Fprintln(a.stderr, "usage: focus doctor")
 		return exitUsage
+	case "open":
+		if len(args) == 1 {
+			return a.open("")
+		}
+		if len(args) == 2 && args[1] != "" {
+			return a.open(args[1])
+		}
+		fmt.Fprintln(a.stderr, "usage: focus open [<session>]")
+		return exitUsage
+	case "--open":
+		if len(args) == 2 && args[1] != "" {
+			return a.openTUI(args[1])
+		}
+		fmt.Fprintln(a.stderr, "usage: focus --open <session>")
+		return exitUsage
 	case "hooks":
 		return a.hooksCommand(args[1:])
 	case "status":
@@ -110,6 +132,6 @@ func (a *app) run(args []string) int {
 		fmt.Fprintln(a.stderr, "usage: focus status")
 		return exitUsage
 	}
-	fmt.Fprintln(a.stderr, "focus: not built yet; this build has only the TUI (focus alone), --version, hook, done, status, doctor and hooks")
+	fmt.Fprintln(a.stderr, "focus: not built yet; this build has only the TUI (focus alone, or --open <session>), --version, hook, done, status, open, doctor and hooks")
 	return exitUsage
 }

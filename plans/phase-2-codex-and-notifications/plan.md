@@ -79,3 +79,11 @@ These are the planner's choices. The owner should check them, and in particular 
     - **The 2-second bound covers the whole post.** The tool is killed after 80% of it, which leaves time to stop waiting for a child that still holds its output.
     - **Only a missing terminal-notifier uses the fallback.** One that runs and fails is an error for the caller to log. `Available()` says which tool will be used, and fails when neither is on `PATH`.
     - **`ClickCommand` with no session** runs plain `focus open`, for `focus doctor --notify`. It refuses a relative path.
+19. **`focus open` details (`focus-open`).** These came up while building `cmd/focus/open.go` and `internal/tui/open.go`.
+    - **Requests to the TUI have no session row.** Migration 7 makes `requests.session` nullable. An `open` request keeps the session's ID in its payload, so it outlives a session that is removed and the TUI can say so, and it never counts among a session's held permission requests.
+    - **A second kind, `notice`,** carries a line for the TUI's status line. `focus open` learns that Automation is denied only after it has asked for the session, so it sends the advice as its own request. The line stays for a minute, since the developer has to find the window first.
+    - **Only the last click counts.** When several `open` requests wait, the TUI opens the newest and drops the rest, as it drops any older than a minute.
+    - **An unknown session** (none, or archived) with Focus running is still sent to the TUI, which says it no longer exists and leaves the developer's view and typing alone. An attached terminal isn't detached for it.
+    - **tmux isn't on launchd's `PATH`,** so `focus open` also looks in `/opt/homebrew/bin`, `/usr/local/bin` and `/opt/local/bin`. A tmux elsewhere isn't found: the failure is logged, the window is still raised, and the session opens after the developer detaches, if that is within the minute.
+    - **`focus --open` never opens a window.** The lock, not the heartbeat, tells it that Focus is running, so a TUI with a stale heartbeat (just after the Mac wakes, say) gets the request instead of windows opening one another.
+    - **A failed raise exits 1** after the request is written, and is in `focus.log`; terminal-notifier ignores the status.

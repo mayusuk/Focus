@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,6 +37,7 @@ const StopWait = 5 * time.Second
 type Server struct {
 	socket string
 	config string // the rendered config file
+	bin    string // the tmux binary; "tmux", from PATH, when empty
 
 	stopWait time.Duration
 }
@@ -64,6 +66,33 @@ func New(socket, configPath string, s Settings) (*Server, error) {
 // server, and its config is tmux.conf in the directory.
 func ForDataDir(dataDir string, s Settings) (*Server, error) {
 	return New(SocketName(dataDir), filepath.Join(dataDir, "tmux.conf"), s)
+}
+
+// binDirs are where tmux is usually installed on macOS. A notification
+// click runs from launchd, whose PATH has none of them.
+var binDirs = []string{"/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"}
+
+// Existing returns the server of a data directory for a process that only
+// talks to the one already running, such as focus open: it leaves the
+// config as it is, and finds tmux even when PATH doesn't name its folder.
+// Start sessions with ForDataDir's server instead.
+func Existing(dataDir string) *Server {
+	return &Server{socket: SocketName(dataDir), config: filepath.Join(dataDir, "tmux.conf"),
+		bin: findTmux(binDirs), stopWait: StopWait}
+}
+
+// findTmux returns tmux from PATH, or else from the first of dirs that has
+// it. It returns "tmux" when none does, so running it says what is missing.
+func findTmux(dirs []string) string {
+	if p, err := exec.LookPath("tmux"); err == nil {
+		return p
+	}
+	for _, dir := range dirs {
+		if p, err := exec.LookPath(filepath.Join(dir, "tmux")); err == nil {
+			return p
+		}
+	}
+	return "tmux"
 }
 
 // SocketName derives a tmux socket name from a data directory: "focus-" and
@@ -188,6 +217,33 @@ func (s *Server) Attach(t host.Target) error {
 // attachCommand is the tmux client Attach runs, for tests to run on a pty.
 func (s *Server) attachCommand(t host.Target) *exec.Cmd {
 	return s.command("attach-session", "-t", sessionTarget(t))
+}
+
+// DetachClient detaches the client attached from terminal device tty, such
+// as /dev/ttys003, and reports whether there was one. The session it showed
+// keeps running. A server that isn't running has no clients.
+func (s *Server) DetachClient(tty string) (bool, error) {
+	if tty == "" {
+		return false, nil
+	}
+	out, err := s.run(nil, "list-clients", "-F", "#{client_tty}")
+	if err != nil {
+		if isMissing(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	if !slices.Contains(strings.Split(strings.TrimSpace(out), "\n"), tty) {
+		return false, nil
+	}
+	if _, err := s.run(nil, "detach-client", "-t", tty); err != nil {
+		// It may have detached by itself since the list.
+		if strings.Contains(err.Error(), "can't find client") {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }
 
 // Stop sends the program Ctrl-C, waits up to StopWait for it to exit, then
@@ -368,7 +424,11 @@ func isMissing(err error) bool {
 // TMUX and TMUX_PANE are left out of its environment, so it works even
 // when the caller runs inside tmux.
 func (s *Server) command(args ...string) *exec.Cmd {
-	cmd := exec.Command("tmux", append([]string{"-L", s.socket, "-f", s.config}, args...)...)
+	bin := s.bin
+	if bin == "" {
+		bin = "tmux"
+	}
+	cmd := exec.Command(bin, append([]string{"-L", s.socket, "-f", s.config}, args...)...)
 	cmd.Env = environWithoutTmux()
 	return cmd
 }

@@ -20,7 +20,10 @@ import (
 // inside the developer's own tmux and when Focus is already open (FR-033),
 // then holds the lock file for as long as it runs. Quitting leaves every
 // session running (SC-007).
-func (a *app) openTUI() int {
+//
+// With a session, it is focus --open <session>: the TUI starts at that
+// session, and when Focus is already open, the running one opens it.
+func (a *app) openTUI(session string) int {
 	if err := tui.CheckNotInTmux(a.getenv); err != nil {
 		fmt.Fprintln(a.stderr, err)
 		return exitError
@@ -38,6 +41,9 @@ func (a *app) openTUI() int {
 	if err != nil {
 		var open *tui.AlreadyOpenError
 		if errors.As(err, &open) {
+			if session != "" {
+				return a.handOver(paths, session, open.PID)
+			}
 			fmt.Fprintln(a.stderr, err)
 		} else {
 			fmt.Fprintf(a.stderr, "focus: %v\n", err)
@@ -57,6 +63,13 @@ func (a *app) openTUI() int {
 		return exitError
 	}
 	defer st.Close()
+	if session != "" {
+		// The TUI takes the request at its first read of the store.
+		if err := st.RequestOpen(ctx, session, a.now()); err != nil {
+			fmt.Fprintf(a.stderr, "focus: %v\n", err)
+			return exitError
+		}
+	}
 	// The Projects view reads the config; a dispatch takes the one it last
 	// read.
 	cfgs := &lastConfig{}
