@@ -47,7 +47,11 @@ func (e *UncommittedError) Error() string {
 		what = append(what, count(n, "uncommitted file"))
 	}
 	if n := e.Check.DetachedCommits; n > 0 {
-		what = append(what, count(n, "commit")+" on no branch")
+		loose := count(n, "commit") + " on no branch"
+		if e.Check.DetachedCantTell != nil {
+			loose = fmt.Sprintf("%s on a detached HEAD that may be on no branch (%v)", count(n, "commit"), e.Check.DetachedCantTell)
+		}
+		what = append(what, loose)
 	}
 	for _, op := range e.Check.InProgress {
 		what = append(what, "a "+op+" in progress")
@@ -107,7 +111,8 @@ func count(n int, what string) string {
 // branch goes only while it is still at the commit just checked, and stays
 // when another worktree has it checked out.
 //
-// Without withBranch no remote is asked, since no commit is at stake.
+// Without withBranch a remote is asked only when a detached HEAD holds commits
+// on no local branch, since no other commit is at stake.
 //
 // It can be run again: a worktree or branch that is already gone counts as
 // removed. An error after the worktree went comes with Removed.Worktree set,

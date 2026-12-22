@@ -21,9 +21,13 @@ type RemovalCheck struct {
 	// Uncommitted are the staged, unstaged and untracked files, relative to
 	// the worktree. An untracked repository is one entry, its folder.
 	Uncommitted []string
-	// DetachedCommits counts the commits on no branch, local or remote, that
-	// a detached HEAD holds.
+	// DetachedCommits counts the commits a detached HEAD holds that are on no
+	// local branch, and on no remote branch that its remote has just confirmed.
 	DetachedCommits int
+	// DetachedCantTell says why some of DetachedCommits may be on a remote
+	// after all: it wraps ErrStale when one could not be reached. Nil when
+	// they are known to be on none.
+	DetachedCantTell error
 	// InProgress names what git is in the middle of: merge, rebase, am,
 	// cherry-pick, revert or bisect.
 	InProgress []string
@@ -73,8 +77,10 @@ func (g *Git) CheckRemoval(w Worktree, mergedHead string) (RemovalCheck, error) 
 }
 
 // checkRemoval is CheckRemoval, and also returns git's entry for the
-// worktree, nil when it has none. The remotes are asked first, when askRemote
-// is set, so that the worktree is read as late as possible.
+// worktree, nil when it has none. The remotes are asked when askRemote is set
+// and the branch exists, and always when a detached HEAD holds commits on no
+// local branch, since those go with the worktree. They are asked first, so
+// that the worktree is read as late as possible.
 func (g *Git) checkRemoval(w Worktree, mergedHead string, askRemote bool) (RemovalCheck, *linkedTree, error) {
 	var c RemovalCheck
 	fail := func(err error) (RemovalCheck, *linkedTree, error) { return RemovalCheck{}, nil, err }
@@ -88,22 +94,7 @@ func (g *Git) checkRemoval(w Worktree, mergedHead string, askRemote bool) (Remov
 	if err := g.underRoot(w.Path); err != nil {
 		return fail(err)
 	}
-	var heads remoteHeads
-	c.CantTell = errNotAsked
-	if askRemote {
-		there, err := g.refExists(repo, "refs/heads/"+w.Branch)
-		if err != nil {
-			return fail(err)
-		}
-		// Nothing is at stake when the branch is gone.
-		if there {
-			if heads, c.CantTell, err = g.askRemotes(w); err != nil {
-				return fail(err)
-			}
-		}
-	}
-
-	target, trees, err := g.findTarget(w)
+	target, _, err := g.findTarget(w)
 	if err != nil {
 		return fail(err)
 	}
@@ -111,15 +102,56 @@ func (g *Git) checkRemoval(w Worktree, mergedHead string, askRemote bool) (Remov
 	if err != nil {
 		return fail(err)
 	}
-	remote, err := g.liveTracking(repo, heads, nil)
+	// Nothing is at stake when the branch is gone.
+	var stakes []stake
+	if branch, ok := branches["refs/heads/"+w.Branch]; ok {
+		st := stake{tip: branch.commit}
+		if base, ok := branches["refs/heads/"+w.Repo.Base]; ok {
+			st.held = []string{base.commit}
+		}
+		stakes = append(stakes, st)
+	} else {
+		askRemote = false
+	}
+	if target != nil && target.detached && target.head != "" {
+		st := stake{tip: target.head, held: commitsOf(branches)}
+		loose, err := g.countCommits(repo, st.tip, st.held)
+		if err != nil {
+			return fail(err)
+		}
+		if loose > 0 {
+			stakes = append(stakes, st)
+			askRemote = true
+		}
+	}
+	var heads remoteHeads
+	stale := errNotAsked
+	if askRemote {
+		if heads, stale, err = g.askRemotes(w, stakes); err != nil {
+			return fail(err)
+		}
+	}
+	c.CantTell = stale
+
+	target, trees, err := g.findTarget(w)
+	if err != nil {
+		return fail(err)
+	}
+	if branches, err = g.refs(repo, "refs/heads"); err != nil {
+		return fail(err)
+	}
+	remote, err := g.liveTracking(repo, heads)
 	if err != nil {
 		return fail(err)
 	}
 
 	c.WorktreeGone = !exists(w.Path)
 	if target != nil {
-		if err := g.checkWork(w, target, branches, remote, &c); err != nil {
+		if err := g.checkWork(w, target, branches, heads, &c); err != nil {
 			return fail(err)
+		}
+		if c.DetachedCommits > 0 {
+			c.DetachedCantTell = stale
 		}
 	}
 
@@ -157,13 +189,16 @@ func (g *Git) checkRemoval(w Worktree, mergedHead string, askRemote bool) (Remov
 }
 
 // checkWork fills in what the worktree itself holds.
-func (g *Git) checkWork(w Worktree, target *linkedTree, branches map[string]ref, remote []string, c *RemovalCheck) error {
+func (g *Git) checkWork(w Worktree, target *linkedTree, branches map[string]ref, heads remoteHeads, c *RemovalCheck) error {
 	var err error
 	if target.detached && target.head != "" {
-		not := slices.Clone(remote)
-		for _, b := range branches {
-			not = append(not, b.commit)
+		// Only what a remote has just confirmed counts: nobody is asked before
+		// these commits go, and HEAD may have moved since the remotes were.
+		tracking, err := g.refs(w.Repo.Path, "refs/remotes")
+		if err != nil {
+			return err
 		}
+		not := append(commitsOf(branches), heads.confirmed(tracking)...)
 		if c.DetachedCommits, err = g.countCommits(w.Repo.Path, target.head, not); err != nil {
 			return err
 		}
@@ -341,6 +376,15 @@ func (g *Git) refs(dir, prefix string) (map[string]ref, error) {
 	return refs, nil
 }
 
+// commitsOf lists the commits that refs point at.
+func commitsOf(refs map[string]ref) []string {
+	var commits []string
+	for _, r := range refs {
+		commits = append(commits, r.commit)
+	}
+	return commits
+}
+
 // countCommits counts the commits reachable from head and from none of not.
 // They go through standard input, since a repository can have thousands of
 // remote branches.
@@ -370,16 +414,36 @@ func revs(head string, not []string) []byte {
 // with their commits.
 type remoteHeads map[string]map[string]string
 
-// askRemotes asks the remotes that may hold the session's branch which
-// branches they have, and fetches that branch and the base branch where they
-// moved: origin, the branch's upstream, any remote it was seen on, and any
-// whose remote-tracking refs, of whatever name, hold commits of the session's
-// branch that the others are not known to have. Another branch that moved
-// there is fetched too, when its remote-tracking ref holds commits of the
-// session's branch that are nowhere else. All of it together takes
-// FetchTimeout at most. stale is set, and wraps ErrStale, when a remote didn't
-// answer.
-func (g *Git) askRemotes(w Worktree) (heads remoteHeads, stale, err error) {
+// confirmed lists the commits of the remote-tracking refs that are where the
+// remote has just said its branch is.
+func (h remoteHeads) confirmed(tracking map[string]ref) []string {
+	var commits []string
+	for remote, has := range h {
+		for name, commit := range has {
+			if r, ok := tracking["refs/remotes/"+remote+"/"+name]; ok && !r.symbolic && r.commit == commit {
+				commits = append(commits, commit)
+			}
+		}
+	}
+	return commits
+}
+
+// stake is commits the removal could lose: those reachable from tip and from
+// none of held, the local commits that stay.
+type stake struct {
+	tip  string
+	held []string
+}
+
+// askRemotes asks the remotes that may hold the session's branch, or other
+// commits at stake, which branches they have, and fetches that branch and the
+// base branch where they moved: origin, the branch's upstream, any remote it
+// was seen on, and any whose remote-tracking refs, of whatever name, hold
+// commits at stake that the others are not known to have. Another branch that
+// moved there is fetched too, when its remote-tracking ref holds commits at
+// stake that are nowhere else. All of it together takes FetchTimeout at most.
+// stale is set, and wraps ErrStale, when a remote didn't answer.
+func (g *Git) askRemotes(w Worktree, stakes []stake) (heads remoteHeads, stale, err error) {
 	repo := w.Repo.Path
 	out, err := g.runString(repo, "remote")
 	if err != nil {
@@ -452,7 +516,7 @@ func (g *Git) askRemotes(w Worktree) (heads remoteHeads, stale, err error) {
 
 	// What was last fetched from the others is no proof that they still have
 	// the commits, so each one that would count is asked as well.
-	holding, err := g.doubtfulHolders(w, heads, others)
+	holding, err := g.doubtfulHolders(repo, stakes, heads, others)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -462,7 +526,7 @@ func (g *Git) askRemotes(w Worktree) (heads remoteHeads, stale, err error) {
 		}
 	}
 
-	moved, err := g.doubtfulHolders(w, heads, nil)
+	moved, err := g.doubtfulHolders(repo, stakes, heads, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -479,23 +543,14 @@ func (g *Git) askRemotes(w Worktree) (heads remoteHeads, stale, err error) {
 }
 
 // doubtfulHolders lists, by remote, the branches whose remote-tracking ref may
-// be out of date and holds commits of the session's branch that no ref out of
-// doubt has. In doubt are the refs of a branch that is at another commit on
+// be out of date and holds commits at stake that no ref a remote has just
+// confirmed has. In doubt are the refs of a branch that is at another commit on
 // its remote, where only a fetch can say whether the remote still has those
 // commits, and every ref of the remotes in unasked.
-func (g *Git) doubtfulHolders(w Worktree, heads remoteHeads, unasked []string) (map[string][]string, error) {
-	repo := w.Repo.Path
+func (g *Git) doubtfulHolders(repo string, stakes []stake, heads remoteHeads, unasked []string) (map[string][]string, error) {
 	tracking, err := g.refs(repo, "refs/remotes")
 	if err != nil {
 		return nil, err
-	}
-	branches, err := g.refs(repo, "refs/heads")
-	if err != nil {
-		return nil, err
-	}
-	branch, ok := branches["refs/heads/"+w.Branch]
-	if !ok {
-		return nil, nil
 	}
 	type head struct{ remote, name string }
 	doubtful := map[string]head{} // by remote-tracking ref
@@ -518,33 +573,27 @@ func (g *Git) doubtfulHolders(w Worktree, heads remoteHeads, unasked []string) (
 		return nil, nil
 	}
 
-	current, err := g.liveTracking(repo, heads, func(full string) bool {
-		_, ok := doubtful[full]
-		return ok
-	})
-	if err != nil {
-		return nil, err
-	}
-	if base, ok := branches["refs/heads/"+w.Repo.Base]; ok {
-		current = append(current, base.commit)
-	}
-	out, err := g.runWith(repo, 0, nil, revs(branch.commit, current), "rev-list", "--parents", "--stdin")
-	if err != nil {
-		return nil, err
-	}
-	// Each line is a commit and its parents. A ref that holds any of the
-	// commits also holds one whose parents are not among them, so asking
-	// about those is enough.
-	atStake := map[string]bool{}
-	for _, line := range lines(string(out)) {
-		commit, _, _ := strings.Cut(line, " ")
-		atStake[commit] = true
-	}
+	current := heads.confirmed(tracking)
 	var contains []string
-	for _, line := range lines(string(out)) {
-		f := strings.Fields(line)
-		if !slices.ContainsFunc(f[1:], func(parent string) bool { return atStake[parent] }) {
-			contains = append(contains, "--contains="+f[0])
+	for _, st := range stakes {
+		not := append(slices.Clone(st.held), current...)
+		out, err := g.runWith(repo, 0, nil, revs(st.tip, not), "rev-list", "--parents", "--stdin")
+		if err != nil {
+			return nil, err
+		}
+		// Each line is a commit and its parents. A ref that holds any of the
+		// commits also holds one whose parents are not among them, so asking
+		// about those is enough.
+		atStake := map[string]bool{}
+		for _, line := range lines(string(out)) {
+			commit, _, _ := strings.Cut(line, " ")
+			atStake[commit] = true
+		}
+		for _, line := range lines(string(out)) {
+			f := strings.Fields(line)
+			if !slices.ContainsFunc(f[1:], func(parent string) bool { return atStake[parent] }) {
+				contains = append(contains, "--contains="+f[0])
+			}
 		}
 	}
 	if len(contains) == 0 {
@@ -567,8 +616,8 @@ func (g *Git) doubtfulHolders(w Worktree, heads remoteHeads, unasked []string) (
 // liveTracking lists the commits of the remote-tracking refs that stand for
 // a branch on a remote. It leaves out the refs a remote's deleted branches
 // left behind, where the remote answered, and those of a remote the
-// repository no longer has, and any that skip, when it isn't nil, says to.
-func (g *Git) liveTracking(repo string, heads remoteHeads, skip func(full string) bool) ([]string, error) {
+// repository no longer has.
+func (g *Git) liveTracking(repo string, heads remoteHeads) ([]string, error) {
 	out, err := g.runString(repo, "remote")
 	if err != nil {
 		return nil, err
@@ -582,7 +631,7 @@ func (g *Git) liveTracking(repo string, heads remoteHeads, skip func(full string
 		has, answered := heads[remote]
 		for full, r := range tracking {
 			name, ok := strings.CutPrefix(full, "refs/remotes/"+remote+"/")
-			if !ok || r.symbolic || skip != nil && skip(full) {
+			if !ok || r.symbolic {
 				continue
 			}
 			if _, there := has[name]; there || !answered {

@@ -717,6 +717,99 @@ func TestCheckRemovalCantTell(t *testing.T) {
 	}
 }
 
+// TestRemoveChecksWhereDetachedCommitsArePushed: commits on a detached HEAD
+// go with the worktree, with or without the branch, so an out-of-date
+// remote-tracking ref is no proof that they are on a remote.
+func TestRemoveChecksWhereDetachedCommitsArePushed(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		remote string
+		after  func(t *testing.T, f *fixture, url string) // once feature/x is pushed
+		loose  int
+		stale  bool
+	}{
+		{"deleted on origin", "origin", func(t *testing.T, f *fixture, url string) {
+			runGit(t, f.other, "push", "--quiet", url, "--delete", "feature/x")
+		}, 2, false},
+		{"reset on origin", "origin", func(t *testing.T, f *fixture, url string) {
+			runGit(t, f.other, "push", "--quiet", "--force", url, "main:refs/heads/feature/x")
+		}, 2, false},
+		{"reset on origin to the first commit", "origin", func(t *testing.T, f *fixture, url string) {
+			runGit(t, f.other, "fetch", "--quiet", url, "feature/x")
+			runGit(t, f.other, "push", "--quiet", "--force", url, "FETCH_HEAD~1:refs/heads/feature/x")
+		}, 1, false},
+		{"deleted on another remote", "fork", func(t *testing.T, f *fixture, url string) {
+			runGit(t, f.other, "push", "--quiet", url, "--delete", "feature/x")
+		}, 2, false},
+		{"reset on another remote", "fork", func(t *testing.T, f *fixture, url string) {
+			runGit(t, f.other, "push", "--quiet", "--force", url, "main:refs/heads/feature/x")
+		}, 2, false},
+		{"origin is gone", "origin", func(t *testing.T, f *fixture, url string) {
+			runGit(t, f.dev, "remote", "set-url", "origin", url+"-gone")
+		}, 2, true},
+		{"the other remote is gone", "fork", func(t *testing.T, f *fixture, url string) {
+			runGit(t, f.dev, "remote", "set-url", "fork", url+"-gone")
+		}, 2, true},
+		{"still on origin", "origin", func(*testing.T, *fixture, string) {}, 0, false},
+		{"still on another remote", "fork", func(*testing.T, *fixture, string) {}, 0, false},
+		{"still on another remote, with origin gone", "fork", func(t *testing.T, f *fixture, _ string) {
+			runGit(t, f.dev, "push", "--quiet", "origin", "refs/remotes/fork/feature/x:refs/heads/feature/x")
+			runGit(t, f.dev, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone.git"))
+		}, 0, false},
+		{"moved on, on origin", "origin", func(t *testing.T, f *fixture, url string) {
+			runGit(t, f.other, "fetch", "--quiet", url, "feature/x")
+			runGit(t, f.other, "checkout", "--quiet", "--detach", "FETCH_HEAD")
+			commit(t, f.other, "more.go", "package more\n")
+			runGit(t, f.other, "push", "--quiet", url, "HEAD:refs/heads/feature/x")
+		}, 0, false},
+	}
+	for _, tt := range tests {
+		for _, withBranch := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, withBranch=%v", tt.name, withBranch), func(t *testing.T) {
+				t.Parallel()
+				f := newRemoveFixture(t)
+				f.g.FetchTimeout = time.Minute
+				url := f.origin
+				if tt.remote == "fork" {
+					url = f.addFork()
+				}
+				w := f.create("pr-#42")
+				runGit(t, w.Path, "checkout", "--quiet", "--detach")
+				commit(t, w.Path, "a.go", "package a\n")
+				commit(t, w.Path, "b.go", "package b\n")
+				runGit(t, w.Path, "push", "--quiet", tt.remote, "HEAD:refs/heads/feature/x")
+				tt.after(t, f, url)
+
+				// Remove goes first, so that no earlier check has fetched for it.
+				// The yes keeps a remote that is gone from being about the branch.
+				lose := runGit(t, f.dev, "rev-parse", "refs/heads/pr-#42")
+				done, err := f.g.Remove(w, withBranch, RemoveOptions{LoseCommit: lose})
+				if tt.loose == 0 {
+					if err != nil || !done.Worktree || done.Branch != withBranch {
+						t.Fatalf("Remove = %+v, %v; want it removed", done, err)
+					}
+					f.wantGone(w, !withBranch)
+					return
+				}
+				var ue *UncommittedError
+				if !errors.As(err, &ue) || !exists(w.Path) || !f.hasBranch("pr-#42") {
+					t.Fatalf("Remove = %+v, %v; want an UncommittedError and nothing removed", done, err)
+				}
+				for call, c := range map[string]RemovalCheck{"Remove": ue.Check, "CheckRemoval": f.check(w, "")} {
+					if c.DetachedCommits != tt.loose || errors.Is(c.DetachedCantTell, ErrStale) != tt.stale || !tt.stale && c.DetachedCantTell != nil {
+						t.Errorf("%s: DetachedCommits = %d, DetachedCantTell = %v; want %d (ErrStale: %v)",
+							call, c.DetachedCommits, c.DetachedCantTell, tt.loose, tt.stale)
+					}
+				}
+				if says := strings.Contains(err.Error(), "could not be reached"); says != tt.stale {
+					t.Errorf("Remove = %q; want it to name the remote it couldn't reach: %v", err, tt.stale)
+				}
+			})
+		}
+	}
+}
+
 func TestRemoveUnpushedNeedsTheCurrentCommit(t *testing.T) {
 	t.Parallel()
 	f := newRemoveFixture(t)
