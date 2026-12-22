@@ -734,6 +734,43 @@ func TestDoctorCodexCheckStalls(t *testing.T) {
 	wantRow(t, row(t, checks, "Codex"), CheckWarning, "didn't finish within 100ms", FixDoctorAgain)
 }
 
+// An agent whose check timed out isn't known to work, so it doesn't soften the
+// other one's "not installed", whichever of the two it is.
+func TestDoctorOneAgentStallsTheOtherIsMissing(t *testing.T) {
+	stall := func(c context.Context, _ string, _ ...string) ([]byte, error) {
+		<-c.Done()
+		return nil, c.Err()
+	}
+	missing := func(context.Context, string, ...string) ([]byte, error) { return nil, notFound }
+	for _, tc := range []struct {
+		name             string
+		claude, codex    func(context.Context, string, ...string) ([]byte, error)
+		stalled, missing string
+	}{
+		{"Claude Code stalls", stall, missing, "Claude Code", "Codex"},
+		{"Codex stalls", missing, stall, "Codex", "Claude Code"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := healthyFake(t)
+			checks, err := Doctor(context.Background(), DoctorConfig{Config: f.cfg, Agents: []agent.AgentDriver{
+				&claude.Driver{SettingsFile: filepath.Join(t.TempDir(), "settings.json"), FocusBin: doctorFocusBin, Run: tc.claude},
+				&codex.Driver{HooksFile: filepath.Join(t.TempDir(), "hooks.json"), FocusBin: doctorFocusBin, Run: tc.codex},
+			}, Run: f.run, GH: ghcli.RunnerFunc(f.runGH), Timeout: 100 * time.Millisecond})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantRow(t, row(t, checks, tc.stalled), CheckWarning, "didn't finish within 100ms", FixDoctorAgain)
+			c := row(t, checks, tc.missing)
+			if c.Status != CheckMissing || !strings.Contains(c.Detail, "is not installed") || strings.Contains(c.Detail, "Focus works with") {
+				t.Errorf("%s = %s %q; want missing, with no claim that Focus works with %s", c.Name, c.Status, c.Detail, tc.stalled)
+			}
+			if !AnyMissing(checks) {
+				t.Error("AnyMissing = false with no agent known to be ready")
+			}
+		})
+	}
+}
+
 // focus done is the agent's own command, not a hook, so it shows no trust.
 func TestHooksSeen(t *testing.T) {
 	ctx := context.Background()

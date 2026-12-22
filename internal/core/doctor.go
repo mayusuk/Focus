@@ -344,11 +344,15 @@ type agentCheck struct {
 	byArea   map[agent.Area][]agent.Problem
 }
 
-// usable reports whether the agent may be able to run a session: nothing is
-// known to be wrong with its install or its login. A check that couldn't tell
-// counts as usable, as its rows are warnings. Missing hooks don't count here:
+// usable reports whether the agent may be able to run a session: its check
+// finished, and nothing is known to be wrong with its install or its login. A
+// warning about either still counts as usable. A check that timed out doesn't,
+// as Focus then knows nothing about the agent. Missing hooks don't count here:
 // they have a row of their own, which says how to add them.
 func (c agentCheck) usable() bool {
+	if c.timedOut {
+		return false
+	}
 	for _, area := range []agent.Area{agent.AreaInstall, agent.AreaLogin} {
 		if slices.ContainsFunc(c.byArea[area], func(p agent.Problem) bool { return !p.Warning }) {
 			return false
