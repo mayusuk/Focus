@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/mayusuk/focus/internal/agent"
+	"github.com/mayusuk/focus/internal/agent/hookfile"
 )
 
 const focusBin = "/opt/homebrew/bin/focus"
@@ -75,7 +76,7 @@ func focusEntries(t *testing.T, settings map[string]any) map[string]int {
 	hooks, _ := settings["hooks"].(map[string]any)
 	for ev, groups := range hooks {
 		for _, g := range groups.([]any) {
-			for _, h := range handlers(g) {
+			for _, h := range hookfile.Handlers(g) {
 				if isFocusCommand(h["command"], focusBin) {
 					n[ev]++
 				}
@@ -325,12 +326,12 @@ func TestHookPatchUpdatesAStaleFocusEntry(t *testing.T) {
 			t.Errorf("%s has %d Focus entries, want 1", ev, n)
 		}
 	}
-	hooks := a["hooks"].(map[string]any)
-	stop := handlers(hooks["Stop"].([]any)[0])[0]
+	events := a["hooks"].(map[string]any)
+	stop := hookfile.Handlers(events["Stop"].([]any)[0])[0]
 	if stop["command"] != HookCommand(focusBin) {
 		t.Errorf("Stop command %q, want it moved to %q", stop["command"], HookCommand(focusBin))
 	}
-	perm := handlers(hooks["PermissionRequest"].([]any)[0])[0]
+	perm := hookfile.Handlers(events["PermissionRequest"].([]any)[0])[0]
 	if perm["timeout"] != json.Number("3600") {
 		t.Errorf("PermissionRequest timeout %v, want 3600", perm["timeout"])
 	}
@@ -410,14 +411,5 @@ func TestIsFocusCommand(t *testing.T) {
 	// A focus binary with another name is Focus's when it is this one.
 	if !isFocusCommand(HookCommand("/tmp/focus-dev"), "/tmp/focus-dev") {
 		t.Error("the configured focus binary isn't recognised")
-	}
-}
-
-func TestShellQuoteRoundTrip(t *testing.T) {
-	for _, s := range []string{"/a/b", "/My Apps/focus", `/it's/"here"/$HOME/\n`, "/a\tb"} {
-		word, rest, ok := firstWord(shellQuote(s) + " hook claude")
-		if !ok || word != s || rest != " hook claude" {
-			t.Errorf("firstWord(shellQuote(%q)) = %q, %q, %v", s, word, rest, ok)
-		}
 	}
 }
