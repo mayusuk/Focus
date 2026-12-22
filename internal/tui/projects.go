@@ -33,6 +33,10 @@ type ProjectsOptions struct {
 	Dir string
 	// LoadConfig loads the config from Dir; config.Load when nil.
 	LoadConfig func(dir string) (*config.Config, error)
+	// Configured is told the projects of each config that loads, as the view
+	// takes it in, so that the poller lists their tickets. It runs on the UI
+	// goroutine, so it must not wait. Nil tells nobody.
+	Configured func(projects []config.Project)
 	// Doctor runs focus doctor's checks for the config as it loaded, or
 	// for why it didn't (cfgErr); nil runs none. notice takes a line that the
 	// developer should see before a check goes on, such as that macOS may ask
@@ -48,7 +52,8 @@ type ProjectsOptions struct {
 }
 
 // ProjectsView is the Projects view (spec.md, Views): every configured
-// project with its counts (FR-002); above them, what focus doctor finds
+// project with its counts (FR-002), then the projects that are no longer in
+// the config but still have sessions; above them, what focus doctor finds
 // missing (FR-043); and, with no projects or a config that doesn't load,
 // what to do next, with the config file a key away in the editor (FR-045,
 // US12.3, US12.4). Outside sessions ("Other sessions") are Phase 4's.
@@ -72,6 +77,8 @@ type ProjectsView struct {
 	// developer opens a project or installs the hooks again.
 	showWarnings bool
 	data         projectsData
+	// selectName is the project to select once it has a row (SelectProject).
+	selectName string
 	// hooks is the hooks change waiting for the developer's answer.
 	hooks *core.HookOffer
 	// hookNotes says how the last hooks install went, a line or more for
@@ -147,7 +154,7 @@ func (v *ProjectsView) Hints() []string {
 	if v.hooksMissing() {
 		hints = append(hints, "hooks-install")
 	}
-	if v.cfgErr != nil || (v.cfgRead && len(v.projects()) == 0) {
+	if v.cfgErr != nil || (v.cfgRead && v.list.Len() == 0) {
 		return append(hints, "edit-config", "doctor", "command-line", "quit")
 	}
 	return append(hints, "open-project", "jump-next-blocked", "down", "up", "edit-config", "doctor", "search", "command-line", "quit")
@@ -175,6 +182,31 @@ func (v *ProjectsView) Show(data any) {
 	if d, ok := data.(projectsData); ok {
 		v.data = d
 		v.setRows()
+		if v.list.Len() > 0 {
+			// A project that has no row by now has none to wait for.
+			v.selectName = ""
+		}
+	}
+}
+
+// SelectProject selects project name's row, now or once the view has read
+// what it needs to show it. Without such a row the selection stays.
+func (v *ProjectsView) SelectProject(name string) {
+	v.selectName = name
+	v.selectWanted()
+}
+
+// selectWanted selects the row SelectProject asked for, when there is one.
+func (v *ProjectsView) selectWanted() {
+	if v.selectName == "" {
+		return
+	}
+	for i, r := range v.list.Rows() {
+		if p, ok := r.(projectRow); ok && p.name == v.selectName {
+			v.list.Select(i)
+			v.selectName = ""
+			return
+		}
 	}
 }
 
@@ -215,6 +247,9 @@ func (v *ProjectsView) Receive(m *Model, msg tea.Msg) tea.Cmd {
 	case configRead:
 		v.cfgRead, v.cfg, v.cfgErr = true, msg.cfg, msg.err
 		v.setRows()
+		if msg.err == nil && msg.cfg != nil && v.opts.Configured != nil {
+			v.opts.Configured(msg.cfg.Projects)
+		}
 		if msg.doctor && v.opts.Doctor != nil {
 			v.checking = true
 			return v.doctor(msg.cfg, msg.err)
@@ -322,16 +357,37 @@ func (v *ProjectsView) projects() []config.Project {
 	return v.cfg.Projects
 }
 
+// NotInConfigText heads the projects that are no longer in the config.
+const NotInConfigText = "Not in the config"
+
 // setRows rebuilds the list from the config and the store's counts: one
-// row per configured project, in the config's order.
+// row per configured project, in the config's order, then one for each other
+// project that has unarchived sessions, by name. Those need a config that
+// loaded: without one, Focus can't tell which they are.
 func (v *ProjectsView) setRows() {
 	var rows []Row
+	configured := map[string]bool{}
 	for _, p := range v.projects() {
+		configured[p.Name] = true
 		r := projectRow{name: p.Name, repos: len(p.Repos), count: v.data.totals.Project(p.Name), now: v.opts.Now}
 		r.refresh, r.fetched = v.data.refreshes[p.Name]
 		rows = append(rows, r)
 	}
+	if v.cfg != nil && v.cfgErr == nil {
+		headed := false
+		for _, c := range v.data.totals.Projects {
+			if configured[c.Project] || c.Sessions == 0 {
+				continue
+			}
+			if !headed {
+				rows = append(rows, NoteRow{ID: "heading:not-in-config", Label: NotInConfigText})
+				headed = true
+			}
+			rows = append(rows, projectRow{name: c.Project, notInConfig: true, count: c, now: v.opts.Now})
+		}
+	}
 	v.list.SetRows(rows)
+	v.selectWanted()
 	switch {
 	case !v.cfgRead:
 		v.list.Empty = "Reading the config…"
@@ -587,7 +643,7 @@ func (v *ProjectsView) above(width, _ int) string {
 		out = append(out, b...)
 		out = append(out, "")
 	}
-	if len(v.projects()) == 0 {
+	if v.list.Len() == 0 {
 		// Nothing follows: drop the gap the list would have had.
 		out = out[:len(out)-1]
 	}
@@ -650,6 +706,10 @@ func (v *ProjectsView) configErrorLines(width int) []string {
 }
 
 func (v *ProjectsView) noProjectLines(width int) []string {
+	if v.list.Len() > 0 {
+		// Leave the room to the sessions of the projects taken out.
+		return wrapItem("", "No projects in "+v.ConfigFile()+". Press e to add one in your editor ("+v.editorName()+").", width)
+	}
 	lines := wrapItem("", "No projects yet. Add one to "+v.ConfigFile()+", such as:", width)
 	lines = append(lines, "")
 	for _, l := range strings.Split(config.ExampleProject, "\n") {
@@ -684,11 +744,13 @@ func wrapItem(lead, text string, width int) []string {
 
 // projectRow is one project in the list: its name and repos, and its
 // counts of working, blocked (with failed), ready for review and backlog
-// (FR-002).
+// (FR-002). A project that isn't in the config has only its sessions' counts:
+// Focus knows neither its repos nor its backlog.
 type projectRow struct {
-	name  string
-	repos int
-	count core.ProjectCount
+	name        string
+	repos       int
+	notInConfig bool
+	count       core.ProjectCount
 	// refresh is the backlog's freshness; fetched is false while no fetch
 	// has been recorded, so the backlog is still loading.
 	refresh store.Refresh
@@ -705,7 +767,10 @@ func (r projectRow) Text() string { return r.name }
 // counts on a second line otherwise; a stale backlog adds a line with its
 // error.
 func (r projectRow) Render(width int, selected bool) string {
-	left := r.name + "  " + styles.muted.Render(plural(r.repos, "repo"))
+	left := r.name
+	if !r.notInConfig {
+		left += "  " + styles.muted.Render(plural(r.repos, "repo"))
+	}
 	right := r.countsText()
 	var lines []string
 	if gap := width - lipgloss.Width(left) - lipgloss.Width(right); gap >= 2 {
@@ -739,10 +804,13 @@ func (r projectRow) countsText() string {
 		review = styles.review
 	}
 	sep := styles.muted.Render(" · ")
-	return working.Render(fmt.Sprintf("Working %d", c.Working)) + sep +
+	text := working.Render(fmt.Sprintf("Working %d", c.Working)) + sep +
 		blocked.Render(c.BlockedText()) + sep +
-		review.Render(fmt.Sprintf("Review %d", c.Review)) + sep +
-		r.backlogText()
+		review.Render(fmt.Sprintf("Review %d", c.Review))
+	if r.notInConfig {
+		return text
+	}
+	return text + sep + r.backlogText()
 }
 
 // backlogText is the backlog count, "loading" before the first fetch, and

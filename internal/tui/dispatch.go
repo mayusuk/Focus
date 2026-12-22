@@ -65,7 +65,9 @@ type (
 func (v *ProjectView) SetConfig(cfg *config.Config, err error) {
 	v.cfg, v.cfgErr = cfg, err
 	if v.loaded {
-		v.setRows() // a ticket group's sessions go by the config's repo order
+		// A ticket group's sessions go by the config's repo order, and a
+		// project that left the config has no backlog.
+		v.setRows()
 	}
 }
 
@@ -156,11 +158,16 @@ func (v *ProjectView) dispatchAgain(m *Model) tea.Cmd {
 }
 
 // askAgain asks before it opens the picker for a second session on session
-// sd's ticket.
+// sd's ticket. Without the project's config a yes could dispatch nothing, so
+// it says why instead of asking.
 func (v *ProjectView) askAgain(m *Model, sd sessionData) tea.Cmd {
 	s := sd.session
 	if s.TicketNumber == 0 {
 		m.Inform("This session has no ticket to dispatch again")
+		return nil
+	}
+	if _, err := v.configProject(); err != nil {
+		m.Fail(err.Error())
 		return nil
 	}
 	title := s.TicketTitle

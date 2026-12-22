@@ -816,12 +816,19 @@ func TestDispatchWithoutConfigOrDispatcher(t *testing.T) {
 		p.keys("d")
 		waitMessage(p, "Focus can't dispatch while the config has problems")
 	})
-	t.Run("project gone", func(t *testing.T) {
-		p, v, _ := startDispatch(t, dispatchSetup{status: readyClaude, cfg: &config.Config{}})
-		selectRow(p, v, "ticket:acme/api#3")
-		p.keys("d")
-		waitMessage(p, `the config has no project called "api" any more`)
-	})
+	// Its backlog doesn't show, but a finished session's row does: there the
+	// refusal comes before the dispatch-again question.
+	for _, key := range []string{"d", "ctrl+d"} {
+		t.Run("project gone, "+key, func(t *testing.T) {
+			p, v, _ := startDispatch(t, dispatchSetup{status: readyClaude, cfg: &config.Config{}, sessions: peekStates()})
+			selectRow(p, v, "session:stopped")
+			p.keys(key)
+			waitMessage(p, `the config has no project called "api" any more`)
+			if s := p.screen(); strings.Contains(s, AgainQuestion) {
+				t.Errorf("asks to dispatch again in a project that can't:\n%s", s)
+			}
+		})
+	}
 	t.Run("no dispatcher", func(t *testing.T) {
 		st := newStore(t)
 		seedBacklog(t, st, tNow.Add(-time.Minute))

@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────╮
+│ Sessions                                                                                     ││ Peek                                                         │
+│   Needs you (2)                                                                              ││ Enter peeks at the selected session: its latest output, or   │
+│ › ◆ Blocked: question 10m  #101   acme/old  focus                                            ││ the question or permission it waits on.                      │
+│     Asks:                                                                                    ││                                                              │
+│   ✗ Failed 5m              #102   acme/old  focus                                            ││                                                              │
+│     Exited                                                                                   ││                                                              │
+│   Ready for review (1)                                                                       ││                                                              │
+│   ● Ready for review       #103   acme/old  focus                                            ││                                                              │
+│   Backlog                                                                                    ││                                                              │
+│   This project isn't in the config, so it has no backlog here. Its sessions work as usual.   ││                                                              │
+│                                                                                              ││                                                              │
+│                                                                                              ││                                                              │
+│                                                                                              ││                                                              │
+│                                                                                              ││                                                              │
+│                                                                                              ││                                                              │
+│                                                                                              ││                                                              │
+│                                                                                              ││                                                              │
+│                                                                                              ││                                                              │
+│                                                                                              ││                                                              │
+│                                                                                              ││                                                              │
+│                                                                                              ││                                                              │
+│                                                                                              ││                                                              │
+│                                                                                              ││                                                              │
+│                                                                                              ││                                                              │
+│                                                                                              ││                                                              │
+│                                                                                              ││                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────╯
+Enter peek  r reply  a attach  s stop  m mark done  D diff  b next blocked  j down  k up  / search  z zoom  Esc back  : command
+ NORMAL  Projects › old                                                                                                          Blocked 2 (1 failed) · Review 1

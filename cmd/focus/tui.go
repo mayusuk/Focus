@@ -72,9 +72,16 @@ func (a *app) openTUI(session string) int {
 	// The Projects view reads the config; a dispatch takes the one it last
 	// read.
 	cfgs := &lastConfig{}
+	// One set of drivers serves the poller, the picker, dispatch and steering.
+	drivers := a.drivers(cfgs.get)
+	// The poller runs while the TUI does. It polls the projects the Projects
+	// view last read, and the Project view's refresh asks it for the tickets
+	// now.
+	poll := a.newPoller(paths, st, drivers)
 	projects := tui.NewProjectsView(tui.ProjectsOptions{
 		Dir:        paths.Dir,
 		LoadConfig: cfgs.load,
+		Configured: poll.SetProjects,
 		Doctor: func(ctx context.Context, cfg *config.Config, cfgErr error, notice func(string)) ([]core.Check, error) {
 			in := a.doctorConfig(paths.Config(), cfg, cfgErr, func(ctx context.Context, agent string) (bool, error) {
 				return core.HooksSeen(ctx, st, agent)
@@ -85,13 +92,8 @@ func (a *app) openTUI(session string) int {
 		HookOffers: a.hookOffers,
 		Getenv:     a.getenv,
 	})
-	// One set of drivers serves the poller, the picker, dispatch and steering.
-	drivers := a.drivers(cfgs.get)
-	// The poller runs while the TUI does, and the Project view's refresh
-	// asks it for the tickets now. The Project view dispatches through
-	// core.Dispatcher, to the agents the picker checks.
-	poll := a.newPoller(paths, st, drivers)
-	// The peek panel steers sessions and reads their panes the same way,
+	// The Project view dispatches through core.Dispatcher, to the agents the
+	// picker checks. The peek panel steers sessions and reads their panes the same way,
 	// and a attaches to them in this window.
 	steer := a.newTUISteer(paths, st, drivers, cfgs.get)
 	project := tui.NewProjectView(tui.ProjectOptions{

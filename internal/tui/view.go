@@ -57,6 +57,14 @@ type ProjectShower interface {
 	ShowProject(name string)
 }
 
+// ProjectNamer is a view that knows the project it shows, and
+// ProjectSelector one that lists projects. Going back from the first to the
+// second selects that project, however the developer came to it.
+type (
+	ProjectNamer    interface{ Project() string }
+	ProjectSelector interface{ SelectProject(name string) }
+)
+
 // SessionSelector is a view with a selected session, such as the Project
 // view, whose D opens the Diff view on it.
 type SessionSelector interface {
