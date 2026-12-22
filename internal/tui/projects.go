@@ -23,6 +23,9 @@ import (
 // DoctorTimeout bounds one run of the checks from the Projects view.
 const DoctorTimeout = time.Minute
 
+// checkingText is the message when the developer asks for the checks.
+const checkingText = "Checking what Focus needs…"
+
 // ProjectsOptions configures the Projects view.
 type ProjectsOptions struct {
 	// Dir is the data directory, which holds config.toml.
@@ -62,8 +65,6 @@ type ProjectsView struct {
 	checks   []core.Check
 	checking bool
 	asked    bool
-	// notice is what the running checks said last, until they are done.
-	notice string
 	// showWarnings lists the checks' warnings, and those skipped, even when
 	// nothing is missing: the developer asked for the checks, so they see all
 	// that came back, such as the step to trust Codex's hooks. It ends when the
@@ -219,16 +220,16 @@ func (v *ProjectsView) Receive(m *Model, msg tea.Msg) tea.Cmd {
 		}
 	case doctorNotice:
 		if v.checking {
-			v.notice = string(msg)
-			m.Inform(v.notice)
+			if text, _ := m.Message(); text == checkingText {
+				// The notice says more. Any other message keeps its time.
+				m.Inform("")
+			}
+			m.Stand(string(msg))
 		}
 	case doctorDone:
 		v.checking = false
-		if text, _ := m.Message(); v.notice != "" && text == v.notice {
-			// It has been answered, or macOS had nothing to ask.
-			m.Inform("")
-		}
-		v.notice = ""
+		// The notice has been answered, or macOS had nothing to ask.
+		m.Stand("")
 		if msg.err != nil {
 			m.Fail("Couldn't finish the checks: " + msg.err.Error())
 			v.asked = false
@@ -453,7 +454,7 @@ func (v *ProjectsView) runDoctor(m *Model) tea.Cmd {
 	}
 	v.checking, v.asked = true, true
 	v.hookNotes = nil
-	m.Inform("Checking what Focus needs…")
+	m.Inform(checkingText)
 	return v.loadConfig(true)
 }
 

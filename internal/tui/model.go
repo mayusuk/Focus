@@ -105,6 +105,8 @@ type Model struct {
 	query string
 
 	msg message
+	// standing is the line shown when there is no message (Stand).
+	standing string
 
 	counts    core.Totals
 	countsErr error
@@ -212,8 +214,18 @@ func (m *Model) Mode() Mode { return m.mode }
 // Counts returns the counts as last read.
 func (m *Model) Counts() core.Totals { return m.counts }
 
-// Message returns the status line's message, and whether it is an error.
-func (m *Model) Message() (string, bool) { return m.msg.text, m.msg.failure }
+// Message returns the status line's message, and whether it is an error: the
+// last one from Inform or Fail while it shows, and the standing line otherwise.
+func (m *Model) Message() (string, bool) {
+	if m.msg.text == "" {
+		return m.standing, false
+	}
+	return m.msg.text, m.msg.failure
+}
+
+// Stand sets the line that shows whenever no message does, for as long as what
+// it describes goes on; "" ends it. It neither replaces a message nor expires.
+func (m *Model) Stand(text string) { m.standing = text }
 
 // Inform shows a confirmation in the status line.
 func (m *Model) Inform(text string) { m.msg = message{text: text, until: m.now().Add(m.msgFor)} }
@@ -765,12 +777,12 @@ func (m *Model) renderStatus() string {
 		crumb = append(crumb, m.views[id].Title())
 	}
 	left := badge.Render(" "+m.mode.String()+" ") + " " + strings.Join(crumb, " › ")
-	if m.msg.text != "" {
+	if text, failure := m.Message(); text != "" {
 		style := styles.info
-		if m.msg.failure {
+		if failure {
 			style = styles.failure
 		}
-		left += "  " + style.Render(m.msg.text)
+		left += "  " + style.Render(text)
 	}
 	right := m.countsText()
 	if len(m.pending) > 0 {

@@ -374,6 +374,116 @@ func TestDoctorNoticeShowsWhileChecking(t *testing.T) {
 	p.waitFor(5*time.Second, "the outcome", says("Everything Focus needs is in place"))
 }
 
+// checkingModel returns a Model whose Projects view is running its checks,
+// and a function that moves its clock on and lets the watch tick. Nothing runs
+// its commands, so the test sends what the checks find.
+func checkingModel(t *testing.T) (*Model, func(time.Duration)) {
+	t.Helper()
+	now := tNow
+	d := &fakeDoctor{results: [][]core.Check{allOK}}
+	v := NewProjectsView(ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1), Doctor: d.run,
+		Now: func() time.Time { return tNow }, Getenv: func(string) string { return "" }})
+	m := newModel(t, Options{Views: Views(v, NewProjectView(ProjectOptions{}), nil), Now: func() time.Time { return now }})
+	m.Update(tea.WindowSizeMsg{Width: 160, Height: 24})
+	m.Update(v.loadConfig(true)())
+	if !v.checking {
+		t.Fatal("the checks aren't running")
+	}
+	return m, func(d time.Duration) {
+		now = now.Add(d)
+		m.Update(watchTick{})
+	}
+}
+
+// TestDoctorNoticeKeepsOtherMessages: the notice waits behind a message that
+// is showing, such as why a click on a notification opened nothing, and the
+// end of the checks doesn't take that message away.
+func TestDoctorNoticeKeepsOtherMessages(t *testing.T) {
+	const notice = "Checking whether Focus may control iTerm2: macOS may ask you to allow it"
+	for name, tc := range map[string]struct {
+		show    func(m *Model)
+		text    string
+		failure bool
+		lasts   time.Duration
+	}{
+		"a click on a session that is gone": {func(m *Model) { m.Update(readDone{asked: []asked{{session: "s1"}}}) },
+			"Session s1 no longer exists", true, MessageFor},
+		"a notice from focus open": {func(m *Model) { m.Update(readDone{asked: []asked{{notice: "Allow Automation"}}}) },
+			"Allow Automation", true, NoticeFor},
+		"a confirmation": {func(m *Model) { m.Inform("Done") }, "Done", false, MessageFor},
+	} {
+		// The message comes before the notice, or while it stands.
+		for _, first := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, message first %v", name, first), func(t *testing.T) {
+				m, advance := checkingModel(t)
+				want := func(when, text string, failure bool) {
+					t.Helper()
+					if got, failed := m.Message(); got != text || failed != failure {
+						t.Errorf("%s: message %q (failure %v), want %q (%v)", when, got, failed, text, failure)
+					}
+				}
+				if first {
+					tc.show(m)
+					m.Update(doctorNotice(notice))
+				} else {
+					m.Update(doctorNotice(notice))
+					tc.show(m)
+				}
+				want("with the notice", tc.text, tc.failure)
+				advance(tc.lasts - time.Second)
+				want("just before it expires", tc.text, tc.failure)
+
+				m.Update(doctorDone{checks: allOK})
+				want("after the checks", tc.text, tc.failure)
+				advance(time.Second)
+				want("once it expires", "", false)
+			})
+		}
+	}
+}
+
+// TestDoctorNoticeStandsUntilTheChecksEnd: the notice outlasts MessageFor,
+// since a check can wait core.DoctorTimeout for the developer's answer, and it
+// comes back once a message over it expires.
+func TestDoctorNoticeStandsUntilTheChecksEnd(t *testing.T) {
+	const notice = "Checking whether Focus may control iTerm2: macOS may ask you to allow it"
+	for name, tc := range map[string]struct {
+		end  doctorDone
+		says string
+	}{
+		"done":   {doctorDone{checks: allOK}, ""},
+		"failed": {doctorDone{err: errors.New("no luck")}, "Couldn't finish the checks: no luck"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, advance := checkingModel(t)
+			shows := func(when string) {
+				t.Helper()
+				if line := ansi.Strip(m.renderStatus()); !strings.Contains(line, notice) {
+					t.Errorf("%s: the status line is %q, want the notice", when, line)
+				}
+			}
+			m.Update(doctorNotice(notice))
+			shows("at first")
+			advance(core.DoctorTimeout)
+			shows("after the longest check")
+			m.Fail("Something else")
+			advance(MessageFor)
+			shows("after another message")
+
+			m.Update(tc.end)
+			if got, _ := m.Message(); got != tc.says {
+				t.Errorf("after the checks: message %q, want %q", got, tc.says)
+			}
+			advance(MessageFor)
+			// A notice that arrives after its checks says nothing.
+			m.Update(doctorNotice(notice))
+			if got, _ := m.Message(); got != "" {
+				t.Errorf("the notice shows after the checks: %q", got)
+			}
+		})
+	}
+}
+
 // TestSkippedChecksShowOnlyWhenAskedFor: a check that was skipped is no
 // problem at start, and D says why it was.
 func TestSkippedChecksShowOnlyWhenAskedFor(t *testing.T) {
