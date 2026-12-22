@@ -22,8 +22,10 @@ concurrency:
 jobs:
   test:
     name: test
-    # Focus targets macOS (plan.md, Platforms). The repo is public, so macOS minutes are free.
-    runs-on: macos-latest
+    # Focus targets macOS (plan.md, Platforms). The job runs where the repo variable
+    # MACOS_RUNS_ON points (a JSON runs-on value: the self-hosted Tart runner, see
+    # mayusuk/agent-loop docs/SELF-HOSTED-RUNNER.md), else on GitHub's macos-latest.
+    runs-on: ${{ fromJSON(vars.MACOS_RUNS_ON || '"macos-latest"') }}
     # A pull request that changes test/e2e stress-runs it too (owner, #63).
     timeout-minutes: 45
     steps:
