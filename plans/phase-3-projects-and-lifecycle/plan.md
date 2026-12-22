@@ -1,0 +1,95 @@
+# Phase 3 · Projects and lifecycle
+
+This plan covers the next part of the source of truth that no plan covers yet: **Phase 3 · Projects and lifecycle** in `specs/001-focus-v1/plan.md`, under Delivery phases. Phase 1 (`plans/phase-1-core-loop/`) is built. Phase 2 (`plans/phase-2-codex-and-notifications/`) is planned and nearly built: #143, #144, #146 and #147 are still open.
+
+## Goal
+
+| Story | What the developer can do at the end of Phase 3 |
+| --- | --- |
+| US13 · Resume and clean up sessions | Resume a Failed or Stopped session in its own worktree with its earlier conversation, also after the Mac restarts; archive a session and find it on the Archived page; remove a session with its worktree and local branch; get a cleanup offer when a session becomes Done; never lose uncommitted work, and be asked before unpushed commits go |
+| US10 · Work one ticket across repositories | Pick several of the project's repositories at dispatch and get one session in each, shown as one grouped row with the group's state |
+| US6 · Move between projects | See every project with its counts, see blocked sessions of other projects in the status line, and reach them with the jump key |
+
+Phase 3 is done when two projects, one spanning two repos, work end to end (plan.md, Delivery phases).
+
+The spec requirements in scope are FR-040 and FR-046 to FR-049, the "MAY add others" of FR-007, and the group clause of FR-014. FR-002, FR-015 and FR-038 are built, and get tests and gap fixes.
+
+## Before this phase starts
+
+Only the owner can do these.
+
+- **Phase 2's open issues.** Three tasks here build on them: `tui-repo-picker` on #143, `tui-group-rows` on #144, and `phase-3-acceptance` on #147. #143, #144 and #146 have pull requests open (#161, #160 and #162). #146 is labelled `needs-owner`: agent-loop asks there about a cancelled CI run. No task here needs #146, but Phase 2 can't finish without it.
+- **Issue #132 ("Fixes #N" names the wrong issue): don't mark it `ready`.** The task `workflow-ticket-ref` builds it, and its pull request closes #132. It changes plan.md's example workflow (Configuration), so please accept decision 13 into plan.md.
+- **Issue #131 (`spec`): rule on D4** (a session's ticket repo can differ from the repo it works in). All of US10 rests on it. If you reject it, `group-dispatch-core`, `tui-repo-picker` and `workflow-ticket-ref` change. Its other entries don't change this plan.
+- **Follow-ups #153 and #157 (findings left open on the Codex driver and on the front state): mark them `ready`.** #153 first, since resume runs the Codex driver. The run that wrote this plan could not read the findings themselves, only the issues, so no task depends on them; add a dependency if one of them touches `ResumeCommand`.
+- **Try resuming with a prompt by hand,** in a scratch folder: `claude --resume <id> "go on"` and `codex resume <id> "go on"`. Decision 1 relies on both. `claude --help` lists a prompt argument beside `--resume`; Codex could not be checked, since the Codex on the planning machine doesn't start. If one refuses the prompt, `resume-core` starts that agent without one, and the developer replies once it is up.
+- **Unticked manual checks this phase relies on:**
+  - `docs/release-check-phase-1.md`: none of its boxes is ticked. SC-006 (your checkout is untouched) and SC-007 (sessions outlive Focus) matter most here. If either fails, fix it before `workspace-remove` and `resume-core`.
+  - `spikes/r1-permission-hold`, for both agents: a resumed session holds permission requests the same way. If it fails for Codex, the fix is Phase 2's (its decision 5), and nothing here changes.
+  - `spikes/r2-ctrl-c-detach`, in both terminals: attaching to a resumed session works as for any other. A failure changes nothing here.
+  - R3, R4 and R5 don't affect this phase.
+
+## Approach
+
+- **Resume first.** A crashed or restarted session is what the developer needs back most, and it depends on nothing. Both drivers already have `ResumeCommand`, the rules already read `KindResume`, and the start-up check already turns a pane lost in a restart into Stopped. What is missing is the command that ties them together, and its key.
+- **The guards live in `internal/workspace`, below every caller.** `Remove` is a stub today. It checks for itself and never passes `--force` to git, so no caller can delete uncommitted work by leaving out a check. Core decides what to ask and when to stop the agent; the TUI only asks.
+- **A group is a shared `group_id`, not a new table.** The column and `rules.GroupState` exist. Each session keeps its own state, worktree, branch and pull request, and everything that works on a session keeps working on it.
+- **US6 is mostly built.** Its task adds the tests that prove it, and fixes the gaps found while planning (decision 18).
+- **Test as plan.md, Testing strategy, says.** Removal is tested on real git repositories in temporary folders, so those tests run in `scripts/check.sh --unit`. Anything with tmux runs in CI.
+- **Close with an acceptance task:** end-to-end tests of the "Done when", and `docs/release-check-phase-3.md` for the owner's Mac and real agents.
+
+## Tasks
+
+| Key | What | Depends on |
+| --- | --- | --- |
+| `resume-core` | Resume a Stopped or Failed session in its worktree, with an optional prompt, or start it again when there is no conversation to go back to | — |
+| `tui-resume` | The resume key, its question and hints, and the messages that now point to it | resume-core |
+| `workspace-remove` | Guarded removal of a worktree and its local branch in `internal/workspace` | — |
+| `lifecycle-core` | Archive, bring back, remove and clean up in `internal/core` and the store | workspace-remove |
+| `tui-lifecycle` | The keys and questions for those, the Archived page, and the offer when a session becomes Done | lifecycle-core |
+| `workflow-ticket-ref` | #132: the prompt names the right ticket from another repo, and several pull requests don't close it early | — |
+| `group-dispatch-core` | One dispatch into several repos, one session each, and what happens when some don't start | resume-core, workflow-ticket-ref |
+| `tui-repo-picker` | Choose several repos in the dispatch picker | group-dispatch-core, #143 |
+| `tui-group-rows` | A ticket group as one row in its group state, opened to its sessions; grouped sessions named by repo | #144 |
+| `project-switching` | US6's tests, and the gaps in moving between projects | — |
+| `phase-3-acceptance` | End-to-end tests for the "Done when", and the owner's release check | all of the above, #147 |
+
+`resume-core`, `workspace-remove`, `workflow-ticket-ref` and `project-switching` can start at once.
+
+## Decisions the source of truth leaves open
+
+These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
+
+### Resume
+
+1. **Resume takes an optional prompt.** An agent that crashed mid-turn comes back idle at its prompt, so the developer nearly always has something to tell it. The resume question has a text field: with text, the agent resumes on it as a prompt (a new prompt mark, Working at once); empty, it just comes back. The text goes on the agent's command line, not through a paste, which could arrive before the agent's screen is up.
+2. **Resumed with no prompt, a session shows Blocked: unclear** (rule 11, since a resume starts the rules again and no event has come yet), with the hint "Resumed with its earlier conversation: tell it what to do next". No rule and no hook is added for it.
+3. **No conversation to go back to** (check first). Focus has none when it never learned the agent's session ID, or no hook event ever came from the agent, such as when it never started. Resume then says so and offers to start the agent again in the same worktree with the ticket's first prompt. It never does that without asking, since the agent may have worked without its hooks and would start over.
+
+### Remove, clean up and archive
+
+4. **A removal that would lose uncommitted work does nothing at all** (check first). FR-048 keeps the worktree; the session stays too, so its worktree is never left behind with nothing pointing to it. The message counts the files, and names archive as the way to put the session out of sight.
+5. **What counts as uncommitted work:** staged, unstaged and untracked files, commits on no branch (a detached HEAD), and a merge, rebase, cherry-pick or bisect in progress. Files git ignores, such as `node_modules` or `.env`, don't block a removal, since nearly every worktree has some; the question says they go too. Stashes belong to the repository and survive.
+6. **What counts as unpushed** (check first). A commit on the branch that is on no remote branch, not in the base branch, and not in the pull request's head once that pull request merged. So a squash-merged branch that GitHub deleted goes without a second question. When origin can't be reached, Focus asks. The question gives the number of commits, and a no keeps the branch while the worktree goes, so the commits stay in the repository.
+7. **Clean up and remove are different.** Clean up works on a Done session: its worktree and local branch go, and the session stays in the list as Done (J5.6, FR-049). Remove works in any state: the worktree, the branch, and the session's row and history go, and an open ticket returns to the backlog. Both stop an agent that still runs, but only after the guard has passed, and check again once it has stopped.
+8. **The offer never interrupts.** After `m` (mark done), Focus asks at once. A merge is noticed by polling, perhaps while the developer is typing, so then the status line says the session is Done and which key cleans it up, and the row's hints keep offering it. Declining stores nothing: the session stays Done, and the key still works.
+9. **Archiving a session whose agent runs asks first, then stops the agent.** An archived session is in no list and no count, so an agent left running there could wait on the developer unseen. A Done session stays Done; any other shows as Stopped on the Archived page.
+10. **An archived session can be brought back** with the same key, on the Archived page. The spec has no such action, but without it one slip would lose sight of a session. There, peek, diff and remove work as well; resume, reply and attach need it back first.
+11. **Keys:** `u` resume, `c` clean up, `A` archive or bring back, `X` remove. The prototype used `R` for resume, but `R` already refreshes the backlog. All are actions in the registry, so Phase 4's keymap can move them.
+
+### One ticket, several repositories
+
+12. **When some sessions of a group don't start** (check first). The ones that started keep running. Each repo that failed gets a session too, shown as Failed with its error, so the group shows Failed (or Blocked) rather than looking complete, and resume tries that repo again, making its worktree if there is none. If nothing started and no worktree was made, nothing is stored and the ticket stays in the backlog, as for a single dispatch today.
+13. **How pull requests name the ticket (#132)** (check first, with #132). One session's pull request says `Fixes #7`, or `Fixes acme/web#7` from another repo. In a group, every one says `Part of acme/web#7`, which closes nothing, because GitHub would otherwise close the ticket when the first pull request merges. The developer closes the ticket once all have merged, since Focus never writes to the tracker (FR-006); the group's panel says so when it is Done with its ticket open. The same form is used when the ticket already has an unarchived session in another repo.
+14. **Agents in a group are told so.** Focus adds a short paragraph after the workflow's prompt: which repo this session works in, which others have sessions of their own, and how to name the ticket. It is added for custom workflows as well, whose "Fixes #…" would otherwise close the ticket.
+15. **The grouped row** (check first). A group is one row, placed by its group state (FR-014), with a second line that gives each repo's own state. Enter opens it to show its sessions beneath it, and closes it again. Every session key works on those rows as usual. On the group's own row, the session keys say to open it first, rather than guess which session is meant. `b` and a notification click open the group and land on the session.
+16. **A Stopped session keeps its group at Working.** FR-040 lists Blocked, Failed, Ready for review and Done, and "until then it is Working", so a group with one Stopped and one Done session shows Working though nothing runs. This plan follows the spec and shows each session's state on the second line. A Stopped group state would be a spec change; please say if you want it.
+17. **What makes a group:** one dispatch into several repos. Dispatching a ticket again makes a session, or a group, of its own. An archived or removed session leaves its group, and a group with one session left shows as a plain row. Counts stay counts of sessions, not of groups (FR-015).
+
+### Moving between projects
+
+18. **Gaps to fix in US6.** The poller reads the config once, so a project added while Focus runs shows "Backlog loading" until a restart, against J0.5; it takes the new config instead. Sessions of a project renamed in or taken out of the config count in the status line but have no row; they get one, under "Not in the config". Going back to the Projects view selects the project the developer was in, also after a jump.
+
+## Left to later phases
+
+Phase 4: the editor at a line (US7), outside sessions (US8), the help overlay and keymap file (US11), workflow starts (US14) and the Homebrew tap. Not in version 1: one session across several repos (spec.md, Must revisit), adding a repo to a group after its dispatch, and closing tickets from Focus.
