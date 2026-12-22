@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -251,6 +252,93 @@ func TestRemoveRefusesUncommittedWork(t *testing.T) {
 	}
 }
 
+// sameSecondEdit commits README.md in the worktree, runs mark, and then
+// changes the file to other text of the same size, with the times it and the
+// index had. Only git's rule for a file as new as its index can tell that it
+// changed.
+func sameSecondEdit(t *testing.T, w Worktree, mark func()) {
+	t.Helper()
+	readme := filepath.Join(w.Path, "README.md")
+	index := filepath.Join(runGit(t, w.Path, "rev-parse", "--absolute-git-dir"), "index")
+	at := time.Now().Add(-time.Minute).Truncate(time.Second)
+	setTime := func(path string) {
+		t.Helper()
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The change time can't be set, so git is told to leave it out.
+	runGit(t, w.Path, "config", "core.trustctime", "false")
+	writeFile(t, readme, "# AAAA\n")
+	setTime(readme)
+	runGit(t, w.Path, "commit", "--quiet", "-am", "AAAA")
+	mark()
+	writeFile(t, readme, "# BBBB\n")
+	setTime(readme)
+	setTime(index)
+}
+
+func TestRemoveSeesAnEditInTheSecondOfTheCommit(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ name, flag, file string }{
+		{"assume-unchanged", "--assume-unchanged", "README.md"},
+		{"skip-worktree", "--skip-worktree", "README.md"},
+		{"another file is marked", "--assume-unchanged", "main.go"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newRemoveFixture(t)
+			w := f.create("pr-#42")
+			sameSecondEdit(t, w, func() { runGit(t, w.Path, "update-index", tt.flag, tt.file) })
+			done, err := f.g.Remove(w, false, RemoveOptions{})
+			var ue *UncommittedError
+			if !errors.As(err, &ue) || !slices.Equal(ue.Check.Uncommitted, []string{"README.md"}) {
+				t.Errorf("Remove = %+v, %v; want an UncommittedError naming README.md", done, err)
+			}
+			if !exists(filepath.Join(w.Path, "README.md")) {
+				t.Error("the edit is gone")
+			}
+		})
+	}
+}
+
+// TestRemoveRefusesAFolderGitCantRead: git only warns about one, and would
+// delete the rest of the worktree before failing on it.
+func TestRemoveRefusesAFolderGitCantRead(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root can read every folder")
+	}
+	for name, dir := range map[string]string{"untracked": "secret", "ignored": "secret.log"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newRemoveFixture(t)
+			w := f.create("pr-#42")
+			secret := filepath.Join(w.Path, dir)
+			writeFile(t, filepath.Join(secret, "data.txt"), "x\n")
+			before := f.state(w)
+			if err := os.Chmod(secret, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(secret, 0o755) })
+			_, checkErr := f.g.CheckRemoval(w, "")
+			_, removeErr := f.g.Remove(w, true, RemoveOptions{})
+			for call, err := range map[string]error{"CheckRemoval": checkErr, "Remove": removeErr} {
+				var ne *NotRemovableError
+				if !errors.As(err, &ne) || !strings.Contains(ne.Reason, dir) {
+					t.Errorf("%s = %v; want a NotRemovableError naming %s", call, err, dir)
+				}
+			}
+			if err := os.Chmod(secret, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if after := f.state(w); after != before {
+				t.Errorf("a refused Remove changed something.\nbefore:\n%s\n\nafter:\n%s", before, after)
+			}
+		})
+	}
+}
+
 // TestRemoveSeesAFileWrittenAfterItsCheck: git's own check is the second
 // guard, also when the developer's config hides untracked files from it.
 func TestRemoveSeesAFileWrittenAfterItsCheck(t *testing.T) {
@@ -395,6 +483,23 @@ func TestCheckRemovalCountsUnpushedCommits(t *testing.T) {
 			runGit(t, f.other, "push", "--quiet", "--force", "origin", "main:refs/heads/pr-#42")
 			return w, ""
 		}, 1},
+		{"pushed under another name, reset there", func(t *testing.T, f *fixture) (Worktree, string) {
+			w := f.create("pr-#42")
+			commit(t, w.Path, "a.go", "package a\n")
+			commit(t, w.Path, "b.go", "package b\n")
+			runGit(t, w.Path, "push", "--quiet", "origin", "HEAD:refs/heads/feature/x")
+			runGit(t, f.other, "push", "--quiet", "--force", "origin", "main:refs/heads/feature/x")
+			return w, ""
+		}, 2},
+		{"pushed under another name, reset there to the first commit", func(t *testing.T, f *fixture) (Worktree, string) {
+			w := f.create("pr-#42")
+			first := commit(t, w.Path, "a.go", "package a\n")
+			commit(t, w.Path, "b.go", "package b\n")
+			runGit(t, w.Path, "push", "--quiet", "origin", "HEAD:refs/heads/feature/x")
+			runGit(t, f.other, "fetch", "--quiet", "origin")
+			runGit(t, f.other, "push", "--quiet", "--force", "origin", first+":refs/heads/feature/x")
+			return w, ""
+		}, 1},
 		{"no origin", func(t *testing.T, f *fixture) (Worktree, string) {
 			runGit(t, f.dev, "remote", "remove", "origin")
 			w := f.create("pr-#42")
@@ -417,6 +522,16 @@ func TestCheckRemovalCountsUnpushedCommits(t *testing.T) {
 			w := f.create("pr-#42")
 			commit(t, w.Path, "a.go", "package a\n")
 			runGit(t, w.Path, "push", "--quiet", "--set-upstream", "origin", "HEAD:refs/heads/feature/x")
+			return w, ""
+		}, 0},
+		{"pushed under another name, which has moved on", func(t *testing.T, f *fixture) (Worktree, string) {
+			w := f.create("pr-#42")
+			commit(t, w.Path, "a.go", "package a\n")
+			runGit(t, w.Path, "push", "--quiet", "origin", "HEAD:refs/heads/feature/x")
+			runGit(t, f.other, "fetch", "--quiet", "origin")
+			runGit(t, f.other, "checkout", "--quiet", "-b", "x", "origin/feature/x")
+			commit(t, f.other, "b.go", "package b\n")
+			runGit(t, f.other, "push", "--quiet", "origin", "HEAD:refs/heads/feature/x")
 			return w, ""
 		}, 0},
 		{"no commits of its own", func(t *testing.T, f *fixture) (Worktree, string) {
@@ -509,6 +624,17 @@ func TestCheckRemovalCantTell(t *testing.T) {
 			c := f.check(w, tt.head)
 			if took := time.Since(start); took > 25*time.Second { // the slow origin sleeps 30
 				t.Errorf("the check took %v", took)
+			}
+			if f.g.FetchTimeout > 0 {
+				// The error names the time the call was given: what was left of
+				// the configured timeout, never the default.
+				m := regexp.MustCompile(`deadline exceeded after ([0-9.]+[a-zµ]+)`).FindStringSubmatch(fmt.Sprint(c.CantTell))
+				if m == nil {
+					t.Fatalf("CantTell = %v; want it to say after how long", c.CantTell)
+				}
+				if d, err := time.ParseDuration(m[1]); err != nil || d <= 0 || d > f.g.FetchTimeout {
+					t.Errorf("the remote was given %s (%v); want at most %v", m[1], err, f.g.FetchTimeout)
+				}
 			}
 			if c.CantTell == nil || c.Pushed() || errors.Is(c.CantTell, ErrStale) != tt.stale {
 				t.Errorf("CantTell = %v, Pushed = %v; want that it can't tell (ErrStale: %v)", c.CantTell, c.Pushed(), tt.stale)
@@ -649,6 +775,10 @@ func TestRemoveRefusesOtherFolders(t *testing.T) {
 			symlink(t, filepath.Dir(f.dev), filepath.Join(f.root, "p"))
 			return filepath.Join(f.root, "p", "mine")
 		}, "symbolic link"},
+		{"their worktree, by .. after a link under Root", func(t *testing.T, f *fixture, w Worktree) string {
+			symlink(t, f.dev, filepath.Join(f.root, "link"))
+			return f.root + "/link/../mine"
+		}, ".. in it"},
 		{"another session's worktree, through a link", func(t *testing.T, f *fixture, w Worktree) string {
 			link := filepath.Join(f.root, "Demo-project", "api", "pr-7")
 			symlink(t, w.Path, link)

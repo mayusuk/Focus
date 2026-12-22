@@ -164,6 +164,13 @@ func (g *Git) run(dir string, timeout time.Duration, args ...string) ([]byte, er
 // runWith is run with extra environment variables, which win over the
 // process's own, and with stdin as git's standard input when it isn't nil.
 func (g *Git) runWith(dir string, timeout time.Duration, env []string, stdin []byte, args ...string) ([]byte, error) {
+	out, _, err := g.runWarn(dir, timeout, env, stdin, args...)
+	return out, err
+}
+
+// runWarn is runWith, and also returns what git printed on standard error,
+// which can hold warnings when it succeeds.
+func (g *Git) runWarn(dir string, timeout time.Duration, env []string, stdin []byte, args ...string) (stdout []byte, stderr string, err error) {
 	ctx := context.Background()
 	if timeout > 0 {
 		var cancel context.CancelFunc
@@ -182,14 +189,15 @@ func (g *Git) runWith(dir string, timeout time.Duration, env []string, stdin []b
 	cmd.WaitDelay = time.Second
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
-	err := cmd.Run()
+	err = cmd.Run()
+	stderr = strings.TrimSpace(errOut.String())
 	if err != nil {
 		if ctx.Err() != nil {
 			err = fmt.Errorf("%w after %v", ctx.Err(), timeout)
 		}
-		return out.Bytes(), &gitError{args: args, err: err, stderr: strings.TrimSpace(errOut.String())}
+		return out.Bytes(), stderr, &gitError{args: args, err: err, stderr: stderr}
 	}
-	return out.Bytes(), nil
+	return out.Bytes(), stderr, nil
 }
 
 // runString runs git and returns its output with the trailing newline cut.

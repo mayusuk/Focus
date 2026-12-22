@@ -207,6 +207,22 @@ func wrapGit(t *testing.T, pre string) (bin, log string) {
 // isAdd is shell code that is true when git's arguments include add.
 const isAdd = `case " $* " in *" add "*) true ;; *) false ;; esac`
 
+func TestDiffSeesAnEditInTheSecondOfTheCommit(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "main")
+	w := f.create("pr-#6")
+	sameSecondEdit(t, w, func() {})
+	index := filepath.Join(t.TempDir(), "index")
+	if err := f.g.untrackedIndex(w.Path, index); err != nil {
+		t.Fatal(err)
+	}
+	// Against HEAD, since the commit itself is in Diff's own output.
+	out, err := f.g.runWith(w.Path, 0, []string{"GIT_INDEX_FILE=" + index}, nil, "diff", "--name-only", "HEAD")
+	if err != nil || string(out) != "README.md\n" {
+		t.Errorf("git diff on the copy lists %q, %v; want README.md", out, err)
+	}
+}
+
 func TestDiffRunsAFewGitsForManyUntrackedFiles(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "main")

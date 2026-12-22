@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -325,7 +326,9 @@ func (g *Git) findTarget(w Worktree) (target *linkedTree, trees []linkedTree, er
 }
 
 // underRoot refuses a path that isn't below Root, or that is reached through
-// a symbolic link below it, which could lead to any other folder.
+// a symbolic link below it, which could lead to any other folder. It also
+// refuses a path with "..": after a link, the system takes that from where
+// the link leads, so the path can name another folder than its text says.
 func (g *Git) underRoot(path string) error {
 	refuse := func(format string, args ...any) error {
 		return &NotRemovableError{Path: path, Reason: fmt.Sprintf(format, args...)}
@@ -347,6 +350,9 @@ func (g *Git) underRoot(path string) error {
 			}
 			if through != "" {
 				return refuse("%s is a symbolic link", through)
+			}
+			if slices.Contains(strings.Split(path, string(filepath.Separator)), "..") {
+				return refuse("the path has .. in it")
 			}
 			return nil
 		}
