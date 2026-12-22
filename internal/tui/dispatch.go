@@ -519,7 +519,7 @@ func (pk *picker) submit(m *Model) tea.Cmd {
 		Ticket:  pk.ticket.id,
 		Agent:   pk.agentName(),
 		Model:   pk.model,
-		Repo:    pk.repos[pk.repo],
+		Repos:   []config.Repo{pk.repos[pk.repo]},
 		Note:    strings.TrimSpace(pk.note),
 		Again:   pk.again,
 	}

@@ -22,6 +22,9 @@ const (
 	// StartOverQuestion asks before the agent of a session with no earlier
 	// conversation starts again on its first prompt.
 	StartOverQuestion = "Focus can't continue %s's conversation. Start the agent again in the same worktree with its first prompt? [y/N] "
+	// StartInNewWorktreeQuestion is StartOverQuestion for a session whose
+	// dispatch got no worktree.
+	StartInNewWorktreeQuestion = "%s never got a worktree. Make one and start the agent in it with its first prompt? [y/N] "
 )
 
 // The panel's texts about resuming.
@@ -98,7 +101,11 @@ func (v *ProjectView) forgetOutput(id string) tea.Cmd {
 func (v *ProjectView) receiveResume(m *Model, msg resumeDone) tea.Cmd {
 	delete(v.resuming, msg.id)
 	cmds := []tea.Cmd{v.forgetOutput(msg.id), m.Reload()}
+	var warned *core.ResumeWarning
 	switch {
+	case errors.As(msg.err, &warned):
+		// It did start, so this is no failure, as with a dispatch's warnings.
+		m.Inform(fmt.Sprintf("Started %s in a new worktree with its first prompt. %s", msg.name, strings.Join(warned.Warnings, "; ")))
 	case msg.err == nil && msg.opts.StartOver:
 		m.Inform("Started " + msg.name + " again with its first prompt")
 	case msg.err == nil && msg.opts.Prompt != "":
@@ -122,8 +129,12 @@ func (v *ProjectView) receiveResume(m *Model, msg resumeDone) tea.Cmd {
 // askStartOver asks whether to start the agent again on its first prompt,
 // followed by the text already typed. Only y or yes is a yes.
 func (v *ProjectView) askStartOver(m *Model, msg resumeDone) tea.Cmd {
+	question := StartOverQuestion
+	if r, ok := v.selectedSession(); ok && core.NeverHadWorktree(r.sd.session) {
+		question = StartInNewWorktreeQuestion
+	}
 	return m.StartInput(Prompt{
-		Label: fmt.Sprintf(StartOverQuestion, msg.name),
+		Label: fmt.Sprintf(question, msg.name),
 		OnSubmit: func(m *Model, text string) tea.Cmd {
 			switch strings.ToLower(strings.TrimSpace(text)) {
 			case "y", "yes":
