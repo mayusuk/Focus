@@ -156,6 +156,11 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
     - **When only some repos start, the message begins with those that didn't and the first error,** then says where it started: the status line cuts off the end of a long message.
     - **The message leaves out the group's row** when a repo has no session stored, such as when nothing started and the ticket is back in the backlog.
 
+27. **The end-to-end tests (`phase-3-acceptance`).** These came up while building `test/e2e/projects_test.go`, `resume_test.go` and `lifecycle_test.go`.
+    - **A merge in the tests is GitHub's squash merge with the branch deleted,** made in the test's bare remote, and its pull request then carries the branch's real head. That is the case decision 6 is about: the branch's commits are on no remote, and clean up must not ask about them.
+    - **Killing the tmux server with Focus closed stands for a restart of the Mac.** The real restart is in the owner's release check.
+    - **The archive test uses Codex,** since the fake Claude Code writes no transcript, so its sessions have no summary to show.
+
 ## Left to later phases
 
 Phase 4: the editor at a line (US7), outside sessions (US8), the help overlay and keymap file (US11), workflow starts (US14) and the Homebrew tap. Not in version 1: one session across several repos (spec.md, Must revisit), adding a repo to a group after its dispatch, and closing tickets from Focus.

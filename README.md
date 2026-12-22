@@ -15,12 +15,14 @@ The project follows spec-driven development: the product spec says what version 
 | [prototype/index.html](prototype/index.html) | Interactive interaction prototype of version 1 | For agreeing the interaction |
 | [spikes/](spikes/README.md) | Phase 0 throwaway spikes for risks R1 to R5, and their conventions | Built; owner's manual checks pending |
 | [spikes/FINDINGS.md](spikes/FINDINGS.md) | Summary of the five spikes: results, proposed plan changes, Phase 1 inputs, open items | For the owner to decide |
-| [plans/](plans) | The work plans, one per phase, each with one task file per issue | Phases 0 to 2 built, with the owner's manual checks pending; Phase 3 planned |
-| [cmd/focus/](cmd/focus) and [internal/](internal) | Focus itself: the `focus` binary, its TUI, the state rules, the Claude Code and Codex drivers, notifications, tmux, git worktrees and GitHub | Phases 1 and 2 |
+| [plans/](plans) | The work plans, one per phase, each with one task file per issue | Phases 0 to 3 built, with the owner's manual checks pending |
+| [plans/phase-3-projects-and-lifecycle/](plans/phase-3-projects-and-lifecycle/plan.md) | Phase 3's plan: resume, archive, remove and clean up sessions, one ticket across several repos, and moving between projects | Built; the owner's release check pending |
+| [cmd/focus/](cmd/focus) and [internal/](internal) | Focus itself: the `focus` binary, its TUI, the state rules, the Claude Code and Codex drivers, notifications, tmux, git worktrees and GitHub | Phases 1 to 3 |
 | [test/fakeagent/](test/fakeagent) | A stand-in for Claude Code or Codex that runs a script of steps and makes the same hook calls | Used by the integration tests |
-| [test/e2e/](test/e2e) | The end-to-end tests: the real `focus` TUI on a pseudo-terminal, one test per success criterion (SC-001 to SC-007), and notifications with their clicks | Runs in CI |
+| [test/e2e/](test/e2e) | The end-to-end tests: the real `focus` TUI on a pseudo-terminal, one test per success criterion (SC-001 to SC-007), notifications with their clicks, and two projects, one across two repos, with resume, remove and archive | Runs in CI |
 | [docs/release-check-phase-1.md](docs/release-check-phase-1.md) | The owner's manual release check for Phase 1, with real Claude Code and GitHub | For the owner to run |
 | [docs/release-check-phase-2.md](docs/release-check-phase-2.md) | The owner's manual release check for Phase 2, with real Codex, Claude Code and macOS notifications | For the owner to run |
+| [docs/release-check-phase-3.md](docs/release-check-phase-3.md) | The owner's manual release check for Phase 3, with both real agents, two repos, GitHub merges and a restart of the Mac | For the owner to run |
 
 ## Try Focus
 
@@ -41,9 +43,16 @@ Focus runs Claude Code and Codex on GitHub issues, on macOS, and notifies you wh
    name    = "my-app"
    tracker = { kind = "github" }              # add board = "owner/number" for a Projects board's order
    repos   = [{ path = "~/code/my-app" }]     # a checkout with a GitHub remote; base = "main" by default
+
+   [[project]]
+   name    = "shop"                           # a project can have several repos
+   tracker = { kind = "github" }
+   repos   = [{ path = "~/code/shop-api" }, { path = "~/code/shop-web" }]
    ```
 
-6. Run `focus`. Enter opens a project; in its backlog, `d` then Enter dispatches a ticket to the project's agent in a new worktree; before Enter, `h` and `l` choose Claude Code or Codex, and `j` then `h` and `l` its model. In a project with several repos, `j` again reaches them: `h` and `l` move, and Space chooses or drops one, for a session in each. `b` jumps to the next session that needs you, Enter peeks at it, `r` replies, `y` and `n` approve and deny, `a` attaches (two quick Ctrl-C or Ctrl-] come back), `D` shows the diff, and `q` on the Projects view quits. `m` marks a session done and offers to clean up its worktree and branch, as `c` does later; `A` archives a session, which then shows on the Archived page (Tab), where `A` brings it back; `X` removes a session with its worktree and branch. None of them deletes uncommitted work, and Focus asks before it deletes a branch with unpushed commits. Sessions keep running when Focus is closed.
+   A project you add with `e` while Focus runs gets its backlog without a restart.
+
+6. Run `focus`. Enter opens a project; in its backlog, `d` then Enter dispatches a ticket to the project's agent in a new worktree; before Enter, `h` and `l` choose Claude Code or Codex, and `j` then `h` and `l` its model. In a project with several repos, `j` again reaches them: `h` and `l` move, and Space chooses or drops one, for a session in each. Those sessions share one row: Enter opens it to them and `h` closes it, and since their pull requests don't close the ticket, you close it once all have merged. `b` jumps to the next session that needs you, Enter peeks at it, `r` replies, `y` and `n` approve and deny, `a` attaches (two quick Ctrl-C or Ctrl-] come back), `D` shows the diff, and `q` on the Projects view quits. `s` stops a session, and `u` resumes a Stopped or Failed one with its earlier conversation, also after the Mac restarted, with a prompt if you type one. `m` marks a session done and offers to clean up its worktree and branch, as `c` does later; `A` archives a session, which then shows on the Archived page (Tab), where `A` brings it back; `X` removes a session with its worktree and branch. None of them deletes uncommitted work, and Focus asks before it deletes a branch with unpushed commits. Sessions keep running when Focus is closed.
 
 Set `FOCUS_HOME` to a folder of its own to try Focus without touching any other Focus state.
 
