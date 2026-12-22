@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -79,10 +80,12 @@ type Intervals struct {
 // GitHub's rate limit makes a loop wait twice as long each time, up to
 // MaxBackoff; every failure is stored as stale, and none stops the poller.
 type Poller struct {
-	Store    *store.Store
-	Drivers  Drivers
-	Tracker  tracker.Tracker
-	Host     codehost.CodeHost
+	Store   *store.Store
+	Drivers Drivers
+	Tracker tracker.Tracker
+	Host    codehost.CodeHost
+	// Projects are the projects whose tickets are listed. Once the poller
+	// has started, only SetProjects changes them.
 	Projects []config.Project
 	// Panes checks the sessions' panes at start-up; nil skips the check.
 	Panes Panes
@@ -102,6 +105,7 @@ type Poller struct {
 	// goroutines, for the log. Nil drops them.
 	Errors func(error)
 
+	// mu guards Projects, cancel and refresh.
 	mu      sync.Mutex
 	cancel  context.CancelFunc
 	refresh chan struct{}
@@ -158,6 +162,40 @@ func (p *Poller) Stop() {
 func (p *Poller) Refresh() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.kick()
+}
+
+// SetProjects changes the projects whose tickets are listed, as when the
+// developer edited the config, and lists them at once. A pass that is running
+// ends with the projects it started with, and another follows it. Projects
+// that are polled as before start no pass. It never blocks, and it works
+// whether or not the poller runs.
+func (p *Poller) SetProjects(projects []config.Project) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	same := slices.EqualFunc(p.Projects, projects, polledAlike)
+	p.Projects = slices.Clone(projects)
+	if !same {
+		p.kick()
+	}
+}
+
+// polledAlike reports whether a and b list the same tickets: they have the
+// same name, tracker and repos. Polling doesn't use the rest.
+func polledAlike(a, b config.Project) bool {
+	return a.Name == b.Name && reflect.DeepEqual(a.Tracker, b.Tracker) && slices.Equal(a.Repos, b.Repos)
+}
+
+// projects are the projects as they are now, for one pass.
+func (p *Poller) projects() []config.Project {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.Projects
+}
+
+// kick asks for a ticket pass, now or after the one running. The caller
+// holds p.mu.
+func (p *Poller) kick() {
 	if p.refresh == nil {
 		return
 	}
@@ -259,7 +297,7 @@ func (p *Poller) pollTickets(ctx context.Context) error {
 	}
 	var errs []error
 	var limited error
-	for _, proj := range p.Projects {
+	for _, proj := range p.projects() {
 		if limited != nil {
 			if err := p.Store.RecordTicketError(ctx, proj.Name, limited.Error(), p.now()); err != nil {
 				errs = append(errs, err)
