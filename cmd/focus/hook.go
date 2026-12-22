@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/mayusuk/focus/internal/agent"
-	"github.com/mayusuk/focus/internal/agent/claude"
+	"github.com/mayusuk/focus/internal/codehost"
 	ghhost "github.com/mayusuk/focus/internal/codehost/github"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
@@ -32,15 +32,17 @@ const SessionEnv = core.SessionEnv
 // maxPayload bounds a hook payload read from stdin.
 const maxPayload = 64 << 20
 
-const hookUsage = "usage: focus hook claude | focus hook tmux pane-died <session> <status> <signal>"
+const hookUsage = "usage: focus hook claude | focus hook codex | focus hook tmux pane-died <session> <status> <signal>"
 
 // hookCommand is focus hook: it records what an agent's or tmux's hook
 // reports, checks the finish signal when the event calls for it, and
 // recomputes the session's state (plan.md, Commands).
 func (a *app) hookCommand(args []string) int {
 	switch {
-	case len(args) == 1 && args[0] == claude.Name:
-		return a.hookClaude()
+	case len(args) == 1:
+		if drv := a.drivers(nil)[args[0]]; drv != nil {
+			return a.hookAgent(drv)
+		}
 	case len(args) == 5 && args[0] == "tmux" && args[1] == "pane-died":
 		return a.hookPaneDied(args[2], args[3], args[4])
 	}
@@ -96,16 +98,20 @@ func (a *app) session(id string) (*store.Store, config.Paths, store.Session, boo
 	return st, paths, s, true, nil
 }
 
-// hookClaude is focus hook claude, which Claude Code runs for every hook
-// event Focus installs, with the event's JSON on stdin.
-func (a *app) hookClaude() int {
+// hookAgent is focus hook <agent>, which the agent drv drives runs for every
+// hook event Focus installs, with the event's JSON on stdin.
+//
+// A session's agent never changes, so a call for a session of another agent,
+// such as a codex the developer ran inside a Claude Code session, whose
+// environment it inherits, is logged and otherwise ignored.
+func (a *app) hookAgent(drv agent.AgentDriver) int {
 	id := os.Getenv(SessionEnv)
 	if id == "" {
 		// Outside Focus: exit at once, reading nothing and writing nothing.
 		return exitOK
 	}
-	r := &run{a: a, start: a.now(), command: "hook claude", session: id}
-	st, paths, _, ok, err := a.session(id)
+	r := &run{a: a, start: a.now(), command: "hook " + drv.Name(), session: id}
+	st, paths, s, ok, err := a.session(id)
 	if err != nil {
 		return r.fail(paths, fmt.Errorf("open the store: %w", err))
 	}
@@ -114,21 +120,26 @@ func (a *app) hookClaude() int {
 	}
 	defer st.Close()
 	r.logPath = paths.Log()
+	if s.Agent != drv.Name() {
+		r.log(core.Result{Problems: []string{
+			fmt.Sprintf("ignored: the session's agent is %s, not %s", s.Agent, drv.Name())}}, nil)
+		return exitOK
+	}
 
 	payload, err := io.ReadAll(io.LimitReader(a.stdin, maxPayload))
 	if err != nil {
 		return r.fail(paths, fmt.Errorf("read the payload: %w", err))
 	}
-	e, err := claude.ParseHook("", payload)
+	e, err := drv.ParseHook("", payload)
 	if err != nil {
 		return r.fail(paths, err)
 	}
 	e.SessionID = id
 	r.event = e.Hook
 	if e.Kind == rules.KindPermissionRequest {
-		return a.holdPermission(r, st, paths, id, e)
+		return a.holdPermission(r, st, paths, drv, id, e)
 	}
-	res, err := a.hook(st, paths).Agent(context.Background(), id, e)
+	res, err := a.hook(st, paths, finishTimeout(drv, e.Hook)).Agent(context.Background(), id, e)
 	if err != nil {
 		return r.fail(paths, err)
 	}
@@ -136,21 +147,44 @@ func (a *app) hookClaude() int {
 	return exitOK
 }
 
+// finishTimeout is how long the finish check may take in drv's hook named
+// hook, or zero for its usual limit. Codex kills an Interrupt or SessionEnd
+// hook after 3 seconds, sooner than the pr signal's gh call may take; killed
+// there, the hook would leave the session's old state stored. A second is
+// kept for the rest of the hook's work.
+func finishTimeout(drv agent.AgentDriver, hook string) time.Duration {
+	t, ok := drv.(agent.HookTimer)
+	if !ok {
+		return 0
+	}
+	if left := t.HookTimeout(hook) - time.Second; left < codehost.HookTimeout {
+		return max(left, time.Second)
+	}
+	return 0
+}
+
 // holdPermission holds a PermissionRequest for the panel (plan.md K7): it
 // records the request as held, waits for the panel's answer and prints it
-// as the driver's PermissionAnswer, or releases it with no output, so the
-// agent shows its own dialog. Focus releases it before an attach; the hook
-// releases it itself at its deadline, on SIGINT, SIGTERM or SIGHUP, and
-// when the agent that ran it goes away. Every way out exits 0, apart from a
-// store failure, which exits 1 with no output: also the agent's own dialog,
-// never a deny. It logs a line when the request is held and one when it
-// ends.
-func (a *app) holdPermission(r *run, st *store.Store, paths config.Paths, id string, e agent.Event) int {
+// as the PermissionAnswer of the session's own driver, drv, or releases it
+// with no output, so the agent shows its own dialog. Focus releases it before
+// an attach; the hook releases it itself at its deadline (core.HoldDeadline),
+// on SIGINT, SIGTERM or SIGHUP, and when the agent that ran it goes away.
+// Every way out exits 0, apart from a store failure, which exits 1 with no
+// output: also the agent's own dialog, never a deny. It logs a line when the
+// request is held and one when it ends.
+func (a *app) holdPermission(r *run, st *store.Store, paths config.Paths, drv agent.AgentDriver, id string, e agent.Event) int {
+	deadline := a.holdDeadline
+	if deadline == 0 {
+		var err error
+		if deadline, err = core.HoldDeadline(drv, e.Hook); err != nil {
+			return r.fail(paths, err)
+		}
+	}
 	// From here on a signal is a release, never a request left held.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	ppid := a.ppid()
-	hk := a.hook(st, paths)
+	hk := a.hook(st, paths, 0)
 	r.request = e.RequestID
 	res, err := hk.Permission(context.Background(), id, e)
 	if err != nil {
@@ -159,7 +193,7 @@ func (a *app) holdPermission(r *run, st *store.Store, paths config.Paths, id str
 	r.outcome = "held"
 	r.log(res, nil)
 
-	hold := &core.Hold{Store: st, Deadline: a.holdDeadline, Now: a.now,
+	hold := &core.Hold{Store: st, Deadline: deadline, Now: a.now,
 		ParentGone: func() bool { return a.ppid() != ppid }}
 	out, err := hold.Wait(ctx, e.RequestID)
 	end := &run{a: a, start: r.start, command: r.command, session: id, event: e.Hook, logPath: r.logPath, request: e.RequestID}
@@ -176,7 +210,7 @@ func (a *app) holdPermission(r *run, st *store.Store, paths config.Paths, id str
 		end.outcome = "released:" + out.Released
 	}
 	if out.Answered {
-		answer = hk.Drivers[claude.Name].PermissionAnswer(out.Allow, out.Note)
+		answer = drv.PermissionAnswer(out.Allow, out.Note)
 	}
 	// The panel's answer and Focus's release recomputed already; a release
 	// of the hook's own did not, and the session must stop offering the
@@ -209,7 +243,7 @@ func (a *app) hookPaneDied(id, status, signal string) int {
 	}
 	defer st.Close()
 	r.logPath = paths.Log()
-	res, err := a.hook(st, paths).PaneDied(context.Background(), id, status, signal)
+	res, err := a.hook(st, paths, 0).PaneDied(context.Background(), id, status, signal)
 	if err != nil {
 		return r.fail(paths, err)
 	}
@@ -236,7 +270,7 @@ func (a *app) done() int {
 	}
 	defer st.Close()
 	r.logPath = paths.Log()
-	res, err := a.hook(st, paths).Done(context.Background(), id)
+	res, err := a.hook(st, paths, 0).Done(context.Background(), id)
 	if err != nil {
 		return r.fail(paths, err)
 	}
@@ -246,7 +280,8 @@ func (a *app) done() int {
 }
 
 // hook is the pipeline on an open store, with the production signals.
-func (a *app) hook(st *store.Store, paths config.Paths) *core.Hook {
+// prTimeout bounds the pr signal's code host call; zero is its usual limit.
+func (a *app) hook(st *store.Store, paths config.Paths, prTimeout time.Duration) *core.Hook {
 	host := a.codeHost
 	if host == nil {
 		host = ghhost.New(ghcli.New())
@@ -254,9 +289,9 @@ func (a *app) hook(st *store.Store, paths config.Paths) *core.Hook {
 	git := workspace.New(paths.Worktrees())
 	return &core.Hook{
 		Store:   st,
-		Drivers: core.Drivers{claude.Name: &claude.Driver{}},
+		Drivers: a.drivers(nil),
 		Signals: map[config.Finish]core.FinishSignal{
-			config.FinishPR:   &core.PRSignal{Host: host, Store: st, Now: a.now},
+			config.FinishPR:   &core.PRSignal{Host: host, Store: st, Timeout: prTimeout, Now: a.now},
 			config.FinishPush: core.PushSignal{Heads: git},
 			config.FinishDone: core.DoneSignal{Store: st},
 		},

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -182,27 +181,5 @@ func TestSteerForTheTUI(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "Focus doesn't know its own path") || strings.Contains(err.Error(), "dispatch") {
 			t.Errorf("%s: %v, want the missing path, without \"dispatch\"", name, err)
 		}
-	}
-}
-
-// TestPickerDriverOffersTheConfigsModels checks the TUI's Claude Code
-// driver offers the models of the config as last read, which it gets only
-// after the driver is made.
-func TestPickerDriverOffersTheConfigsModels(t *testing.T) {
-	a, _, _ := testApp("")
-	var cfg *config.Config
-	d := a.pickerDriver("/bin/focus", func() *config.Config { return cfg })
-	if got := d.ModelsFrom(); len(got) != 0 {
-		t.Errorf("models before a config is read = %q, want none", got)
-	}
-	cfg = &config.Config{
-		Defaults: config.Defaults{Agent: claude.Name, Model: "claude-opus-5-5"},
-		Projects: []config.Project{
-			{Name: "b", Agent: claude.Name, Model: "claude-sonnet-4-5"},
-			{Name: "c", Agent: "other", Model: "gpt-x"},
-		},
-	}
-	if got, want := d.ModelsFrom(), []string{"claude-opus-5-5", "claude-sonnet-4-5"}; !slices.Equal(got, want) {
-		t.Errorf("models from the config = %q, want %q", got, want)
 	}
 }

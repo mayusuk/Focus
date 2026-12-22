@@ -24,20 +24,6 @@ func executable() (string, error) {
 	return filepath.Abs(p)
 }
 
-// claudeDriver is Claude Code's driver for focus doctor and focus hooks:
-// its settings file is a.claudeSettings, and its commands run through
-// a.runCmd when a test sets it.
-func (a *app) claudeDriver(focusBin string, models []string) *claude.Driver {
-	d := claude.New(focusBin, models)
-	if a.claudeSettings != "" {
-		d.SettingsFile = a.claudeSettings
-	}
-	if a.runCmd != nil {
-		d.Run = claude.Runner(a.runCmd)
-	}
-	return d
-}
-
 // doctor is focus doctor: it prints core.Doctor's checks as a table, each
 // with its fix, and exits 1 if any is missing (plan.md, Commands; US12.1).
 func (a *app) doctor() int {
@@ -65,31 +51,14 @@ func (a *app) doctor() int {
 // doctorConfig is what focus doctor and the TUI's checks look at: the
 // config file as it loaded, or why it didn't, and the agent drivers.
 func (a *app) doctorConfig(file string, cfg *config.Config, cfgErr error) core.DoctorConfig {
-	// Without its own path, Focus can't tell whether the hooks are its;
-	// the hooks row says so.
-	bin, _ := a.focusBin()
+	drivers := a.drivers(func() *config.Config { return cfg })
 	return core.DoctorConfig{
 		ConfigFile: file, Config: cfg, ConfigErr: cfgErr,
-		Agents: []agent.AgentDriver{a.claudeDriver(bin, claudeModels(cfg))},
+		// Codex's rows, and which agents a Mac may do without, come with the
+		// doctor-and-hooks-codex task (#142).
+		Agents: []agent.AgentDriver{drivers[claude.Name]},
 		Run:    a.runCmd, GH: a.gh,
 	}
-}
-
-// claudeModels are the models the config names for Claude Code.
-func claudeModels(cfg *config.Config) []string {
-	if cfg == nil {
-		return nil
-	}
-	var ms []string
-	if cfg.Defaults.Agent == claude.Name && cfg.Defaults.Model != "" {
-		ms = append(ms, cfg.Defaults.Model)
-	}
-	for _, p := range cfg.Projects {
-		if p.Agent == claude.Name && p.Model != "" {
-			ms = append(ms, p.Model)
-		}
-	}
-	return ms
 }
 
 // printChecks writes the checks as a table, a check's fix on the line under

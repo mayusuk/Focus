@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mayusuk/focus/internal/agent/claude"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/host"
@@ -103,9 +102,9 @@ func (b *poller) Refresh() {
 
 // newPoller is the TUI's poller for the data directory, with the real gh,
 // tmux and git, and its failures appended to focus.log.
-func (a *app) newPoller(paths config.Paths, st *store.Store) *poller {
+func (a *app) newPoller(paths config.Paths, st *store.Store, drivers core.Drivers) *poller {
 	return &poller{
-		build: func() (*core.Poller, error) { return a.buildPoller(paths, st), nil },
+		build: func() (*core.Poller, error) { return a.buildPoller(paths, st, drivers), nil },
 		report: func(err error) {
 			a.logLine(paths, "poll", err)
 		},
@@ -117,7 +116,7 @@ func (a *app) newPoller(paths config.Paths, st *store.Store) *poller {
 // and, at start-up, their panes through Focus's tmux server. A config that
 // doesn't load leaves the projects out and is logged; the sessions are
 // still polled.
-func (a *app) buildPoller(paths config.Paths, st *store.Store) *core.Poller {
+func (a *app) buildPoller(paths config.Paths, st *store.Store, drivers core.Drivers) *core.Poller {
 	cfg, err := config.Load(paths.Dir)
 	settings := tmux.Settings{DetachWindowMS: config.DefaultDetachWindowMS, DetachKey: config.DefaultDetachKey}
 	var projects []config.Project
@@ -131,7 +130,7 @@ func (a *app) buildPoller(paths config.Paths, st *store.Store) *core.Poller {
 	codeHost := a.gitHubHost(gh)
 	p := &core.Poller{
 		Store:    st,
-		Drivers:  core.Drivers{claude.Name: &claude.Driver{}},
+		Drivers:  drivers,
 		Tracker:  trackergh.New(gh),
 		Host:     codeHost,
 		Projects: projects,
