@@ -384,6 +384,7 @@ func (a *app) hook(st *store.Store, paths config.Paths, prTimeout time.Duration)
 			config.FinishDone: core.DoneSignal{Store: st},
 		},
 		Capture:    a.capture,
+		Running:    a.paneRuns,
 		Heads:      git,
 		StoreFirst: prTimeout > 0,
 		Alerts:     a.alerts(st, paths),
@@ -477,4 +478,15 @@ func tmuxCapture(target string, lines int) (string, error) {
 		return "", fmt.Errorf("tmux capture-pane: %w: %s", err, strings.TrimSpace(errOut.String()))
 	}
 	return string(out), nil
+}
+
+// tmuxPaneRuns reports whether the program in tmux session target's pane
+// runs, asking the server as tmuxCapture does. When tmux can't say, or has no
+// such session, it doesn't: display-message succeeds with empty fields for a
+// session that is gone, so the answer must name the session.
+func tmuxPaneRuns(target string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "tmux", "display-message", "-p", "-t", "="+target+":", "#{session_name}:#{pane_dead}").Output()
+	return err == nil && strings.TrimSpace(string(out)) == target+":0"
 }

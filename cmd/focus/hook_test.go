@@ -607,3 +607,20 @@ func TestHookBinaryTimeBudget(t *testing.T) {
 		t.Errorf("events %v, want %v", hooks, want)
 	}
 }
+
+// TestHookPaneDiedAfterAResume: the hook of a pane that Focus has replaced
+// since, whose session's agent runs again, records nothing and logs why.
+func TestHookPaneDiedAfterAResume(t *testing.T) {
+	h := newHome(t, focusSession("fs-1", config.FinishDone))
+	a, _, stderr := testApp("")
+	a.paneRuns = func(target string) bool { return target == "fs-1" }
+	if code := a.run([]string{"hook", "tmux", "pane-died", "fs-1", "2", ""}); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	if evs := h.events("fs-1"); len(evs) != 0 {
+		t.Errorf("events %+v, want none", evs)
+	}
+	if lines := h.logLines(); len(lines) != 1 || !strings.Contains(lines[0], "started again") {
+		t.Errorf("log %q", lines)
+	}
+}

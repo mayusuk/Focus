@@ -93,6 +93,7 @@ func testApp(in string) (*app, *bytes.Buffer, *bytes.Buffer) {
 	a.stdin = strings.NewReader(in)
 	a.stdout, a.stderr = &stdout, &stderr
 	a.capture = func(string, int) (string, error) { return "", fmt.Errorf("no tmux in this test") }
+	a.paneRuns = func(string) bool { return false }
 	a.notifier = notifierFunc(func(_, _, _, _ string) error { return nil })
 	a.front = func(context.Context, terminal.WindowRef) (terminal.Placement, error) { return terminal.NotInFront, nil }
 	return a, &stdout, &stderr
