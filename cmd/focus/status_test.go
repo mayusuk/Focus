@@ -262,8 +262,10 @@ func TestStatusUnwritableLogSaysNothingOnStderr(t *testing.T) {
 // non-empty CI variable, as GitHub Actions sets) gets 400 ms, still well
 // under tmux's second: the test times whole process launches on a shared
 // runner while go test runs other packages' race-instrumented tests, and a
-// tighter bound there fails with no change to the code (D9). The median is
-// logged, so a slowdown shows before it reaches the bound.
+// tighter bound there fails with no change to the code (D9). go test prints
+// the logged median only with -v or on a failure, so a passing CI run
+// doesn't show a slowdown that stays under 400 ms: a run without CI set,
+// held to 100 ms, catches it.
 func statusBudget() time.Duration {
 	if os.Getenv("CI") != "" {
 		return ciStatusBudget
