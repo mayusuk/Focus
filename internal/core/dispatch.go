@@ -158,13 +158,13 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (Dispatc
 	}
 
 	// 2. One session per ticket, unless this dispatches again.
+	sessions, err := d.ticketSessions(ctx, req.Ticket)
+	if err != nil {
+		return Dispatched{}, err
+	}
 	if !req.Again {
-		sessions, err := d.Store.ProjectSessions(ctx, p.Name)
-		if err != nil {
-			return Dispatched{}, err
-		}
 		for _, s := range sessions {
-			if s.TicketNumber == req.Ticket.Number && strings.EqualFold(s.TicketRepoName(), req.Ticket.Repo) {
+			if s.Project == p.Name {
 				return Dispatched{}, fmt.Errorf("%w (%s)", ErrHasSession, s.ID)
 			}
 		}
@@ -179,7 +179,8 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (Dispatc
 	if wf == nil {
 		wf = config.DefaultWorkflow()
 	}
-	firstPrompt := wf.Render(workflowTicket(t), req.Note)
+	workRepo := sessionRepo(repo, t)
+	firstPrompt := wf.Render(workflowTicket(t, workRepo, worksElsewhere(sessions, workRepo)), req.Note)
 
 	// 4. The worktree, on a branch no one has used.
 	var out Dispatched
@@ -202,7 +203,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (Dispatc
 		ID:             d.newID(),
 		Project:        p.Name,
 		RepoPath:       repo.Path,
-		Repo:           sessionRepo(repo, t),
+		Repo:           workRepo,
 		TicketRepo:     t.Repo,
 		TicketNumber:   t.Number,
 		TicketTitle:    t.Title,
@@ -381,11 +382,41 @@ func sessionRepo(r config.Repo, t tracker.Ticket) string {
 	return t.Repo
 }
 
-// workflowTicket is the ticket as a workflow template names it.
-func workflowTicket(t tracker.Ticket) config.Ticket {
+// ticketSessions are the sessions of ticket id that are not archived, in any
+// project: a pull request closes the ticket whichever project it came from.
+func (d *Dispatcher) ticketSessions(ctx context.Context, id tracker.TicketID) ([]store.Session, error) {
+	all, err := d.Store.ActiveSessions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []store.Session
+	for _, s := range all {
+		if s.TicketNumber == id.Number && strings.EqualFold(s.TicketRepoName(), id.Repo) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+// worksElsewhere reports whether one of sessions works in a repo other than
+// workRepo.
+func worksElsewhere(sessions []store.Session, workRepo string) bool {
+	for _, s := range sessions {
+		if !strings.EqualFold(s.Repo, workRepo) {
+			return true
+		}
+	}
+	return false
+}
+
+// workflowTicket is the ticket as a workflow template names it, for a session
+// that works in workRepo. keepOpen says its pull request must not close the
+// ticket.
+func workflowTicket(t tracker.Ticket, workRepo string, keepOpen bool) config.Ticket {
 	cs := make([]config.Comment, len(t.Comments))
 	for i, c := range t.Comments {
 		cs[i] = config.Comment{Author: c.Author, Body: c.Body}
 	}
-	return config.Ticket{Repo: t.Repo, Number: t.Number, Title: t.Title, Body: t.Body, Comments: cs}
+	return config.Ticket{Repo: t.Repo, Number: t.Number, Title: t.Title, Body: t.Body, Comments: cs,
+		WorkRepo: workRepo, KeepOpen: keepOpen}
 }
