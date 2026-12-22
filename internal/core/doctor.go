@@ -54,6 +54,11 @@ type Check struct {
 	Detail string
 	// Fix says what to run or do; empty for a check that passed.
 	Fix string
+	// Notice marks what is wrong with an agent that can't run sessions (it
+	// is missing, too old or logged out) while another agent can. Focus
+	// works without it, so the TUI says so rather than that something it
+	// needs is missing (FR-032).
+	Notice bool
 }
 
 // AnyMissing reports whether any check is missing, which makes focus doctor
@@ -345,12 +350,12 @@ type agentCheck struct {
 }
 
 // usable reports whether the agent may be able to run a session: its check
-// finished, and nothing is known to be wrong with its install or its login. A
+// finished, it is installed, and nothing is known to be wrong with its install or its login. A
 // warning about either still counts as usable. A check that timed out doesn't,
 // as Focus then knows nothing about the agent. Missing hooks don't count here:
 // they have a row of their own, which says how to add them.
 func (c agentCheck) usable() bool {
-	if c.timedOut {
+	if c.timedOut || !c.status.Installed {
 		return false
 	}
 	for _, area := range []agent.Area{agent.AreaInstall, agent.AreaLogin} {
@@ -407,16 +412,22 @@ func (d *doctor) agentRows(ctx context.Context, c agentCheck, all []agentCheck) 
 			FixDoctorAgain)
 		return nil
 	}
+	// other is an agent that can run sessions while this one can't.
+	other := -1
+	if !c.usable() {
+		other = slices.IndexFunc(all, agentCheck.usable)
+	}
+	notice := other >= 0
 	if !c.status.Installed {
 		ps := slices.Clone(c.byArea[agent.AreaInstall])
-		if i := slices.IndexFunc(all, agentCheck.usable); i >= 0 {
+		if notice {
 			for j := range ps {
 				ps[j].Warning = true
-				ps[j].Message += "; Focus works with " + all[i].label + " alone"
+				ps[j].Message += "; Focus works with " + all[other].label + " alone"
 			}
 		}
 		// No hooks row: focus hooks install skips an agent that isn't there.
-		d.agentRow(c.label, ps, "")
+		d.agentRow(c.label, ps, "", notice)
 		return nil
 	}
 
@@ -424,9 +435,9 @@ func (d *doctor) agentRows(ctx context.Context, c agentCheck, all []agentCheck) 
 	if c.status.Version != "" {
 		detail += ", version " + c.status.Version
 	}
-	d.agentRow(c.label, c.byArea[agent.AreaInstall], detail)
-	d.agentRow(c.label+" login", c.byArea[agent.AreaLogin], "logged in")
-	d.agentRow(c.label+CheckHooksSuffix, c.byArea[agent.AreaHooks], "Focus's hooks are in place and run this focus")
+	d.agentRow(c.label, c.byArea[agent.AreaInstall], detail, notice)
+	d.agentRow(c.label+" login", c.byArea[agent.AreaLogin], "logged in", notice)
+	d.agentRow(c.label+CheckHooksSuffix, c.byArea[agent.AreaHooks], "Focus's hooks are in place and run this focus", notice)
 	// Until the hooks are in place, there is nothing to trust.
 	if step := trustStep(c.drv); step != "" && c.status.HooksInstalled {
 		if err := d.trust(ctx, c, step); err != nil {
@@ -435,7 +446,7 @@ func (d *doctor) agentRows(ctx context.Context, c agentCheck, all []agentCheck) 
 	}
 	for _, area := range slices.Sorted(maps.Keys(c.byArea)) {
 		if area != agent.AreaInstall && area != agent.AreaLogin && area != agent.AreaHooks {
-			d.agentRow(c.label, c.byArea[area], "")
+			d.agentRow(c.label, c.byArea[area], "", notice)
 		}
 	}
 	return nil
@@ -476,8 +487,9 @@ func HooksSeen(ctx context.Context, st *store.Store, agent string) (bool, error)
 }
 
 // agentRow is one row from an area's problems: ok with okDetail when there
-// are none, a warning when each is one, and missing otherwise.
-func (d *doctor) agentRow(name string, ps []agent.Problem, okDetail string) {
+// are none, a warning when each is one, and missing otherwise. notice marks
+// a row with problems as Check.Notice.
+func (d *doctor) agentRow(name string, ps []agent.Problem, okDetail string, notice bool) {
 	if len(ps) == 0 {
 		d.add(name, CheckOK, okDetail, "")
 		return
@@ -493,7 +505,8 @@ func (d *doctor) agentRow(name string, ps []agent.Problem, okDetail string) {
 			fixes = append(fixes, p.Fix)
 		}
 	}
-	d.add(name, status, strings.Join(msgs, "; "), strings.Join(fixes, "; "))
+	d.checks = append(d.checks, Check{Name: name, Status: status, Detail: strings.Join(msgs, "; "),
+		Fix: strings.Join(fixes, "; "), Notice: notice})
 }
 
 // config is a row for the config file, or a row for each problem that kept

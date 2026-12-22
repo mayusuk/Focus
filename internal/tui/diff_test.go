@@ -796,6 +796,36 @@ func TestDiffSendCheck(t *testing.T) {
 	}
 }
 
+// TestDiffNamesCodex: a Codex session's checks header, and the messages of
+// sending a check, name Codex by its label.
+func TestDiffNamesCodex(t *testing.T) {
+	f := newDiffFixture(t, reviewPR())
+	if _, err := f.st.UpdateSession(ctx, "s18", func(s *store.Session) error {
+		s.Agent, s.Model = "codex", "gpt-5.5"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.start(f.options())
+	f.open(3)
+	f.waitIdle()
+	f.p.keys("tab", "tab")
+	if s := f.p.screen(); !showsUnwrapped(s, "S sends the selected failed check to Codex.") {
+		t.Errorf("the checks header doesn't name Codex:\n%s", s)
+	}
+	f.p.keys("S")
+	f.p.look(func(m *Model) {
+		if msg, _ := m.Message(); msg != "Check lint passed; only a failed check can be sent to Codex" {
+			t.Errorf("S on a passing check said %q", msg)
+		}
+	})
+	f.p.keys("j", "S")
+	f.p.waitFor(5*time.Second, "the check sent to Codex", func(m *Model) bool {
+		msg, _ := m.Message()
+		return msg == "Sent check test to Codex; the session is Working again"
+	})
+}
+
 // TestDiffSendCheckFails: a send that fails says why, and stays.
 func TestDiffSendCheckFails(t *testing.T) {
 	f := newDiffFixture(t, reviewPR())

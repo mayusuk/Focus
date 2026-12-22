@@ -295,7 +295,9 @@ type (
 	checkSent struct {
 		id    string
 		check string
-		err   error
+		// to is the agent the check went to, as messages name it.
+		to  string
+		err error
 	}
 )
 
@@ -670,14 +672,14 @@ func (v *DiffView) sendCheck(m *Model) tea.Cmd {
 		m.Inform("Select a failed check to send it")
 		return nil
 	}
-	name := row.c.Name
+	name, to := row.c.Name, agentName(v.session)
 	switch row.c.Result() {
 	case codehost.Failed:
 	case codehost.Pending:
-		m.Fail(fmt.Sprintf("Check %s is still running; only a failed check can be sent to the agent", name))
+		m.Fail(fmt.Sprintf("Check %s is still running; only a failed check can be sent to %s", name, to))
 		return nil
 	default:
-		m.Fail(fmt.Sprintf("Check %s %s; only a failed check can be sent to the agent", name, row.c.Result()))
+		m.Fail(fmt.Sprintf("Check %s %s; only a failed check can be sent to %s", name, row.c.Result(), to))
 		return nil
 	}
 	if v.opts.SendFailedCheck == nil {
@@ -689,13 +691,13 @@ func (v *DiffView) sendCheck(m *Model) tea.Cmd {
 		return nil
 	}
 	v.sending = name
-	m.Inform(fmt.Sprintf("Sending check %s to the agent…", name))
+	m.Inform(fmt.Sprintf("Sending check %s to %s…", name, to))
 	id, send := v.session.ID, v.opts.SendFailedCheck
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), SendCheckTimeout)
 		defer cancel()
 		_, err := send(ctx, id, name)
-		return checkSent{id: id, check: name, err: err}
+		return checkSent{id: id, check: name, to: to, err: err}
 	}
 }
 
@@ -713,7 +715,7 @@ func (v *DiffView) checkSent(m *Model, msg checkSent) tea.Cmd {
 		m.Fail(fmt.Sprintf("Couldn't send check %s: %v", msg.check, msg.err))
 		return nil
 	}
-	m.Inform(fmt.Sprintf("Sent check %s to the agent; the session is Working again", msg.check))
+	m.Inform(fmt.Sprintf("Sent check %s to %s; the session is Working again", msg.check, msg.to))
 	if m.Current().ID() == Diff && v.SessionID() == msg.id {
 		cmd, _ := m.Back()
 		return cmd
@@ -953,7 +955,7 @@ func (v *DiffView) checksHeader(width, height int) string {
 	if v.showing() != prMode {
 		return h
 	}
-	return h + strings.Join(wrapItem("", styles.muted.Render("S sends the selected failed check to the agent."), width), "\n") + "\n"
+	return h + strings.Join(wrapItem("", styles.muted.Render("S sends the selected failed check to "+agentName(v.session)+"."), width), "\n") + "\n"
 }
 
 // prState is a pull request's state in words.

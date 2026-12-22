@@ -157,6 +157,11 @@ func label(s store.Session) string {
 	return "session " + s.ID
 }
 
+// agentName names a session's agent in messages, as the developer knows it.
+func agentName(s store.Session) string {
+	return orDefault(core.AgentLabel(s.Agent), "the agent")
+}
+
 // refusal says why action doesn't apply to session r in its state, and is
 // empty when it does. The hints leave out what is refused.
 func refusal(action string, r sessionRow) string {
@@ -499,14 +504,18 @@ func (v *ProjectView) peekAbove(width, height int) string {
 	return strings.Join(append(head, body...), "\n")
 }
 
-// peekHeader is the panel's first lines: the session's state with its
-// wait, its ticket, and a blank line.
+// peekHeader is the panel's first lines: the session's state with its wait
+// and its agent, its ticket, and a blank line.
 func peekHeader(r sessionRow, width int) []string {
 	glyph, style := "◐", styles.working
 	if st, ok := r.status(); ok {
 		glyph, style = stateGlyph(st.State)
 	}
-	lines := []string{ansi.Truncate(style.Render(glyph+" "+r.stateText()), width, "…")}
+	state := style.Render(glyph + " " + r.stateText())
+	if name := core.AgentLabel(r.sd.session.Agent); name != "" {
+		state += styles.muted.Render(" · " + name)
+	}
+	lines := []string{ansi.Truncate(state, width, "…")}
 	if t := r.ticketText(); t != "" {
 		lines = append(lines, ansi.Truncate(t, width, "…"))
 	}
@@ -555,7 +564,7 @@ func (v *ProjectView) peekBody(r sessionRow, width int) (lines []string, tail bo
 			text(visible(strings.TrimSpace(w.Message)))
 		}
 		lines = append(lines, "")
-		muted(limitFix(w.Limit))
+		muted(limitFix(s.Agent, w.Limit))
 		return lines, false
 	case known && st.State == rules.Blocked:
 		text(UnclearText)
@@ -649,12 +658,17 @@ func limitTitle(kind string) string {
 	return "Stopped: " + kind + "."
 }
 
-// limitFix says what to do about it.
-func limitFix(kind string) string {
+// limitFix says what to do about it. Logging in again depends on the
+// session's agent: Claude Code does it on its own screen, Codex with a
+// command in a terminal.
+func limitFix(agent, kind string) string {
 	switch kind {
 	case rules.UsageLimit.String():
 		return "Wait for the limit to reset, then press r to tell the agent to carry on."
 	case rules.LoginExpired.String():
+		if agent == "codex" {
+			return "Log in again: run `codex login` in a terminal, then press r to tell the agent to carry on."
+		}
 		return "Log in again: attach with a and run /login, then press r to tell the agent to carry on."
 	case rules.Billing.String():
 		return "Check the account's billing, then press r to tell the agent to carry on."

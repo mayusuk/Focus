@@ -1,0 +1,48 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Projects                                                                                                                                                     │
+│ Focus works, but not with every agent:                                                                                                                       │
+│ ! Codex: Codex is not installed (no `codex` on PATH); Focus works with Claude Code alone                                                                     │
+│   fix: Install Codex 0.124 or later: npm install -g @openai/codex                                                                                            │
+│                                                                                                                                                              │
+│ › api  2 repos                                                                                       Working 1 · Blocked 2 (1 failed) · Review 0 · Backlog 3 │
+│   web  1 repo                                                                                       Working 1 · Blocked 0 · Review 2 · Backlog 2 (stale 12m) │
+│     Backlog refresh failed 12m ago: gh: HTTP 502 Bad Gateway                                                                                                 │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+Enter open  b next blocked  j down  k up  e edit config  D check again  / search  : command  q quit
+ NORMAL  Projects                                                                                                                Blocked 2 (1 failed) · Review 2

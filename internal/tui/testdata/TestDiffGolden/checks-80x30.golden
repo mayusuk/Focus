@@ -3,7 +3,7 @@
 │ › M …re/store.go +3 −4 ││ PR #31 · open · review required · w: worktree      │
 │   R docs/b.md    +1 −1 ││ Worktree is ahead of the PR · w shows the worktree │
 │   M logo.png    binary ││ diff                                               │
-│                        ││ S sends the selected failed check to the agent.    │
+│                        ││ S sends the selected failed check to Claude Code.  │
 │                        ││                                                    │
 │                        ││   ✓ lint · ci                               passed │
 │                        ││ › ✗ test · ci                               failed │

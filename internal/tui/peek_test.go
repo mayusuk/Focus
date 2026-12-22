@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/x/exp/golden"
 
 	"github.com/mayusuk/focus/internal/core"
+	"github.com/mayusuk/focus/internal/rules"
 	"github.com/mayusuk/focus/internal/store"
 )
 
@@ -245,6 +246,20 @@ func TestPeekGolden(t *testing.T) {
 	}
 }
 
+// TestPeekCodexGolden snapshots the panel on a Codex session, whose header
+// names it by its label.
+func TestPeekCodexGolden(t *testing.T) {
+	p, v, _, _ := startPeek(t, peekSetup{sessions: append(peekStates(), codexSession)})
+	selectRow(p, v, "session:cx")
+	p.keys("enter")
+	out := p.screen()
+	checkSize(t, out, 120, 30)
+	if text := peekOf(out); !strings.Contains(text, "Blocked: question 6m · Codex\n") {
+		t.Errorf("the header doesn't name Codex:\n%s", text)
+	}
+	golden.RequireEqual(t, out)
+}
+
 // TestPeekShows: what the open panel says for each state, in full: the
 // question, each held request with its keys and the attach hint for more
 // choices (US3.3), the limit and its fix, the unclear hint with focus
@@ -277,6 +292,38 @@ func TestPeekShows(t *testing.T) {
 			}
 			if tc.id == "perm" && strings.Count(text, MoreChoicesText) != 1 {
 				t.Errorf("want the attach hint under Bash alone:\n%s", text)
+			}
+		})
+	}
+}
+
+// TestPeekLoginExpired: an expired login's fix is the session's agent's own
+// way to log in, and never the other agent's.
+func TestPeekLoginExpired(t *testing.T) {
+	const claudeFix, codexFix = "attach with a and run /login", "run `codex login` in a terminal"
+	for _, tc := range []struct {
+		agent, want, not string
+	}{
+		{"claude", claudeFix, codexFix},
+		{"codex", codexFix, claudeFix},
+	} {
+		t.Run(tc.agent, func(t *testing.T) {
+			s := seeded{id: "login", ticket: 33, title: "Port the parser", agent: tc.agent,
+				status: rules.Status{State: rules.Blocked, Reason: rules.LimitOrLogin}, since: time.Minute,
+				waiting: &core.Waiting{Limit: rules.LoginExpired.String(), Message: "Please sign in again."}}
+			p, v, _, _ := startPeek(t, peekSetup{sessions: append(peekStates(), s), size: []int{200, 40}})
+			selectRow(p, v, "session:login")
+			p.keys("enter")
+			waitScreen(p, "Its login expired.")
+			// The panel wraps the fix, so compare it on one line.
+			text := strings.Join(strings.Fields(peekText(p)), " ")
+			for _, w := range []string{"Please sign in again.", tc.want, "press r to tell the agent to carry on"} {
+				if !strings.Contains(text, w) {
+					t.Errorf("the panel doesn't say %q:\n%s", w, text)
+				}
+			}
+			if strings.Contains(text, tc.not) {
+				t.Errorf("the panel gives the other agent's fix, %q:\n%s", tc.not, text)
 			}
 		})
 	}

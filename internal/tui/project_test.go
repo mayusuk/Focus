@@ -36,6 +36,8 @@ type seeded struct {
 	// ticketRepo is the ticket's "owner/name" when it is not the
 	// session's repo, acme/api.
 	ticketRepo string
+	// agent and model are the session's; Claude Code on opus when empty.
+	agent, model string
 }
 
 // seedSessions stores sessions of project api, in repo acme/api, each
@@ -49,6 +51,9 @@ func seedSessions(t *testing.T, st *store.Store, sessions ...seeded) {
 			State: core.StateName(s.status.State), Reason: core.ReasonName(s.status.Reason),
 			StateSince: tNow.Add(-s.since), Created: tNow.Add(-s.since - time.Hour),
 			LastOutput: s.output, Summary: s.summary, TmuxTarget: s.target, TicketRepo: s.ticketRepo,
+		}
+		if s.agent != "" {
+			ss.Agent, ss.Model = s.agent, s.model
 		}
 		if s.waiting != nil {
 			b, err := json.Marshal(s.waiting)
@@ -106,6 +111,11 @@ var everyState = []seeded{
 	{id: "done", ticket: 21, title: "Bump Go", status: rules.Status{State: rules.Done},
 		since: 26 * time.Hour, pr: &store.PullRequest{Number: 27, State: "MERGED", Merged: true, Checks: checks("SUCCESS")}},
 }
+
+// codexSession is a Codex session that asks a question.
+var codexSession = seeded{id: "cx", ticket: 33, title: "Port the parser", agent: "codex", model: "gpt-5.5",
+	status: rules.Status{State: rules.Blocked, Reason: rules.Question}, since: 6 * time.Minute,
+	waiting: &core.Waiting{Question: "Keep the old parser?"}}
 
 // backlogTickets are api's open tickets: 12, 14 and 21 have sessions, so
 // only 1 to 4 are its backlog.
@@ -227,6 +237,11 @@ func TestProjectGolden(t *testing.T) {
 			if err := st.ReplaceTickets(ctx, "api", nil, tNow.Add(-time.Minute)); err != nil {
 				t.Fatal(err)
 			}
+		}},
+		{name: "codex", seed: func(t *testing.T, st *store.Store) {
+			seedSessions(t, st, codexSession,
+				seeded{id: "cl", ticket: 34, title: "Works", status: rules.Status{State: rules.Working}, since: time.Minute})
+			seedBacklog(t, st, tNow.Add(-time.Minute))
 		}},
 		{name: "loading-backlog", seed: func(t *testing.T, st *store.Store) {}},
 	} {
@@ -392,7 +407,7 @@ func TestProjectRowsKeepStateAndTicket(t *testing.T) {
 					t.Errorf("the row of #%d doesn't show %q: %q", s.ticket, s.status.String(), line)
 				}
 				if tc.zoom {
-					for _, want := range []string{"acme/api", "claude", "opus", fmt.Sprintf("pr-#%d", s.ticket), "focus", s.summary} {
+					for _, want := range []string{"acme/api", "Claude Code", "opus", fmt.Sprintf("pr-#%d", s.ticket), "focus", s.summary} {
 						if !strings.Contains(line, want) {
 							t.Errorf("zoomed to 200 columns, the row of #%d doesn't show %q: %q", s.ticket, want, line)
 						}
