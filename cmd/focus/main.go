@@ -63,8 +63,9 @@ type app struct {
 	// focus open; terminal.New when nil.
 	terminal func(configured string) terminal.Terminal
 	// detach detaches the tmux client on a tty from the data directory's
-	// tmux server, and reports whether there was one; tmux when nil.
-	detach func(dataDir, tty string) (bool, error)
+	// tmux server, whose socket is under tmpDir, the TUI's $TMUX_TMPDIR, and
+	// reports whether there was one; tmux when nil.
+	detach func(dataDir, tmpDir, tty string) (bool, error)
 	// runTUI runs the TUI once its start-up checks pass; tui.Run when nil.
 	runTUI func(context.Context, tui.RunOptions) error
 }

@@ -64,7 +64,8 @@ func Run(ctx context.Context, opts RunOptions) error {
 	now := m.now
 	record := func() store.UI {
 		return store.UI{PID: opts.PID, Heartbeat: now(), TermProgram: opts.Terminal.Program,
-			TermBundleID: opts.Terminal.BundleID, TTY: opts.Terminal.TTY, ITermSession: opts.Terminal.ITermSession}
+			TermBundleID: opts.Terminal.BundleID, TTY: opts.Terminal.TTY, ITermSession: opts.Terminal.ITermSession,
+			TmuxTmpDir: opts.Terminal.TmuxTmpDir}
 	}
 	if err := st.PutUI(ctx, record()); err != nil {
 		return err

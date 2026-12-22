@@ -212,6 +212,12 @@ DROP TABLE requests;
 ALTER TABLE requests_7 RENAME TO requests;
 CREATE INDEX requests_by_session ON requests (session, status, held_at);
 `,
+	// 8: the running TUI's $TMUX_TMPDIR, the folder its tmux server's socket
+	// is under, for focus open, which a click runs without the developer's
+	// environment.
+	`
+ALTER TABLE ui ADD COLUMN tmux_tmpdir TEXT NOT NULL DEFAULT '';
+`,
 }
 
 // SchemaVersion is the schema version this binary writes.

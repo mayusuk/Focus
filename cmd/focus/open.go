@@ -143,9 +143,11 @@ func (a *app) bringUp(ctx context.Context, r *run, paths config.Paths, st *store
 	if known {
 		detach := a.detach
 		if detach == nil {
-			detach = func(dataDir, tty string) (bool, error) { return tmux.Existing(dataDir).DetachClient(tty) }
+			detach = func(dataDir, tmpDir, tty string) (bool, error) {
+				return tmux.Existing(dataDir, tmpDir).DetachClient(tty)
+			}
 		}
-		detached, err := detach(paths.Dir, u.TTY)
+		detached, err := detach(paths.Dir, u.TmuxTmpDir, u.TTY)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("detach Focus's terminal: %w", err))
 		} else if detached {

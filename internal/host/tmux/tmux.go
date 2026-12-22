@@ -38,6 +38,8 @@ type Server struct {
 	socket string
 	config string // the rendered config file
 	bin    string // the tmux binary; "tmux", from PATH, when empty
+	// env is added to the environment of each tmux command.
+	env []string
 
 	stopWait time.Duration
 }
@@ -75,10 +77,12 @@ var binDirs = []string{"/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"}
 // Existing returns the server of a data directory for a process that only
 // talks to the one already running, such as focus open: it leaves the
 // config as it is, and finds tmux even when PATH doesn't name its folder.
+// tmpDir is the TUI's $TMUX_TMPDIR, empty when it has none: tmux looks for
+// the server's socket under it, and this process's own may differ.
 // Start sessions with ForDataDir's server instead.
-func Existing(dataDir string) *Server {
+func Existing(dataDir, tmpDir string) *Server {
 	return &Server{socket: SocketName(dataDir), config: filepath.Join(dataDir, "tmux.conf"),
-		bin: findTmux(binDirs), stopWait: StopWait}
+		bin: findTmux(binDirs), env: []string{"TMUX_TMPDIR=" + tmpDir}, stopWait: StopWait}
 }
 
 // findTmux returns tmux from PATH, or else from the first of dirs that has
@@ -429,7 +433,7 @@ func (s *Server) command(args ...string) *exec.Cmd {
 		bin = "tmux"
 	}
 	cmd := exec.Command(bin, append([]string{"-L", s.socket, "-f", s.config}, args...)...)
-	cmd.Env = environWithoutTmux()
+	cmd.Env = append(environWithoutTmux(), s.env...)
 	return cmd
 }
 

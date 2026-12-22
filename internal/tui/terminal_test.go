@@ -35,6 +35,10 @@ func TestITermSessionUUID(t *testing.T) {
 }
 
 func TestDetectTerminal(t *testing.T) {
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name string
 		env  map[string]string
@@ -47,6 +51,8 @@ func TestDetectTerminal(t *testing.T) {
 			Terminal{Program: "Apple_Terminal", BundleID: "com.apple.Terminal"}},
 		{"another terminal", map[string]string{"TERM_PROGRAM": "ghostty", "__CFBundleIdentifier": "com.mitchellh.ghostty"},
 			Terminal{Program: "ghostty", BundleID: "com.mitchellh.ghostty"}},
+		{"TMUX_TMPDIR", map[string]string{"TMUX_TMPDIR": "/Users/dev/.tmux"}, Terminal{TmuxTmpDir: "/Users/dev/.tmux"}},
+		{"a relative TMUX_TMPDIR", map[string]string{"TMUX_TMPDIR": "sockets"}, Terminal{TmuxTmpDir: filepath.Join(wd, "sockets")}},
 		{"nothing known", map[string]string{}, Terminal{}},
 	} {
 		// A file that is not a terminal names no tty.

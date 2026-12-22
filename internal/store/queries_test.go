@@ -732,6 +732,7 @@ func fullUI() UI {
 		TermBundleID:   "com.googlecode.iterm2",
 		TTY:            "/dev/ttys003",
 		ITermSession:   "6E2B7C1A-0D7F-4F7B-9E61-2B8D8C1C6A11",
+		TmuxTmpDir:     "/Users/dev/.tmux",
 		FocusReporting: FocusReportingYes,
 		Front:          true,
 		FrontSource:    FrontFocusEvent,

@@ -39,7 +39,7 @@ func TestDetachClient(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			log := fakeTmux(t, c.list)
 			dir := t.TempDir()
-			got, err := Existing(dir).DetachClient(c.tty)
+			got, err := Existing(dir, "").DetachClient(c.tty)
 			if got != c.want || (err != nil) != c.fails {
 				t.Errorf("DetachClient = %v, %v; want %v, an error %v", got, err, c.want, c.fails)
 			}
@@ -52,6 +52,26 @@ func TestDetachClient(t *testing.T) {
 				t.Errorf("Existing wrote the config: %v", err)
 			}
 		})
+	}
+}
+
+// TestExistingUsesTheTUIsTmuxTmpDir: tmux looks for the server's socket under
+// the TUI's $TMUX_TMPDIR, not under this process's own.
+func TestExistingUsesTheTUIsTmuxTmpDir(t *testing.T) {
+	for _, c := range []struct{ own, tuis string }{
+		{"", "/Users/dev/.tmux"},
+		{"/elsewhere", "/Users/dev/.tmux"},
+		{"/elsewhere", ""},
+	} {
+		seen := filepath.Join(t.TempDir(), "seen")
+		fakeTmux(t, "echo \"dir=$TMUX_TMPDIR\" >> '"+seen+"'; echo /dev/ttys003")
+		t.Setenv("TMUX_TMPDIR", c.own)
+		if ok, err := Existing(t.TempDir(), c.tuis).DetachClient("/dev/ttys003"); err != nil || !ok {
+			t.Errorf("%+v: DetachClient = %v, %v; want true", c, ok, err)
+		}
+		if b, err := os.ReadFile(seen); err != nil || string(b) != "dir="+c.tuis+"\n" {
+			t.Errorf("%+v: tmux ran with %q, %v; want the TUI's", c, b, err)
+		}
 	}
 }
 

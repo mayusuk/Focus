@@ -23,6 +23,7 @@ type fakeTerminal struct {
 	raised     []terminal.WindowRef
 	opened     [][]string
 	detached   []string
+	tmuxDirs   []string // the $TMUX_TMPDIR of each detach
 	raiseErr   error
 	detachErr  error
 }
@@ -42,7 +43,8 @@ func (f *fakeTerminal) use(a *app) {
 		f.configured = configured
 		return f
 	}
-	a.detach = func(_, tty string) (bool, error) {
+	a.detach = func(_, tmpDir, tty string) (bool, error) {
+		f.tmuxDirs = append(f.tmuxDirs, tmpDir)
 		f.detached = append(f.detached, tty)
 		return f.detachErr == nil, f.detachErr
 	}
@@ -54,13 +56,17 @@ var openSessions = []store.Session{{ID: "s1", Project: "api"}, {ID: "old", Proje
 var testWindow = terminal.WindowRef{App: "iTerm.app", BundleID: "com.googlecode.iterm2", TTY: "/dev/ttys003",
 	ITermSession: "6A1D2B9C-0000-4000-8000-000000000001"}
 
+// testTmuxTmpDir is the recorded TUI's $TMUX_TMPDIR.
+const testTmuxTmpDir = "/Users/dev/.tmux"
+
 // putUI records a TUI of pid whose heartbeat was age ago.
 func (h *home) putUI(pid int, age time.Duration) {
 	h.t.Helper()
 	st := h.open()
 	defer st.Close()
 	if err := st.PutUI(context.Background(), store.UI{PID: pid, Heartbeat: time.Now().Add(-age), TermProgram: testWindow.App,
-		TermBundleID: testWindow.BundleID, TTY: testWindow.TTY, ITermSession: testWindow.ITermSession}); err != nil {
+		TermBundleID: testWindow.BundleID, TTY: testWindow.TTY, ITermSession: testWindow.ITermSession,
+		TmuxTmpDir: testTmuxTmpDir}); err != nil {
 		h.t.Fatal(err)
 	}
 }
@@ -117,12 +123,15 @@ func TestOpenWithFocusRunning(t *testing.T) {
 			if !slices.Equal(f.raised, []terminal.WindowRef{testWindow}) {
 				t.Errorf("raised %+v, want the TUI's window", f.raised)
 			}
-			var tty []string
+			var tty, tmuxDirs []string
 			if c.detached {
-				tty = []string{testWindow.TTY}
+				tty, tmuxDirs = []string{testWindow.TTY}, []string{testTmuxTmpDir}
 			}
 			if !slices.Equal(f.detached, tty) {
 				t.Errorf("detached %q, want %q", f.detached, tty)
+			}
+			if !slices.Equal(f.tmuxDirs, tmuxDirs) {
+				t.Errorf("detached with TMUX_TMPDIR %q, want the TUI's %q", f.tmuxDirs, tmuxDirs)
 			}
 			if len(f.opened) != 0 {
 				t.Errorf("opened a window: %q", f.opened)

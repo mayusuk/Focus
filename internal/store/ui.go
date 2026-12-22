@@ -56,6 +56,9 @@ type UI struct {
 	// ITermSession is iTerm2's session UUID: the part of $ITERM_SESSION_ID
 	// after the colon. Empty outside iTerm2.
 	ITermSession string
+	// TmuxTmpDir is the TUI's $TMUX_TMPDIR, which decides, with the socket
+	// name, which tmux server it reaches. Empty when unset.
+	TmuxTmpDir string
 	// FocusReporting is whether the terminal reports focus. A zero value
 	// is stored as FocusReportingUnknown.
 	FocusReporting FocusReporting
@@ -96,15 +99,16 @@ func (s *Store) PutUI(ctx context.Context, u UI) error {
 	}
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO ui (id, pid, heartbeat, term_program, term_bundle_id, tty,
-				iterm_session, focus_reporting, front, front_source, front_since)
-			VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				iterm_session, tmux_tmpdir, focus_reporting, front, front_source, front_since)
+			VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (id) DO UPDATE SET pid = excluded.pid, heartbeat = excluded.heartbeat,
 				term_program = excluded.term_program, term_bundle_id = excluded.term_bundle_id,
 				tty = excluded.tty, iterm_session = excluded.iterm_session,
+				tmux_tmpdir = excluded.tmux_tmpdir,
 				focus_reporting = excluded.focus_reporting, front = excluded.front,
 				front_source = excluded.front_source, front_since = excluded.front_since`,
 			u.PID, stamp(s.orNow(u.Heartbeat)), u.TermProgram, u.TermBundleID, u.TTY,
-			u.ITermSession, string(u.FocusReporting), u.Front, string(u.FrontSource), stamp(u.FrontSince))
+			u.ITermSession, u.TmuxTmpDir, string(u.FocusReporting), u.Front, string(u.FrontSource), stamp(u.FrontSince))
 		return err
 	})
 	if err != nil {
@@ -248,8 +252,8 @@ func (s *Store) GetUI(ctx context.Context) (UI, error) {
 		rep, source string
 	)
 	err := s.db.QueryRowContext(ctx, `SELECT pid, heartbeat, term_program, term_bundle_id, tty, iterm_session,
-			focus_reporting, front, front_source, front_since FROM ui WHERE id = 1`).
-		Scan(&u.PID, &hb, &u.TermProgram, &u.TermBundleID, &u.TTY, &u.ITermSession, &rep, &u.Front, &source, &since)
+			tmux_tmpdir, focus_reporting, front, front_source, front_since FROM ui WHERE id = 1`).
+		Scan(&u.PID, &hb, &u.TermProgram, &u.TermBundleID, &u.TTY, &u.ITermSession, &u.TmuxTmpDir, &rep, &u.Front, &source, &since)
 	if errors.Is(err, sql.ErrNoRows) {
 		return UI{}, fmt.Errorf("store: the TUI's record: %w", ErrNotFound)
 	}
