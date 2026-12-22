@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/golden"
 
 	"github.com/mayusuk/focus/internal/core"
@@ -245,7 +247,7 @@ func TestArchivedPageRemoves(t *testing.T) {
 	f.set(func(f *fakeSteer) { f.work.Uncommitted = []string{"a.go"} })
 	toArchived(p, v, "old")
 	p.keys("X")
-	waitMessage(p, "#2 has 1 uncommitted file: nothing was removed")
+	waitMessage(p, "Kept #2: 1 uncommitted file, so nothing was removed")
 	p.look(func(m *Model) {
 		if msg, _ := m.Message(); strings.Contains(msg, "archives") {
 			t.Errorf("the message %q offers to archive an archived session", msg)
@@ -312,9 +314,9 @@ func TestRemoveUncommitted(t *testing.T) {
 		work workspace.RemovalCheck
 		want string
 	}{
-		{workspace.RemovalCheck{BranchHead: "c1", Uncommitted: []string{"a", "b", "c"}}, "#20 has 3 uncommitted files: nothing was removed; A archives it instead"},
+		{workspace.RemovalCheck{BranchHead: "c1", Uncommitted: []string{"a", "b", "c"}}, "Kept #20: A archives it. It has 3 uncommitted files, so nothing was removed"},
 		{workspace.RemovalCheck{BranchHead: "c1", DetachedCommits: 2, InProgress: []string{"merge"}},
-			"#20 has 2 commits on no branch, a merge in progress: nothing was removed; A archives it instead"},
+			"Kept #20: A archives it. It has 2 commits on no branch, a merge in progress, so nothing was removed"},
 	} {
 		p, v, f := startLife(t, peekSetup{})
 		f.set(func(f *fakeSteer) { f.work = tc.work })
@@ -402,6 +404,91 @@ func TestRemovalQuestions(t *testing.T) {
 	}
 }
 
+// TestRemovalQuestionsAt80Columns: the line still says that the agent stops
+// and, unless a long name or a branch that stays takes the room, how many
+// ignored files go.
+func TestRemovalQuestionsAt80Columns(t *testing.T) {
+	remove, clean, offer := removal{}, removal{clean: true}, removal{clean: true, offered: true}
+	busy := core.Removal{HasWorktree: true, Running: true, Work: workspace.RemovalCheck{BranchHead: "c1", Ignored: 12}}
+	one, elsewhere := busy, busy
+	one.Work.Ignored = 1
+	elsewhere.Work.CheckedOutAt = "/Users/dev/src/acme/api"
+	idle := core.Removal{HasWorktree: true, Work: onBranch}
+	for _, tc := range []struct {
+		job   removal
+		name  string
+		found core.Removal
+		want  []string
+	}{
+		{remove, "#20", busy, []string{"Remove #20: worktree, branch? 12", "ignored files go, agent stops. [y/N]"}},
+		{remove, "#20", one, []string{"Remove #20: worktree, branch? 1 ", "ignored file goes, agent stops. [y/N]"}},
+		{clean, "#20", busy, []string{"Clean up #20: worktree, branch? 12", "red files go, agent stops. [y/N]"}},
+		{offer, "#20", busy, []string{"Clean up #20: worktree, branch? 12", "red files go, agent stops. [y/N]"}},
+		{clean, "#20", idle, []string{"Clean up #20: worktree, branch? session stays. [y/N]"}},
+		{remove, "#20", idle, []string{"Remove #20 with its worktree and branch pr-#20? [y/N]"}},
+		{remove, "#20", elsewhere, []string{"Remove #20: worktree? branch stays", "red files go, agent stops. [y/N]"}},
+		{remove, "#20 in acme/a-long-repository-name", busy, []string{"Remove #20 in acme/", "files go, agent stops. [y/N]"}},
+	} {
+		tc.job.name, tc.found.Session = tc.name, store.Session{Branch: "pr-#20"}
+		v := NewProjectView(ProjectOptions{})
+		v.ShowProject("api")
+		s := store.Session{ID: "a", Project: "api", TicketNumber: 20}
+		v.Show(projectData{project: "api", sessions: []sessionData{{session: s}}})
+		v.list.Select(1)
+		m := newModel(t, Options{Views: []View{v}})
+		m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+		tc.job.id = "a"
+		v.removalFound(m, removalChecked{job: tc.job, found: tc.found})
+		line := ansi.Strip(m.renderLine())
+		for _, want := range tc.want {
+			if !strings.Contains(line, want) {
+				t.Errorf("the line shows\n%q\nwithout\n%q", line, want)
+			}
+		}
+	}
+}
+
+// TestMessagesAt80Columns: beside long counts, the status line still names
+// the session and the key of a merge, and of a removal that kept uncommitted
+// work.
+func TestMessagesAt80Columns(t *testing.T) {
+	kept := core.Removal{HasWorktree: true, Work: workspace.RemovalCheck{Uncommitted: []string{"a", "b", "c"}}}
+	merged := func(numbers ...int) func(m *Model) {
+		return func(m *Model) {
+			for _, n := range numbers {
+				m.merged.waiting = append(m.merged.waiting, store.Session{ID: fmt.Sprint(n), Project: "api", TicketNumber: n})
+			}
+			m.announceMerged()
+		}
+	}
+	for name, tc := range map[string]struct {
+		show func(m *Model)
+		want string
+	}{
+		"a merge":    {merged(18), "#18 Done: c cleans up"},
+		"two merges": {merged(18, 19), "2 Done: c cleans up"},
+		"uncommitted": {func(m *Model) { m.Inform(removal{name: "#20"}.uncommitted(kept)) },
+			"Kept #20: A archives"},
+		"uncommitted, clean up": {func(m *Model) { m.Inform(removal{name: "#20", clean: true}.uncommitted(kept)) },
+			"Kept #20: 3 uncommit"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			projects := NewProjectsView(ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1)})
+			v := NewProjectView(ProjectOptions{})
+			v.ShowProject("api")
+			m := newModel(t, Options{Views: Views(projects, v, nil)})
+			m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+			m.Open(Project)
+			m.counts.Count = core.Count{Blocked: 5, Failed: 1, Review: 1}
+			tc.show(m)
+			line := ansi.Strip(m.renderStatus())
+			if !strings.Contains(line, "Projects › api  "+tc.want) || !strings.HasSuffix(line, "Blocked 5 (1 failed) · Review 1") {
+				t.Errorf("the status line is %q, want %q in it", line, tc.want)
+			}
+		})
+	}
+}
+
 // TestRemovedText names the branches that stay.
 func TestRemovedText(t *testing.T) {
 	out := core.Removed{Session: store.Session{Branch: "pr-#7"}, Work: workspace.Removed{Worktree: true,
@@ -426,7 +513,7 @@ func TestCleanUp(t *testing.T) {
 	}
 	f.set(func(f *fakeSteer) { f.work.Uncommitted = []string{"a"} })
 	p.keys("c")
-	waitMessage(p, "#21 has 1 uncommitted file: nothing was removed; c cleans it up once that is committed or gone")
+	waitMessage(p, "Kept #21: 1 uncommitted file, so nothing was removed; c cleans it up once that is committed or gone")
 	wantCalls(p, f)
 
 	f.set(func(f *fakeSteer) { f.work = workspace.RemovalCheck{BranchHead: "c1", Unpushed: 2} })
@@ -501,7 +588,7 @@ func TestOfferAsksNothing(t *testing.T) {
 	f.set(func(f *fakeSteer) { f.work.Uncommitted = []string{"a", "b"} })
 	selectRow(p, v, "session:review")
 	p.keys("m")
-	waitMessage(p, "#18 has 2 uncommitted files: nothing was removed; c cleans it up")
+	waitMessage(p, "Kept #18: 2 uncommitted files, so nothing was removed; c cleans it up")
 	n := f.checked()
 	for _, id := range []string{"stopped", "bare"} {
 		selectRow(p, v, "session:"+id)
@@ -644,7 +731,7 @@ func TestMergeIsAnnounced(t *testing.T) {
 	})
 	selectRow(p, v, "session:review")
 	merge(t, f.st, "review")
-	waitMessage(p, "#18 is Done, its pull request merged: c on it cleans up its worktree")
+	waitMessage(p, "#18 Done: c cleans up. Its pull request merged")
 	waitState(p, v, "review", rules.Done)
 	p.look(func(m *Model) {
 		if m.Mode() != Normal {
@@ -671,10 +758,10 @@ func TestMergeWaitsForTyping(t *testing.T) {
 		}
 	})
 	p.keys("esc")
-	waitMessage(p, "2 sessions are Done, their pull requests merged: ")
+	waitMessage(p, "2 Done: c cleans up each: ")
 	p.look(func(m *Model) {
 		msg, _ := m.Message()
-		if !strings.Contains(msg, "#18") || !strings.Contains(msg, "#19") || !strings.HasSuffix(msg, "c on each cleans it up") {
+		if !strings.Contains(msg, "#18") || !strings.Contains(msg, "#19") || !strings.HasSuffix(msg, "Their pull requests merged") {
 			t.Errorf("the message is %q", msg)
 		}
 		if _, ok := v.selectedSession(); !ok {
@@ -720,7 +807,7 @@ func TestMergeInAnotherProject(t *testing.T) {
 	m := newModel(t, Options{Views: []View{NewProjectView(ProjectOptions{})}})
 	m.merged.waiting = []store.Session{{ID: "a", Project: "web", TicketNumber: 7}}
 	m.announceMerged()
-	if msg, _ := m.Message(); !strings.HasPrefix(msg, "web #7 is Done") {
+	if msg, _ := m.Message(); !strings.HasPrefix(msg, "web #7 Done: c ") {
 		t.Errorf("the message is %q", msg)
 	}
 }

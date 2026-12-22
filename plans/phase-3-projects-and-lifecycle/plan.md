@@ -144,6 +144,8 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
     - **One thing at a time per session.** While a check, an archive, a removal, a cleanup or a resume of a session runs, these keys say so and start nothing.
     - **Enter alone on the branch question keeps the branch and removes the rest,** as n does. Only Esc calls it all off.
     - **A merge is announced whatever view shows,** with the project's name when it isn't the one shown. The message waits while text is typed or another message shows, and merges that come meanwhile share one. A session marked done, brought back, or with no worktree is not announced.
+    - **At 80 columns the questions and messages keep what matters.** A removal or cleanup question that doesn't fit gives way to a shorter one, such as `Remove #42: worktree, branch? 12 ignored files go, agent stops. [y/N]`, with the agent last, where it is never cut. In the status line the session and the key come first: `#42 Done: c cleans up`, and `Kept #42: A archives it`.
+    - **A click on the notification of an archived session** says that it is on its project's Archived page, and moves nothing.
     - **When the last session in the list goes, the selection moves to the session before it,** not on to the backlog.
 
 ## Left to later phases

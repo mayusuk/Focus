@@ -512,6 +512,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 type Prompt struct {
 	// Label goes in front of the text, such as ":" or "/".
 	Label string
+	// Short takes the label's place when the label doesn't fit the line;
+	// empty for a label that is only cut.
+	Short string
 	// Text is the text to start with.
 	Text string
 	// OnChange runs after each edit, with the text so far.
@@ -555,7 +558,11 @@ func (m *Model) fitInput() {
 		return
 	}
 	ti := &m.input.ti
-	ti.Prompt = fitLabel(m.input.Label, m.width-inputMin)
+	label, room := m.input.Label, m.width-inputMin
+	if m.input.Short != "" && lipgloss.Width(label) > room {
+		label = m.input.Short
+	}
+	ti.Prompt = fitLabel(label, room)
 	ti.SetWidth(max(m.width-lipgloss.Width(ti.Prompt)-1, 1))
 }
 

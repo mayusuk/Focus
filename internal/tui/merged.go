@@ -48,7 +48,7 @@ func (w *mergeWatch) read(sessions []store.Session) {
 
 // announceMerged names the sessions that merges made Done, all in one
 // message. It waits while the developer types, and while another message
-// shows.
+// shows. The key comes early, since a narrow status line cuts the end off.
 func (m *Model) announceMerged() {
 	ss := m.merged.waiting
 	if len(ss) == 0 || m.mode != Normal || m.msg.text != "" {
@@ -63,8 +63,8 @@ func (m *Model) announceMerged() {
 		}
 	}
 	if len(ss) == 1 {
-		m.Inform(names[0] + " is Done, its pull request merged: c on it cleans up its worktree")
+		m.Inform(names[0] + " Done: c cleans up. Its pull request merged")
 		return
 	}
-	m.Inform(fmt.Sprintf("%d sessions are Done, their pull requests merged: %s. c on each cleans it up", len(ss), strings.Join(names, ", ")))
+	m.Inform(fmt.Sprintf("%d Done: c cleans up each: %s. Their pull requests merged", len(ss), strings.Join(names, ", ")))
 }

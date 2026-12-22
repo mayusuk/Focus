@@ -16,7 +16,7 @@ import (
 )
 
 // Archiving, removing and cleaning up sessions (spec.md, J5.6, US4.5, US13.2
-// to US13.6, FR-047 to FR-049; Phase 3 plan decisions 4 to 11 and 23). A
+// to US13.6, FR-047 to FR-049; Phase 3 plan decisions 4 to 11 and 25). A
 // archives the selected session, or brings it back on the Archived page; X
 // removes it; c cleans up a Done one. What each would stop and lose is
 // checked off the UI goroutine first, and asked about.
@@ -327,6 +327,7 @@ func (v *ProjectView) removalFound(m *Model, msg removalChecked) tea.Cmd {
 	}
 	return m.StartInput(Prompt{
 		Label: j.question(msg.found),
+		Short: j.shortQuestion(msg.found),
 		OnSubmit: func(m *Model, text string) tea.Cmd {
 			switch {
 			case !isYes(text):
@@ -342,16 +343,17 @@ func (v *ProjectView) removalFound(m *Model, msg removalChecked) tea.Cmd {
 }
 
 // uncommitted says that the session has work Focus never deletes, and what
-// to do instead (US13.3).
+// to do instead (US13.3). A narrow status line cuts the end off, so that the
+// session was kept, and A, come first.
 func (j removal) uncommitted(found core.Removal) string {
-	text := fmt.Sprintf("%s has %s: nothing was removed", j.name, oneLine(found.Work.UncommittedText()))
+	why := oneLine(found.Work.UncommittedText()) + ", so nothing was removed"
 	switch {
 	case j.clean:
-		return text + "; c cleans it up once that is committed or gone"
+		return fmt.Sprintf("Kept %s: %s; c cleans it up once that is committed or gone", j.name, why)
 	case found.Session.Archived:
-		return text
+		return fmt.Sprintf("Kept %s: %s", j.name, why)
 	}
-	return text + "; A archives it instead"
+	return fmt.Sprintf("Kept %s: A archives it. It has %s", j.name, why)
 }
 
 // branchGoes reports whether the job deletes a branch: there is one, and no
@@ -398,6 +400,45 @@ func (j removal) question(found core.Removal) string {
 		also = append(also, fmt.Sprintf("Its branch stays: %s has it checked out.", oneLine(w.CheckedOutAt)))
 	}
 	return strings.Join(append(append([]string{ask}, also...), "[y/N] "), " ")
+}
+
+// shortQuestion is question for a line it doesn't fit, such as one of 80
+// columns. That the agent stops comes last, where fitLabel never cuts.
+func (j removal) shortQuestion(found core.Removal) string {
+	w := found.Work
+	var goes, also []string
+	if found.HasWorktree && !w.WorktreeGone {
+		goes = append(goes, "worktree")
+	}
+	if branchGoes(found) {
+		goes = append(goes, "branch")
+	}
+	ask := "Remove " + j.name
+	if j.clean {
+		ask = "Clean up " + j.name
+	}
+	if len(goes) > 0 {
+		ask += ": " + strings.Join(goes, ", ")
+	}
+	if w.CheckedOutAt != "" {
+		also = append(also, "branch stays")
+	}
+	switch {
+	case w.Ignored == 1:
+		also = append(also, "1 ignored file goes")
+	case w.Ignored > 1:
+		also = append(also, fmt.Sprintf("%d ignored files go", w.Ignored))
+	}
+	if found.Running {
+		also = append(also, "agent stops")
+	}
+	if j.clean && len(also) == 0 {
+		also = append(also, "session stays")
+	}
+	if len(also) == 0 {
+		return ask + "? [y/N] "
+	}
+	return ask + "? " + strings.Join(also, ", ") + ". [y/N] "
 }
 
 // branchQuestion asks about a branch whose commits are, or may be, nowhere
