@@ -100,6 +100,10 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
     - **A session keeps its repo in messages and alerts after its group is down to one.** The alert knows only the session's group ID, and the ticket may still have other sessions.
     - **An alert's title** reads `<project> · #7 in acme/api · <ticket title>`. The Diff view's title names the repo as well.
     - **Dispatching a group's ticket again** starts the picker on the agent of its first session, in the config's repo order.
+20. **The resume key (`tui-resume`).** These came up while building `internal/tui/resume.go`.
+    - **While a resume runs, the panel says only "Resuming it…",** and a second `u` on that session starts nothing. What the panel had read of the old pane is dropped, with any read still under way, so the old agent's output never shows as the new one's.
+    - **Attach is refused on a Failed session at once,** as on a Stopped one, and names `u`. Before, the key showed in the hints and the check then refused it, since the agent has ended.
+    - **A question wider than the line loses its middle, not its end.** At 80 columns the start-over question would hide its `[y/N]` and the answer typed. This holds for every line typed in Insert mode.
 
 ## Left to later phases
 
