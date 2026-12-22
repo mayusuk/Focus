@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/rules"
+	"github.com/mayusuk/focus/internal/store"
 	"github.com/mayusuk/focus/internal/tracker"
 )
 
@@ -25,10 +27,19 @@ import (
 const (
 	// AgentCheckTimeout bounds the picker's check of one agent.
 	AgentCheckTimeout = 30 * time.Second
-	// DispatchTimeout bounds one dispatch: the agent's check, reading the
-	// ticket, fetching the base branch, the worktree and the start.
+	// DispatchTimeout bounds a dispatch into one repo: the agent's check,
+	// reading the ticket, fetching the base branch, the worktree and the
+	// start.
 	DispatchTimeout = 2 * time.Minute
+	// DispatchRepoTimeout is what each further repo adds. The repos start at
+	// the same time, but share the disk and the network.
+	DispatchRepoTimeout = 30 * time.Second
 )
+
+// dispatchTimeout bounds a dispatch into n repos.
+func dispatchTimeout(n int) time.Duration {
+	return DispatchTimeout + time.Duration(max(n-1, 0))*DispatchRepoTimeout
+}
 
 // AgainQuestion is what dispatching a ticket again asks first (FR-007,
 // US1.5).
@@ -202,7 +213,7 @@ func (v *ProjectView) openPicker(m *Model, t dispatchTicket, name string, again 
 		m.Fail(err.Error())
 		return nil
 	}
-	if v.starting[t.key()] {
+	if v.starting[t.key()] != nil {
 		m.Inform(fmt.Sprintf("#%d is already starting", t.id.Number))
 		return nil
 	}
@@ -217,57 +228,207 @@ func (v *ProjectView) openPicker(m *Model, t dispatchTicket, name string, again 
 	return pk.check()
 }
 
+// startingTicket is a ticket being dispatched, whose row shows Starting…
+// until every session of the dispatch is in the view's data, so it doesn't
+// flash back into the backlog in between.
+type startingTicket struct {
+	project string
+	ticket  dispatchTicket
+	// row is the ticket's backlog row, and at its place there. The store's
+	// backlog drops a ticket with its first session, so a dispatch into
+	// several repos keeps the row itself. It is nil for one repo, and for a
+	// ticket that wasn't in the backlog.
+	row *store.Ticket
+	at  int
+	// seen are the project's sessions the data has had since the dispatch
+	// began. One may have left it again, archived, before the dispatch is done.
+	seen map[string]bool
+	// done says the dispatch has returned. missing are then its sessions the
+	// data hasn't had yet, and group is its ticket group's ID, if any.
+	done    bool
+	missing []string
+	group   string
+}
+
+// settleStarting takes in the sessions the view's data has, and drops the
+// tickets whose dispatch is done and has shown every session.
+func (v *ProjectView) settleStarting() {
+	for key, st := range v.starting {
+		if st.project == v.data.project {
+			for _, sd := range v.data.sessions {
+				st.seen[sd.session.ID] = true
+			}
+		}
+		st.missing = slices.DeleteFunc(st.missing, func(id string) bool { return st.seen[id] })
+		if st.done && len(st.missing) == 0 {
+			delete(v.starting, key)
+		}
+	}
+}
+
+// backlogTickets are the backlog's tickets, with those still starting in
+// several repos at the places they had.
+func (v *ProjectView) backlogTickets() []store.Ticket {
+	out := slices.Clone(v.data.backlog.Tickets)
+	var held []*startingTicket
+	for _, st := range v.starting {
+		if st.row != nil && st.project == v.Project() && backlogIndex(out, st.ticket) < 0 {
+			held = append(held, st)
+		}
+	}
+	slices.SortFunc(held, func(a, b *startingTicket) int {
+		return cmp.Or(cmp.Compare(a.at, b.at), cmp.Compare(a.ticket.key(), b.ticket.key()))
+	})
+	for _, st := range held {
+		out = slices.Insert(out, min(st.at, len(out)), *st.row)
+	}
+	return out
+}
+
+// backlogIndex is ticket t's place in tickets, or -1.
+func backlogIndex(tickets []store.Ticket, t dispatchTicket) int {
+	return slices.IndexFunc(tickets, func(o store.Ticket) bool {
+		return o.Number == t.id.Number && strings.EqualFold(o.Repo, t.id.Repo)
+	})
+}
+
 // startDispatch closes the picker and dispatches off the UI goroutine. The
-// ticket's row shows Starting… until it is done.
+// ticket's row shows Starting… until every session it made shows.
 func (v *ProjectView) startDispatch(m *Model, req core.DispatchRequest, t dispatchTicket) tea.Cmd {
 	m.CloseOverlay()
 	v.picker = nil
-	if v.starting == nil {
-		v.starting = map[string]bool{}
+	st := &startingTicket{project: req.Project.Name, ticket: t, seen: map[string]bool{}}
+	in := ""
+	if len(req.Repos) > 1 {
+		in = " in " + reposText(req.Repos)
+		tickets := v.backlogTickets()
+		if i := backlogIndex(tickets, t); i >= 0 {
+			st.row, st.at = &tickets[i], i
+		}
 	}
-	v.starting[t.key()] = true
+	if v.starting == nil {
+		v.starting = map[string]*startingTicket{}
+	}
+	v.starting[t.key()] = st
 	v.setRows()
-	m.Inform(fmt.Sprintf("Starting %s on #%d…", core.AgentLabel(req.Agent), t.id.Number))
+	m.Inform(fmt.Sprintf("Starting %s on #%d%s…", core.AgentLabel(req.Agent), t.id.Number, in))
 	run := v.opts.Dispatch
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), DispatchTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), dispatchTimeout(len(req.Repos)))
 		defer cancel()
 		out, err := run(ctx, req)
 		return dispatchDone{ticket: t, agent: req.Agent, model: req.Model, out: out, err: err}
 	}
 }
 
-// dispatched takes in what a dispatch did: the new session is selected and
-// said so, or the error shows in the message area. A session that failed
-// to start shows Failed on its row, as the store has it. Until the reload
-// brings the new session, its ticket's row stays Starting… (Show).
+// dispatched takes in what a dispatch did: the new session, or the row of
+// the ticket group several make, is selected, and the message says what
+// started or shows the error. A session that failed to start shows Failed on
+// its row, as the store has it. Until the reload brings every new session,
+// the ticket's row stays Starting… (settleStarting).
 func (v *ProjectView) dispatched(m *Model, d dispatchDone) tea.Cmd {
+	stored := storedSessions(d.out)
 	key := d.ticket.key()
-	if id := d.out.Session.ID; id != "" && d.out.Session.Project == v.Project() {
-		v.selectKey = sessionKey(id)
-		if v.started == nil {
-			v.started = map[string]string{}
+	if len(stored) > 0 && stored[0].Project == v.Project() {
+		v.selectKey = sessionKey(d.out.Session.ID)
+		if len(stored) > 1 && d.out.GroupID != "" {
+			v.selectKey = groupKey(d.out.GroupID)
 		}
-		v.started[key] = id
+		if st := v.starting[key]; st != nil {
+			st.done, st.group = true, d.out.GroupID
+			for _, s := range stored {
+				st.missing = append(st.missing, s.ID)
+			}
+		}
+		v.settleStarting()
 	} else {
 		delete(v.starting, key)
-		v.setRows()
 	}
-	if d.err != nil {
+	v.setRows()
+	switch {
+	case len(d.out.Repos) > 1:
+		v.saySeveral(m, d, len(stored))
+	case d.err != nil:
 		m.Fail(fmt.Sprintf("Couldn't dispatch #%d: %v", d.ticket.id.Number, d.err))
-		return m.Reload()
+	default:
+		s := d.out.Session
+		m.Inform(withWarnings(fmt.Sprintf("Started %s · %s on #%d in a new worktree, on %s.",
+			core.AgentLabel(s.Agent), orDefault(s.Model, "its default model"), d.ticket.id.Number, s.Branch), d.out.Warnings))
 	}
-	s := d.out.Session
-	model := s.Model
-	if model == "" {
-		model = "its default model"
-	}
-	text := fmt.Sprintf("Started %s · %s on #%d in a new worktree, on %s.", core.AgentLabel(s.Agent), model, d.ticket.id.Number, s.Branch)
-	if len(d.out.Warnings) > 0 {
-		text += " " + strings.Join(d.out.Warnings, "; ")
-	}
-	m.Inform(text)
 	return m.Reload()
+}
+
+// saySeveral says what a dispatch into several repos did: where it started,
+// and where it didn't with the first error. stored is how many sessions it
+// left, which the group's row shows when every repo has one.
+func (v *ProjectView) saySeveral(m *Model, d dispatchDone, stored int) {
+	var started, not []config.Repo
+	var first error
+	for _, r := range d.out.Repos {
+		if r.Err == nil {
+			started = append(started, r.Repo)
+			continue
+		}
+		not = append(not, r.Repo)
+		if first == nil {
+			first = errors.New(oneLine(r.Err.Error()))
+		}
+	}
+	number, all := d.ticket.id.Number, len(d.out.Repos)
+	if len(not) == 0 {
+		s := d.out.Session
+		m.Inform(withWarnings(fmt.Sprintf("Started %d sessions on #%d, in %s: %s · %s, each in a new worktree.",
+			all, number, reposText(started), core.AgentLabel(s.Agent), orDefault(s.Model, "its default model")), d.out.Warnings))
+		return
+	}
+	text := fmt.Sprintf("Couldn't dispatch #%d in %s: %v", number, reposText(not), first)
+	if len(started) > 0 {
+		text = fmt.Sprintf("Started %d of %d sessions on #%d, in %s. Not in %s: %v", len(started), all, number,
+			reposText(started), reposText(not), first)
+	}
+	if stored == all {
+		them := "them"
+		if len(not) == 1 {
+			them = "it"
+		}
+		text = strings.TrimRight(text, ".\n ") + ". The group's row shows " + them + "."
+	}
+	m.Fail(withWarnings(text, d.out.Warnings))
+}
+
+// withWarnings is text followed by the problems a dispatch carried on past.
+func withWarnings(text string, warnings []string) string {
+	if len(warnings) == 0 {
+		return text
+	}
+	return text + " " + strings.Join(warnings, "; ")
+}
+
+// storedSessions are the sessions a dispatch stored.
+func storedSessions(out core.Dispatched) []store.Session {
+	var ss []store.Session
+	for _, r := range out.Repos {
+		if r.Session.ID != "" {
+			ss = append(ss, r.Session)
+		}
+	}
+	if len(ss) == 0 && out.Session.ID != "" {
+		ss = append(ss, out.Session)
+	}
+	return ss
+}
+
+// reposText names repos as a sentence does: "a", "a and b", "a, b and c".
+func reposText(repos []config.Repo) string {
+	names := make([]string, len(repos))
+	for i, r := range repos {
+		names[i] = repoName(r)
+	}
+	last := len(names) - 1
+	if last < 1 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:last], ", ") + " and " + names[last]
 }
 
 // The picker's fields, top to bottom.
@@ -292,7 +453,8 @@ type agentCheck struct {
 // dispatches the usual way at once. j and k move between the fields, h and
 // l change one, i types a model of the developer's own or the note, and
 // Esc cancels. An agent that can't run shows with its problem and fix, and
-// h and l don't choose it (US5.3).
+// h and l don't choose it (US5.3). In a project with several repos, h and l
+// move between them and Space chooses or drops one (J2.2, US10.1).
 type picker struct {
 	v       *ProjectView
 	id      int
@@ -308,9 +470,12 @@ type picker struct {
 	checks map[string]*agentCheck
 	// model is the model chosen; empty is the agent's own default.
 	model string
-	repos []config.Repo
-	repo  int
-	note  string
+	// repos are the project's, in the config's order; chosen says which of
+	// them get a session, at least one, and repo is the one under the cursor.
+	repos  []config.Repo
+	chosen []bool
+	repo   int
+	note   string
 }
 
 func newPicker(v *ProjectView, id int, p config.Project, t dispatchTicket, name string, again bool) *picker {
@@ -337,6 +502,8 @@ func newPicker(v *ProjectView, id int, p config.Project, t dispatchTicket, name 
 			break
 		}
 	}
+	pk.chosen = make([]bool, len(pk.repos))
+	pk.chosen[pk.repo] = true
 	return pk
 }
 
@@ -422,6 +589,10 @@ func (pk *picker) Key(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 		pk.change(m, -1)
 	case "l", "right":
 		pk.change(m, 1)
+	case "space":
+		if pk.choosesRepos() {
+			pk.toggleRepo(m)
+		}
 	case "i", "a":
 		if pk.field == fieldModel {
 			return pk.typeModel(m)
@@ -431,7 +602,33 @@ func (pk *picker) Key(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// change moves the focused field's choice by delta, wrapping around.
+// choosesRepos reports whether the Repo field is focused and has more than
+// one repo to choose from.
+func (pk *picker) choosesRepos() bool { return pk.field == fieldRepo && len(pk.repos) > 1 }
+
+// chosenRepos are the repos to start a session in, in the config's order.
+func (pk *picker) chosenRepos() []config.Repo {
+	var out []config.Repo
+	for i, r := range pk.repos {
+		if pk.chosen[i] {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// toggleRepo chooses the repo under the cursor, or drops it unless it is the
+// last one chosen.
+func (pk *picker) toggleRepo(m *Model) {
+	if pk.chosen[pk.repo] && len(pk.chosenRepos()) == 1 {
+		m.Fail(fmt.Sprintf("At least one repo is needed: choose another before you drop %s", repoName(pk.repos[pk.repo])))
+		return
+	}
+	pk.chosen[pk.repo] = !pk.chosen[pk.repo]
+}
+
+// change moves the focused field's choice by delta, wrapping around. On the
+// Repo field it moves the cursor, which chooses nothing by itself.
 func (pk *picker) change(m *Model, delta int) {
 	wrap := func(i, n int) int { return ((i+delta)%n + n) % n }
 	switch pk.field {
@@ -519,7 +716,7 @@ func (pk *picker) submit(m *Model) tea.Cmd {
 		Ticket:  pk.ticket.id,
 		Agent:   pk.agentName(),
 		Model:   pk.model,
-		Repos:   []config.Repo{pk.repos[pk.repo]},
+		Repos:   pk.chosenRepos(),
 		Note:    strings.TrimSpace(pk.note),
 		Again:   pk.again,
 	}
@@ -528,6 +725,9 @@ func (pk *picker) submit(m *Model) tea.Cmd {
 
 // Hints are the picker's keys.
 func (pk *picker) Hints() []KeyHint {
+	if pk.choosesRepos() {
+		return []KeyHint{{"Enter", "start"}, {"Space", "choose or drop"}, {"h/l", "move"}, {"j/k", "field"}, {"i", "type"}, {"Esc", "cancel"}}
+	}
 	return []KeyHint{{"Enter", "start"}, {"j/k", "field"}, {"h/l", "change"}, {"i", "type"}, {"Esc", "cancel"}}
 }
 
@@ -568,7 +768,7 @@ func (pk *picker) Render(width, height int) string {
 		model = "default"
 	}
 	field(fieldModel, "Model", choice(model, max(len(pk.models()), 2)))
-	field(fieldRepo, "Repo", choice(repoName(pk.repos[pk.repo]), len(pk.repos)))
+	field(fieldRepo, "Repo", pk.reposLine(inner-len(underAgent)))
 	note := styles.muted.Render("none · i to type one")
 	if pk.note != "" {
 		note = oneLine(pk.note)
@@ -576,17 +776,66 @@ func (pk *picker) Render(width, height int) string {
 	field(fieldNote, "Note", note)
 
 	lines = append(lines, "")
-	branch := fmt.Sprintf("on branch pr-#%d", pk.ticket.id.Number)
-	if pk.again {
-		branch = fmt.Sprintf("on a new branch such as pr-#%d-2", pk.ticket.id.Number)
-	}
-	base := pk.repos[pk.repo].Base
-	footer := fmt.Sprintf("Starts in a new worktree from %s, %s, with the ticket and its comments as the first prompt.", base, branch)
-	lines = append(lines, wrapItem("", styles.muted.Render(footer), inner)...)
+	lines = append(lines, wrapItem("", styles.muted.Render(pk.footer()), inner)...)
 	if len(lines) > height-2 {
 		lines = lines[:max(height-2, 1)]
 	}
 	return styles.borderFocused.Width(w).Render(strings.Join(lines, "\n"))
+}
+
+// footer says what Enter will do: where the session starts, or that one
+// starts in each of several repos, whose pull requests leave the ticket open
+// (Phase 3 plan decision 13).
+func (pk *picker) footer() string {
+	repos := pk.chosenRepos()
+	if len(repos) > 1 {
+		return fmt.Sprintf("Starts one session in each of %s, in new worktrees, with the ticket and its comments as the first prompt. "+
+			"Their pull requests won't close #%d when they merge.", reposText(repos), pk.ticket.id.Number)
+	}
+	branch := fmt.Sprintf("on branch pr-#%d", pk.ticket.id.Number)
+	if pk.again {
+		branch = fmt.Sprintf("on a new branch such as pr-#%d-2", pk.ticket.id.Number)
+	}
+	return fmt.Sprintf("Starts in a new worktree from %s, %s, with the ticket and its comments as the first prompt.", repos[0].Base, branch)
+}
+
+// reposLine draws the project's repos in width columns, each marked chosen
+// or not, with ‹ › around the one under the cursor while the field is
+// focused. When they don't all fit, that one is in sight, and … stands for
+// the ones left out on either side. A project's only repo is just its name.
+func (pk *picker) reposLine(width int) string {
+	if len(pk.repos) == 1 {
+		return repoName(pk.repos[0])
+	}
+	items := make([]string, len(pk.repos))
+	for i, r := range pk.repos {
+		mark, open, end := "[ ] ", " ", " "
+		if pk.chosen[i] {
+			mark = "[x] "
+		}
+		if i == pk.repo && pk.field == fieldRepo {
+			open, end = "‹", "›"
+		}
+		items[i] = open + mark + repoName(r) + end
+	}
+	line := func(from, to int) string {
+		s := strings.Join(items[from:to], " ")
+		if from > 0 {
+			s = "… " + s
+		}
+		if to < len(items) {
+			s += " …"
+		}
+		return s
+	}
+	from, to := 0, pk.repo+1
+	for from < pk.repo && lipgloss.Width(line(from, to)) > width {
+		from++
+	}
+	for to < len(items) && lipgloss.Width(line(from, to+1)) <= width {
+		to++
+	}
+	return ansi.Truncate(line(from, to), max(width, 0), "…")
 }
 
 // agentState is the chosen agent's check, beside its name.

@@ -10,7 +10,7 @@
 │ │          fix: Install Claude Code: npm install -g @anthropic-ai/claude-  │ │
 │ │          code                                                            │ │
 │ │   Model  ‹ opus ›                                                        │ │
-│ │   Repo   ‹ acme/api ›                                                    │ │
+│ │   Repo    [x] acme/api   [ ] acme/web                                    │ │
 │ │   Note   none · i to type one                                            │ │
 │ │                                                                          │ │
 │ │ Starts in a new worktree from main, on branch pr-#3, with the ticket and │ │

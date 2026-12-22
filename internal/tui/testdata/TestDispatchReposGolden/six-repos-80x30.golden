@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────╮
+│ Sessions                                     ││ Peek                         │
+│   No sessions yet. Pick a ticket and press d ││ Enter peeks at the selected  │
+│   to dispatch.                               ││ session: its latest output,  │
+│   Backlog (7)                                ││ or the question or           │
+│ ╭──────────────────────────────────────────────────────────────────────────╮ │
+│ │ Dispatch #3 Show the board's order                                       │ │
+│ │                                                                          │ │
+│ │   Agent  Claude Code  ✓ ready · 2.1.353                                  │ │
+│ │   Model  ‹ opus ›                                                        │ │
+│ │ › Repo   …  [ ] acme/docs  ‹[x] acme/infrastructure›  [ ] acme/design    │ │
+│ │   Note   none · i to type one                                            │ │
+│ │                                                                          │ │
+│ │ Starts one session in each of acme/api and acme/infrastructure, in new   │ │
+│ │ worktrees, with the ticket and its comments as the first prompt. Their   │ │
+│ │ pull requests won't close #3 when they merge.                            │ │
+│ ╰──────────────────────────────────────────────────────────────────────────╯ │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+Enter start  Space choose or drop  h/l move  j/k field  i type  Esc cancel
+ NORMAL  api                                                Blocked 0 · Review 0

@@ -8,7 +8,7 @@
 │ │                                                                          │ │
 │ │   Agent  Claude Code  ✓ ready · 2.1.353                                  │ │
 │ │   Model  ‹ opus ›                                                        │ │
-│ │   Repo   ‹ acme/api ›                                                    │ │
+│ │   Repo    [x] acme/api   [ ] acme/web                                    │ │
 │ │ › Note   Keep it small.                                                  │ │
 │ │                                                                          │ │
 │ │ Starts in a new worktree from main, on branch pr-#3, with the ticket and │ │
