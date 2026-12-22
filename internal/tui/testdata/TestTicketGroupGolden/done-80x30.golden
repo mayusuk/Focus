@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────╮
+│ Sessions                                     ││ Peek                         │
+│   Done (1)                                   ││ ✓ Done                       │
+│ › ✓ Done  #7 Add rate limits                 ││ #7 Add rate limits           │
+│   ▸ api Done · web Done                      ││                              │
+│   Backlog (7)                                ││ ✓ api Done                   │
+│   ○ #3 Show the board's order       acme/api ││ ✓ web Done                   │
+│   ○ #12 Add the dispatch picker     acme/api ││                              │
+│   ○ #1 Fix the login redirect       acme/web ││ Every session is done, but   │
+│   ○ #14 Rename the config key       acme/api ││ no pull request closes       │
+│   ○ #2 Handle a closed board        acme/api ││ acme/api#7: close it on      │
+│   ○ #4 Dark mode for the settings…  acme/web ││ GitHub.                      │
+│   ○ #21 Bump Go                     acme/api ││ Enter opens the group to its │
+│                                              ││ sessions.                    │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+Enter open group  d dispatch  b next blocked  f filter backlog
+ NORMAL  api                                                Blocked 0 · Review 0
