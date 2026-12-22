@@ -102,6 +102,7 @@ func (a *app) openTUI() int {
 			KeyAction: actionLog(a.getenv(ActionLogEnv))},
 		Background: poll,
 		PID:        os.Getpid(),
+		Terminal:   tui.DetectTerminal(a.getenv, os.Stdin, os.Stdout),
 	})
 	if err != nil {
 		fmt.Fprintf(a.stderr, "focus: %v\n", err)

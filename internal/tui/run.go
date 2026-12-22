@@ -32,6 +32,9 @@ type RunOptions struct {
 	Background Background
 	// PID is this process's pid, for the ui row.
 	PID int
+	// Terminal is the terminal the TUI runs in, for the ui row
+	// (DetectTerminal).
+	Terminal Terminal
 	// HeartbeatEvery overrides HeartbeatEvery; zero takes the default.
 	HeartbeatEvery time.Duration
 	// ProgramOptions are passed to Bubble Tea, such as its input and
@@ -40,9 +43,11 @@ type RunOptions struct {
 }
 
 // Run runs the TUI until the developer quits or ctx ends. It records the
-// TUI in the store's ui row and renews it every HeartbeatEvery, and
-// clears it on the way out. Quitting stops nothing but the TUI: tmux owns
-// the sessions (SC-007).
+// TUI and its terminal in the store's ui row, not in front until a focus
+// report says so, renews its heartbeat every HeartbeatEvery, and clears it
+// on the way out. The model keeps the row's front state and focus
+// reporting. Quitting stops nothing but the TUI: tmux owns the sessions
+// (SC-007).
 func Run(ctx context.Context, opts RunOptions) error {
 	st := opts.Store
 	if st == nil {
@@ -51,12 +56,17 @@ func Run(ctx context.Context, opts RunOptions) error {
 	if opts.PID <= 0 {
 		return errors.New("tui: Run needs the pid")
 	}
+	opts.Options.PID = opts.PID
 	m, err := New(opts.Options)
 	if err != nil {
 		return err
 	}
 	now := m.now
-	if err := st.PutUI(ctx, store.UI{PID: opts.PID, Heartbeat: now()}); err != nil {
+	record := func() store.UI {
+		return store.UI{PID: opts.PID, Heartbeat: now(), TermProgram: opts.Terminal.Program,
+			TermBundleID: opts.Terminal.BundleID, TTY: opts.Terminal.TTY, ITermSession: opts.Terminal.ITermSession}
+	}
+	if err := st.PutUI(ctx, record()); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -83,8 +93,12 @@ func Run(ctx context.Context, opts RunOptions) error {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				// A failed beat is tried again at the next one.
-				st.PutUI(ctx, store.UI{PID: opts.PID, Heartbeat: now()})
+				// A failed beat is tried again at the next one. A row that
+				// is gone, or another pid's, is put back as at start: not in
+				// front until a focus report says so.
+				if ok, err := st.Beat(ctx, opts.PID, now()); err == nil && !ok {
+					st.PutUI(ctx, record())
+				}
 			}
 		}
 	}()

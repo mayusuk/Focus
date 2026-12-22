@@ -23,8 +23,8 @@ set -g remain-on-exit on
 # Agents use Escape; don't hold it back waiting for a sequence.
 set -s escape-time 10
 
-# Pass the terminal's focus changes through to the agent. The client-focus-*
-# hooks that record them come in Phase 2.
+# Pass the terminal's focus changes through to the agent, and run the
+# client-focus-* hooks below (tmux 3.3 and later).
 set -g focus-events on
 
 # The status bar: the counts from focus status, and after a first Ctrl-C a
@@ -56,3 +56,11 @@ bind -n {{.DetachKey}} detach-client
 
 # An agent's exit, for focus hook tmux to record, even with Focus closed.
 set-hook -g pane-died {{.PaneDied}}
+
+# Whether the attached terminal's window is in front: focus hook tmux
+# records it as the TUI's front state when the client's tty is the TUI's,
+# since the TUI's terminal is the one attached (plan decision 8).
+# client-focus-* fire only for the terminal's own focus changes, not for
+# pane or window switches inside tmux.
+set-hook -g client-focus-in {{.FocusIn}}
+set-hook -g client-focus-out {{.FocusOut}}
