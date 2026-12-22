@@ -191,6 +191,27 @@ ALTER TABLE ui ADD COLUMN focus_reporting TEXT NOT NULL DEFAULT 'unknown';
 ALTER TABLE ui ADD COLUMN front_source TEXT NOT NULL DEFAULT '';
 ALTER TABLE ui ADD COLUMN front_since INTEGER;
 `,
+	// 7: requests to the running TUI from focus open, which belong to no
+	// session row: the session clicked may be gone, and the request must
+	// outlive it to say so. SQLite can't drop a NOT NULL, so the table is
+	// made again.
+	`
+CREATE TABLE requests_7 (
+	id          TEXT PRIMARY KEY,
+	session     TEXT REFERENCES sessions (id) ON DELETE CASCADE,
+	kind        TEXT NOT NULL,
+	payload     TEXT NOT NULL DEFAULT '',
+	status      TEXT NOT NULL,
+	note        TEXT NOT NULL DEFAULT '',
+	held_at     INTEGER NOT NULL,
+	answered_at INTEGER
+);
+INSERT INTO requests_7 (id, session, kind, payload, status, note, held_at, answered_at)
+	SELECT id, session, kind, payload, status, note, held_at, answered_at FROM requests;
+DROP TABLE requests;
+ALTER TABLE requests_7 RENAME TO requests;
+CREATE INDEX requests_by_session ON requests (session, status, held_at);
+`,
 }
 
 // SchemaVersion is the schema version this binary writes.
