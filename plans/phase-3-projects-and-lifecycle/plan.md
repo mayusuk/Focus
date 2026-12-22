@@ -90,6 +90,18 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
 
 18. **Gaps to fix in US6.** The poller reads the config once, so a project added while Focus runs shows "Backlog loading" until a restart, against J0.5; it takes the new config instead. Sessions of a project renamed in or taken out of the config count in the status line but have no row; they get one, under "Not in the config". Going back to the Projects view selects the project the developer was in, also after a jump.
 
+### Made while building
+
+19. **Guarded removal (`workspace-remove`).** These came up while building `internal/workspace/remove.go` and `removecheck.go`.
+    - **The calls are `CheckRemoval(w, mergedHead)` and `Remove(w, withBranch, opts)`.** `opts` carries the merged pull request's head and the commit the developer agreed to lose, which must be the branch's full commit ID. `Remove` also returns what it removed, since a branch can stay and other branches are named. plan.md's Interfaces still shows `Remove(w, withBranch) error`.
+    - **A refusal does nothing at all,** also when only the branch is in doubt. The caller then asks, and calls again with the commit or without the branch. The refusals are `UncommittedError`, `UnpushedError` and `NotRemovableError`.
+    - **A branch that another worktree has checked out stays, without an error.** The worktree goes, and the result says where the branch is in use. A worktree in the middle of rebasing or bisecting the branch counts too.
+    - **Each remote that may hold the branch is asked which branches it has now** (`git ls-remote`): origin, the branch's upstream, and any remote it was seen on. A remote-tracking ref whose branch is gone there doesn't count as pushed, whatever its name. All of it together takes `FetchTimeout`. Without `withBranch`, no remote is asked.
+    - **Can't tell is said even when the last fetch had everything,** and also when the merged head isn't in the repository. That can cost one question too many, never one too few.
+    - **More that git's own guard misses is refused:** changes in files marked `assume-unchanged` or `skip-worktree`, and another worktree inside an ignored folder of this one, whose uncommitted work would go with it.
+    - **A folder deleted by hand is finished off only while the worktrees folder itself is there,** since otherwise its disk may just not be mounted. Commits on a detached HEAD still block it, as git's entry is all that holds them.
+    - **When git fails part-way through deleting the folder,** such as on a file it may not delete, git drops its entry all the same. The next `Remove` then refuses the leftover folder, and the developer deletes it by hand.
+
 ## Left to later phases
 
 Phase 4: the editor at a line (US7), outside sessions (US8), the help overlay and keymap file (US11), workflow starts (US14) and the Homebrew tap. Not in version 1: one session across several repos (spec.md, Must revisit), adding a repo to a group after its dispatch, and closing tickets from Focus.
