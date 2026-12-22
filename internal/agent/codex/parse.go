@@ -175,6 +175,18 @@ func requestID(turnID, tool string, input json.RawMessage) string {
 // codex-rs/login/src/auth/manager.rs) that mean a limit or a login, matched
 // in lower case with straight apostrophes. A rate limit Codex retries on
 // its own ("rate limit exceeded", a 429) is none of them.
+//
+// Nor is a 401 by itself. Codex refreshes an expired token and sends the
+// request again before the hook runs (handle_unauthorized in
+// codex-rs/core/src/client.rs), so the hook never sees a 401 that this
+// fixes. But when the refresh itself fails for a passing reason, or the
+// server still answers 401 after it, the hook can get "unexpected status 401
+// Unauthorized: ...", and Codex then retries that request like a dropped
+// stream (retry_policy in error.rs), with a new refresh each time. Only the
+// texts that no retry can fix count: a refresh that failed for good, which
+// says to sign in again, and a request sent with no credentials or with an
+// API key the server refuses. The last two are the OpenAI API's own words,
+// which Codex passes on.
 var (
 	usagePhrases = []string{
 		"hit your usage limit",
@@ -190,7 +202,8 @@ var (
 		"sign in again",
 		"log in again",
 		"not logged in",
-		"401 unauthorized",
+		"missing bearer or basic authentication",
+		"incorrect api key provided",
 	}
 )
 
