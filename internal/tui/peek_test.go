@@ -674,7 +674,7 @@ func TestPeekRefusedAnswer(t *testing.T) {
 	if !waitMessage(p, "Couldn't approve Bash for #12: this request is no longer waiting; attach to answer it") {
 		t.Error("the refusal isn't shown as a failure")
 	}
-	f.setErr(fmt.Errorf("can't send to session ask: %w", core.ErrResumeLater))
+	f.setErr(fmt.Errorf("can't send to session ask: %w", core.ErrNotRunning))
 	selectRow(p, v, "session:ask")
 	p.keys("r")
 	p.typeText("go on")

@@ -159,30 +159,37 @@ func (s *Store) ReleaseHeld(ctx context.Context, session, kind string, at time.T
 	at = s.orNow(at)
 	var ids []string
 	err := s.write(ctx, func(tx *sql.Tx) error {
-		held, err := heldRequests(ctx, tx, session)
-		if err != nil {
-			return err
-		}
-		for _, r := range held {
-			if r.Kind != kind {
-				continue
-			}
-			if _, err := tx.ExecContext(ctx, `UPDATE requests SET status = ?, note = '', answered_at = ?
-				WHERE id = ? AND status = ?`, RequestReleased, stamp(at), r.ID, RequestHeld); err != nil {
-				return err
-			}
-			ids = append(ids, r.ID)
-		}
-		if len(ids) == 0 {
+		var err error
+		if ids, err = releaseHeld(ctx, tx, session, kind, at); err == nil && len(ids) == 0 {
 			return errNoChange
 		}
-		return nil
+		return err
 	})
 	if errors.Is(err, errNoChange) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("store: release the held requests of session %s: %w", session, err)
+	}
+	return ids, nil
+}
+
+// releaseHeld is ReleaseHeld in the transaction tx.
+func releaseHeld(ctx context.Context, tx *sql.Tx, session, kind string, at time.Time) ([]string, error) {
+	held, err := heldRequests(ctx, tx, session)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, r := range held {
+		if r.Kind != kind {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE requests SET status = ?, note = '', answered_at = ?
+			WHERE id = ? AND status = ?`, RequestReleased, stamp(at), r.ID, RequestHeld); err != nil {
+			return nil, err
+		}
+		ids = append(ids, r.ID)
 	}
 	return ids, nil
 }

@@ -68,6 +68,16 @@ type SessionIDTaker interface {
 	TakesSessionID() bool
 }
 
+// PromptResumer is a driver whose agent takes a prompt on the command line
+// that resumes a conversation, so the prompt can't arrive before the agent's
+// screen is up, as pasted text could (Phase 3 plan decision 1). Any other
+// agent is resumed without one.
+type PromptResumer interface {
+	// ResumePromptCommand is ResumeCommand with a prompt the agent starts
+	// on at once.
+	ResumePromptCommand(s Session, prompt string) []string
+}
+
 // AgentStatus is what Check found out about an agent CLI on this Mac
 // (FR-032, US5.3, US12).
 type AgentStatus struct {

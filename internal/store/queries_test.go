@@ -1077,3 +1077,83 @@ func TestAgentEventSeen(t *testing.T) {
 		}
 	}
 }
+
+// TestUpdateSessionWriting: the row, its events and its released requests
+// are written together, the change's own reads see them, and an error writes
+// none of them.
+func TestUpdateSessionWriting(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "focus.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.InsertSession(ctx, Session{ID: "s1", Project: "demo", State: "failed"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.InsertRequest(ctx, Request{ID: "r1", Session: "s1"}); err != nil {
+		t.Fatal(err)
+	}
+	refused := errors.New("refused")
+	change := func(then error) func(Writer, *Session) error {
+		return func(w Writer, ss *Session) error {
+			ss.State = "working"
+			if ids, err := w.ReleaseHeld("s1", RequestKindPermission, time.Time{}); err != nil || len(ids) != 1 {
+				t.Errorf("released %v, %v; want r1", ids, err)
+			}
+			if err := w.AppendEvent(Event{Session: "s1", Source: SourceFocus, Kind: "resume"}); err != nil {
+				t.Error(err)
+			}
+			if evs, err := w.EventsSince("s1", time.Time{}); err != nil || len(evs) != 1 || evs[0].Time.IsZero() {
+				t.Errorf("the change reads %+v, %v; want its own event", evs, err)
+			}
+			for _, bad := range []Event{
+				{Session: "s1", Source: "elsewhere", Kind: "x"},
+				{Session: "s1", Source: SourceFocus},
+				{Session: "s1", Source: SourceFocus, Kind: "x", Details: []byte("{")},
+			} {
+				if err := w.AppendEvent(bad); err == nil {
+					t.Errorf("appended %+v", bad)
+				}
+			}
+			return then
+		}
+	}
+	stored := func() (state, request string, events int, changes int64) {
+		ss, err := s.GetSession(ctx, "s1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := s.GetRequest(ctx, "r1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		evs, err := s.EventsSince(ctx, "s1", time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := s.Changes(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ss.State, r.Status, len(evs), n
+	}
+
+	_, _, _, before := stored()
+	if _, err := s.UpdateSessionWriting(ctx, "s1", change(refused)); !errors.Is(err, refused) {
+		t.Errorf("err = %v, want the change's own", err)
+	}
+	if state, req, evs, n := stored(); state != "failed" || req != RequestHeld || evs != 0 || n != before {
+		t.Errorf("a refused change left %s, %s, %d events, counter %d (was %d)", state, req, evs, n, before)
+	}
+	out, err := s.UpdateSessionWriting(ctx, "s1", change(nil))
+	if err != nil || out.State != "working" {
+		t.Fatalf("UpdateSessionWriting = %q, %v", out.State, err)
+	}
+	if state, req, evs, n := stored(); state != "working" || req != RequestReleased || evs != 1 || n != before+1 {
+		t.Errorf("stored %s, %s, %d events, counter %d (was %d)", state, req, evs, n, before)
+	}
+	if _, err := s.UpdateSessionWriting(ctx, "none", change(nil)); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an unknown session: %v, want ErrNotFound", err)
+	}
+}

@@ -66,17 +66,11 @@ func recompute(r store.Reader, sum transcriptSummary, ss *store.Session, now tim
 	f.StoppedByUser = f.StoppedByUser || ss.Stopped
 	f.MarkedDone = ss.Done
 
-	var pr *store.PullRequest
-	if ss.Repo != "" && ss.Branch != "" {
-		p, err := r.GetPR(ss.Repo, ss.Branch)
-		switch {
-		case err == nil:
-			pr = &p
-		case !errors.Is(err, store.ErrNotFound):
-			return err
-		}
+	pr, err := sessionPR(r.GetPR, *ss)
+	if err != nil {
+		return err
 	}
-	f.PRMerged = pr != nil && (pr.Merged || pr.State == string(codehost.Merged))
+	f.PRMerged = merged(pr)
 
 	// The rules keep one pending permission, which any answer, release or
 	// tool event clears. A session can hold several at once, so one still
@@ -128,6 +122,29 @@ func recompute(r store.Reader, sum transcriptSummary, ss *store.Session, now tim
 		ss.Summary = text
 	}
 	return nil
+}
+
+// prGetter reads a branch's row of the pull_requests cache.
+type prGetter func(repo, branch string) (store.PullRequest, error)
+
+// sessionPR is the cached pull request of session s's branch, or nil.
+func sessionPR(get prGetter, s store.Session) (*store.PullRequest, error) {
+	if s.Repo == "" || s.Branch == "" {
+		return nil, nil
+	}
+	p, err := get(s.Repo, s.Branch)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+	return &p, nil
+}
+
+// merged reports whether pr, which may be nil, has merged.
+func merged(pr *store.PullRequest) bool {
+	return pr != nil && (pr.Merged || pr.State == string(codehost.Merged))
 }
 
 // markOf is the session's prompt mark in the rules' terms.
@@ -273,11 +290,14 @@ func waitingFor(status rules.Status, f rules.Facts, evs []decoded, held []store.
 		}
 	case rules.Unclear:
 		w.Hint = hint
-		if w.Hint == "" {
+		switch {
+		case hint != "":
+		case resumedIdle(evs):
+			w.Hint = HintResumed
+		case heardFromAgent(evs):
 			w.Hint = HintUnknown
-			if !heardFromAgent(evs) {
-				w.Hint = noHooks
-			}
+		default:
+			w.Hint = noHooks
 		}
 	}
 	return w, true
@@ -328,6 +348,21 @@ func heardFromAgent(evs []decoded) bool {
 		}
 	}
 	return false
+}
+
+// resumedIdle reports whether Focus resumed the session without a prompt, and
+// the agent has sent nothing since.
+func resumedIdle(evs []decoded) bool {
+	resumed := false
+	for _, e := range evs {
+		switch {
+		case e.Read && e.Rules.Kind == rules.KindResume:
+			resumed = true
+		case e.Source == store.SourceAgent, e.Read && e.Rules.Kind == rules.KindPrompt:
+			resumed = false
+		}
+	}
+	return resumed
 }
 
 // transcriptSummary is a session's one-line summary, read through the

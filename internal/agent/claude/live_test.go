@@ -37,12 +37,13 @@ func TestLiveCheck(t *testing.T) {
 	}
 	t.Logf("Claude Code %s, logged in: %v, problems: %+v", st.Version, st.LoggedIn, st.Problems)
 
-	// The flags LaunchCommand and ResumeCommand use are still there.
+	// The flags and the prompt argument that LaunchCommand, ResumeCommand
+	// and ResumePromptCommand use are still there.
 	help, err := exec.CommandContext(ctx, "claude", "--help").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, flag := range []string{"--session-id <uuid>", "--model <model>", "--resume [value]"} {
+	for _, flag := range []string{"--session-id <uuid>", "--model <model>", "--resume [value]", "[options] [command] [prompt]"} {
 		if !strings.Contains(string(help), flag) {
 			t.Errorf("claude --help no longer lists %s", flag)
 		}

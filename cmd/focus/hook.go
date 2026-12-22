@@ -384,6 +384,7 @@ func (a *app) hook(st *store.Store, paths config.Paths, prTimeout time.Duration)
 			config.FinishDone: core.DoneSignal{Store: st},
 		},
 		Capture:    a.capture,
+		Pane:       a.paneState,
 		Heads:      git,
 		StoreFirst: prTimeout > 0,
 		Alerts:     a.alerts(st, paths),
@@ -477,4 +478,32 @@ func tmuxCapture(target string, lines int) (string, error) {
 		return "", fmt.Errorf("tmux capture-pane: %w: %s", err, strings.TrimSpace(errOut.String()))
 	}
 	return string(out), nil
+}
+
+// tmuxPaneState says what tmux session target's pane is doing, asking the
+// server as tmuxCapture does.
+func tmuxPaneState(target string) core.PaneState {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "tmux", "display-message", "-p", "-t", "="+target+":", "#{session_name}:#{pane_dead}").Output()
+	if err != nil {
+		return core.PaneUnknown
+	}
+	return parsePaneState(target, string(out))
+}
+
+// parsePaneState reads display-message's "#{session_name}:#{pane_dead}". It
+// succeeds with empty fields for a session that is gone, so only an answer
+// that names the session is about its pane.
+func parsePaneState(target, out string) core.PaneState {
+	name, dead, ok := strings.Cut(strings.TrimSpace(out), ":")
+	switch {
+	case !ok:
+		return core.PaneUnknown
+	case name != target:
+		return core.PaneGone
+	case dead == "1":
+		return core.PaneDead
+	}
+	return core.PaneRuns
 }

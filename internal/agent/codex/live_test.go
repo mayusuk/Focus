@@ -37,14 +37,14 @@ func TestLiveCheck(t *testing.T) {
 	}
 	t.Logf("Codex %s, logged in: %v, problems: %+v", st.Version, st.LoggedIn, st.Problems)
 
-	// The flags and subcommands LaunchCommand, ResumeCommand and Check use
-	// are still there.
+	// The flags, arguments and subcommands LaunchCommand, ResumeCommand,
+	// ResumePromptCommand and Check use are still there.
 	for _, tc := range []struct {
 		args  []string
 		wants []string
 	}{
 		{[]string{"--help"}, []string{"--model <MODEL>", "[PROMPT]", "resume", "login"}},
-		{[]string{"resume", "--help"}, []string{"[SESSION_ID]", "--model <MODEL>"}},
+		{[]string{"resume", "--help"}, []string{"[SESSION_ID]", "[PROMPT]", "--model <MODEL>"}},
 		{[]string{"login", "--help"}, []string{"status"}},
 	} {
 		help, err := exec.CommandContext(ctx, "codex", tc.args...).Output()

@@ -49,8 +49,8 @@ func codexCommand(args []string, stdout, stderr io.Writer) bool {
 	return true
 }
 
-// parseCodexArgs reads the arguments the Codex driver's LaunchCommand and
-// ResumeCommand build. A launch gets a new session ID.
+// parseCodexArgs reads the arguments the Codex driver's LaunchCommand,
+// ResumeCommand and ResumePromptCommand build. A launch gets a new session ID.
 func parseCodexArgs(args []string) (options, error) {
 	var o options
 	if len(args) > 0 && args[0] == "resume" {
@@ -75,10 +75,13 @@ func parseCodexArgs(args []string) (options, error) {
 		}
 	}
 	if o.Resume {
-		if len(positional) != 1 || positional[0] == "" {
-			return o, fmt.Errorf("resume wants one session ID, got %q", positional)
+		if len(positional) < 1 || len(positional) > 2 || positional[0] == "" {
+			return o, fmt.Errorf("resume wants one session ID and at most one prompt, got %q", positional)
 		}
 		o.SessionID = positional[0]
+		if len(positional) == 2 {
+			o.Prompt, o.HasPrompt = positional[1], true
+		}
 		return o, nil
 	}
 	o.SessionID = newUUIDv7()

@@ -95,3 +95,16 @@ func TestNew(t *testing.T) {
 		t.Errorf("New = %+v", d)
 	}
 }
+
+func TestResumePromptCommand(t *testing.T) {
+	for _, p := range []string{"go on", "--model x", "-", "Fix it:\n\n- one\n- two\n"} {
+		got := (&Driver{}).ResumePromptCommand(agent.Session{AgentSessionID: "u"}, p)
+		if want := []string{"codex", "resume", "--", "u", p}; !slices.Equal(got, want) {
+			t.Errorf("ResumePromptCommand = %q, want %q", got, want)
+		}
+		got = (&Driver{Bin: "/opt/codex"}).ResumePromptCommand(agent.Session{AgentSessionID: "u", Model: "gpt-5.5"}, p)
+		if want := []string{"/opt/codex", "resume", "--model", "gpt-5.5", "--", "u", p}; !slices.Equal(got, want) {
+			t.Errorf("ResumePromptCommand with a model = %q, want %q", got, want)
+		}
+	}
+}

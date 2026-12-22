@@ -50,29 +50,14 @@ func (s *Store) AppendAgentEvent(ctx context.Context, e Event, agentSessionID st
 
 // appendEvent records an event, and runs also, when set, in its transaction.
 func (s *Store) appendEvent(ctx context.Context, e Event, also func(tx *sql.Tx) error) (int64, error) {
-	switch e.Source {
-	case SourceAgent, SourceTmux, SourceFocus:
-	default:
-		return 0, fmt.Errorf("store: event source %q is not agent, tmux or focus", e.Source)
-	}
-	if e.Kind == "" {
-		return 0, fmt.Errorf("store: an event needs a kind")
-	}
-	details := string(e.Details)
-	if len(e.Details) == 0 {
-		details = "{}"
-	} else if !json.Valid(e.Details) {
-		return 0, fmt.Errorf("store: event details are not valid JSON")
+	if err := checkEvent(e); err != nil {
+		return 0, err
 	}
 	var id int64
 	err := s.write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx,
-			`INSERT INTO events (session, time, source, kind, details) VALUES (?, ?, ?, ?, ?)`,
-			e.Session, stamp(s.orNow(e.Time)), e.Source, e.Kind, details)
-		if err != nil {
-			return err
-		}
-		if id, err = res.LastInsertId(); err != nil || also == nil {
+		e.Time = s.orNow(e.Time)
+		var err error
+		if id, err = insertEvent(ctx, tx, e); err != nil || also == nil {
 			return err
 		}
 		return also(tx)
@@ -81,6 +66,38 @@ func (s *Store) appendEvent(ctx context.Context, e Event, also func(tx *sql.Tx) 
 		return 0, fmt.Errorf("store: append %s event to session %s: %w", e.Kind, e.Session, err)
 	}
 	return id, nil
+}
+
+// checkEvent refuses an event the table can't hold.
+func checkEvent(e Event) error {
+	switch e.Source {
+	case SourceAgent, SourceTmux, SourceFocus:
+	default:
+		return fmt.Errorf("store: event source %q is not agent, tmux or focus", e.Source)
+	}
+	if e.Kind == "" {
+		return errors.New("store: an event needs a kind")
+	}
+	if len(e.Details) > 0 && !json.Valid(e.Details) {
+		return errors.New("store: event details are not valid JSON")
+	}
+	return nil
+}
+
+// insertEvent writes an event that checkEvent passed, with its time set, and
+// returns its ID.
+func insertEvent(ctx context.Context, tx *sql.Tx, e Event) (int64, error) {
+	details := string(e.Details)
+	if details == "" {
+		details = "{}"
+	}
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO events (session, time, source, kind, details) VALUES (?, ?, ?, ?, ?)`,
+		e.Session, stamp(e.Time), e.Source, e.Kind, details)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
 }
 
 // EventsSince returns a session's events at or after since, oldest first.

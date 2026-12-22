@@ -539,6 +539,12 @@ func TestCodexTranscript(t *testing.T) {
 	}
 	summary("Opened PR 24.") // the resumed script asks it again
 
+	// A prompt with the resume is the first prompt step's.
+	argv2 := codexArgv((&codex.Driver{}).ResumePromptCommand(agentpkg.Session{AgentSessionID: first[0].AgentSessionID}, "- go on"))
+	if got := f.run("", argv2...).lines(); len(got) < 2 || got[1] != "prompt: - go on" {
+		t.Errorf("resumed with a prompt, it printed %q", got)
+	}
+
 	// With no script left, a typed line gets a reply.
 	if err := os.WriteFile(f.script, nil, 0o644); err != nil {
 		t.Fatal(err)
@@ -705,7 +711,10 @@ func TestParseCodexArgs(t *testing.T) {
 		{"launch, prompt named resume", d.LaunchCommand(agentpkg.SessionSpec{}, "resume")[1:], options{Prompt: "resume", HasPrompt: true}, ""},
 		{"no prompt", nil, options{}, ""},
 		{"resume", d.ResumeCommand(agentpkg.Session{AgentSessionID: "-id", Model: "m"})[1:], options{SessionID: "-id", Model: "m", Resume: true}, ""},
+		{"resume with a prompt", d.ResumePromptCommand(agentpkg.Session{AgentSessionID: "-id", Model: "m"}, "- go\non")[1:],
+			options{SessionID: "-id", Model: "m", Resume: true, Prompt: "- go\non", HasPrompt: true}, ""},
 		{"resume without an ID", []string{"resume"}, options{}, "resume wants one session ID"},
+		{"resume with two prompts", []string{"resume", "id", "a", "b"}, options{}, "resume wants one session ID and at most one prompt"},
 		{"Claude's option", []string{"--session-id", "x"}, options{}, `unknown option "--session-id"`},
 		{"model without a value", []string{"--model"}, options{}, "--model needs a value"},
 		{"two prompts", []string{"a", "b"}, options{}, "want one prompt argument, got 2"},
