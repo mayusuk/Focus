@@ -2,14 +2,20 @@ package e2e
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/mayusuk/focus/internal/config"
+	"github.com/mayusuk/focus/internal/notify"
+	"github.com/mayusuk/focus/internal/terminal"
 )
 
 // These tests check the stubs on their own, so a stub that misbehaves fails
@@ -237,5 +243,155 @@ func TestClaudeStub(t *testing.T) {
 	want := filepath.Join(scripts, "shop", "api", "pr-7") + " --session-id abc -- Do it"
 	if out := run(t, env, wt, claude, "--session-id", "abc", "--", "Do it"); out != want {
 		t.Errorf("claude in the worktree ran %q, want %q", out, want)
+	}
+}
+
+// TestCodexStub: it runs the fake agent in Codex mode, with the script for
+// the worktree it starts in, and passes the driver's checks on to it.
+func TestCodexStub(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := filepath.Join(root, "fakeagent")
+	writeExec(t, fake, "#!/bin/sh\necho \"$FAKEAGENT_SCRIPT $*\"\n")
+	worktrees, scripts := filepath.Join(root, "worktrees"), filepath.Join(root, "scripts")
+	wt := filepath.Join(worktrees, "shop", "web", "pr-3")
+	if err := os.MkdirAll(wt, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	codex := filepath.Join(root, "codex")
+	writeExec(t, codex, codexStub(fake, worktrees, scripts))
+
+	want := filepath.Join(scripts, "shop", "web", "pr-3") + " --agent codex --model m -- Do it"
+	if out := run(t, os.Environ(), wt, codex, "--model", "m", "--", "Do it"); out != want {
+		t.Errorf("codex in the worktree ran %q, want %q", out, want)
+	}
+	if out := run(t, os.Environ(), root, codex, "login", "status"); !strings.HasSuffix(out, " --agent codex login status") {
+		t.Errorf("codex login status ran %q, want it passed on", out)
+	}
+}
+
+// newRecorder puts a recorder called name in a bin folder that is first on
+// PATH, before the system's, and returns it with that folder.
+func newRecorder(t *testing.T, name string) (recorder, string) {
+	t.Helper()
+	root := t.TempDir()
+	r := recorder{dir: filepath.Join(root, "it's calls"), name: name}
+	bin := filepath.Join(root, "bin")
+	for _, d := range []string{r.dir, bin} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeExec(t, filepath.Join(bin, name), r.script())
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	return r, bin
+}
+
+// TestRecorderNotifications: a notification reads back from the stub as
+// internal/notify was asked to post it, whatever its text; calls made at once
+// stay whole; and focus doctor's version check isn't one.
+func TestRecorderNotifications(t *testing.T) {
+	r, bin := newRecorder(t, "terminal-notifier")
+	n := notify.System{Timeout: clickTimeout} // a busy machine starts processes slowly
+	if got := r.notifications(t); len(got) != 0 {
+		t.Errorf("before any call: %+v", got)
+	}
+	if err := n.Notify("g", "t", "m", ""); err == nil {
+		t.Error("the stub posted with no answer set, want it to fail")
+	}
+	r.answers(t, "", "", 0)
+	want := []notification{
+		{group: "g", title: "t", message: "m"},
+		{group: "focus-1", title: "shop · #7 Add the store", message: `-- "Use" 'WAL' $mode? \ 50%`, click: "env A='b c' focus open s1 >> log 2>&1"},
+	}
+	w := want[1]
+	if err := n.Notify(w.group, w.title, w.message, w.click); err != nil {
+		t.Fatal(err)
+	}
+	run(t, os.Environ(), "/", filepath.Join(bin, "terminal-notifier"), "-version")
+	if got := r.notifications(t); !slices.Equal(got, want) {
+		t.Errorf("recorded %+v\nwant     %+v", got, want)
+	}
+
+	var wg sync.WaitGroup
+	const atOnce = 8
+	for i := range atOnce {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := n.Notify("many", fmt.Sprint("title ", i), "message", "click"); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	titles := map[string]bool{}
+	for _, got := range r.notifications(t)[len(want):] {
+		titles[got.title] = true
+	}
+	if len(titles) != atOnce {
+		t.Errorf("%d calls made at once left the titles %v", atOnce, titles)
+	}
+}
+
+// TestRecorderAnswersTheTerminal: the lsappinfo and osascript stubs answer
+// internal/terminal as set, and the command it opens Focus with is the last
+// argument of its osascript call.
+func TestRecorderAnswersTheTerminal(t *testing.T) {
+	apps, bin := newRecorder(t, "lsappinfo")
+	scripts := recorder{dir: apps.dir, name: "osascript"}
+	writeExec(t, filepath.Join(bin, "osascript"), scripts.script())
+	mac := terminal.New(terminal.ConfigTerminal)
+	mac.FrontTimeout = clickTimeout
+
+	if _, err := mac.FrontApp(context.Background()); err == nil {
+		t.Error("lsappinfo named an app with no answer set, want it to fail")
+	}
+	appInFront(t, apps, terminal.BundleTerminal, "Terminal")
+	scripts.answers(t, "", "/dev/ttys009\n", 0)
+	w := terminal.WindowRef{App: terminal.AppTerminal, TTY: "/dev/ttys009"}
+	if got, err := mac.Front(context.Background(), w); got != terminal.InFront || err != nil {
+		t.Errorf("Front = %v, %v, want in front", got, err)
+	}
+	appInFront(t, apps, "com.apple.finder", "Finder")
+	if got, err := mac.Front(context.Background(), w); got != terminal.NotInFront || err != nil {
+		t.Errorf("Front behind the Finder = %v, %v, want not in front", got, err)
+	}
+
+	if err := mac.OpenFocus([]string{"env", "FOCUS_HOME=/a b", "/bin/focus", "--open", "s1"}); err != nil {
+		t.Fatal(err)
+	}
+	args := scripts.lastArgs(t)
+	if want := "env 'FOCUS_HOME=/a b' /bin/focus --open s1"; len(args) == 0 || args[len(args)-1] != want {
+		t.Errorf("osascript's last arguments = %q, want %q last", args, want)
+	}
+	scripts.answers(t, "", "", 1)
+	if err := mac.OpenFocus([]string{"focus"}); err == nil {
+		t.Error("OpenFocus worked with osascript set to fail")
+	}
+}
+
+// TestRunClick: a click command runs in / with nothing of the test's
+// environment but a PATH that finds the stubs first.
+func TestRunClick(t *testing.T) {
+	r, bin := newRecorder(t, "osascript")
+	r.answers(t, "", "", 0)
+	t.Setenv(config.HomeEnv, "/not/this/one")
+	dir := t.TempDir()
+	focus := filepath.Join(dir, "focus")
+	writeExec(t, focus, "#!/bin/sh\necho \"$* in $(pwd), HOME=$HOME, FOCUS_HOME=$FOCUS_HOME\"\nosascript raise\n")
+	click, err := notify.ClickCommand(dir, focus, "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runClick(t, bin, click)
+	b, err := os.ReadFile(config.Paths{Dir: dir}.NotifyLog())
+	if want := "open s1 in /, HOME=, FOCUS_HOME=" + dir + "\n"; err != nil || string(b) != want {
+		t.Errorf("the click wrote %q (%v), want %q", b, err, want)
+	}
+	if got := r.lastArgs(t); !slices.Equal(got, []string{"raise"}) {
+		t.Errorf("the osascript stub got %q, want the click's one call", got)
 	}
 }

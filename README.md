@@ -15,17 +15,22 @@ The project follows spec-driven development: the product spec says what version 
 | [prototype/index.html](prototype/index.html) | Interactive interaction prototype of version 1 | For agreeing the interaction |
 | [spikes/](spikes/README.md) | Phase 0 throwaway spikes for risks R1 to R5, and their conventions | Built; owner's manual checks pending |
 | [spikes/FINDINGS.md](spikes/FINDINGS.md) | Summary of the five spikes: results, proposed plan changes, Phase 1 inputs, open items | For the owner to decide |
-| [plans/](plans) | The work plans: Phase 0's spikes and Phase 1's core loop, each with one task file per issue | Phase 0 done; Phase 1 in progress |
-| [cmd/focus/](cmd/focus) and [internal/](internal) | Focus itself: the `focus` binary, its TUI, the state rules, the Claude Code driver, tmux, git worktrees and GitHub | Phase 1, for Claude Code |
+| [plans/](plans) | The work plans, one per phase, each with one task file per issue | Phases 0 to 2 built, with the owner's manual checks pending; Phase 3 planned |
+| [cmd/focus/](cmd/focus) and [internal/](internal) | Focus itself: the `focus` binary, its TUI, the state rules, the Claude Code and Codex drivers, notifications, tmux, git worktrees and GitHub | Phases 1 and 2 |
 | [test/fakeagent/](test/fakeagent) | A stand-in for Claude Code or Codex that runs a script of steps and makes the same hook calls | Used by the integration tests |
-| [test/e2e/](test/e2e) | Phase 1's end-to-end tests: the real `focus` TUI on a pseudo-terminal, one test per success criterion (SC-001 to SC-004, SC-006, SC-007) | Runs in CI |
+| [test/e2e/](test/e2e) | The end-to-end tests: the real `focus` TUI on a pseudo-terminal, one test per success criterion (SC-001 to SC-007), and notifications with their clicks | Runs in CI |
 | [docs/release-check-phase-1.md](docs/release-check-phase-1.md) | The owner's manual release check for Phase 1, with real Claude Code and GitHub | For the owner to run |
+| [docs/release-check-phase-2.md](docs/release-check-phase-2.md) | The owner's manual release check for Phase 2, with real Codex, Claude Code and macOS notifications | For the owner to run |
 
 ## Try Focus
 
-Phase 1 runs Claude Code on GitHub issues, on macOS.
+Focus runs Claude Code and Codex on GitHub issues, on macOS, and notifies you when a session needs you.
 
-1. Install tmux, the GitHub CLI and Claude Code, and log in to both: `brew install tmux gh`, `gh auth login`, and `claude` once. `brew install terminal-notifier` is optional: with it, a click on a notification opens Focus, and a new notification replaces the last.
+1. Install tmux and the GitHub CLI, and log in: `brew install tmux gh`, then `gh auth login`. Install the agents you use, either or both:
+   - Claude Code: run `claude` once to log in.
+   - Codex, 0.124 or later: `npm install -g @openai/codex`, then `codex login`.
+
+   For notifications, `brew install terminal-notifier`. Without it Focus still notifies, but a click doesn't open Focus and a new notification doesn't replace the last.
 2. Build Focus from this repository and put it on your `PATH`: `go install ./cmd/focus` puts `focus` in `$(go env GOPATH)/bin`. Install it before the next steps, since the hooks name the binary by its path.
 3. Run `focus doctor`. It checks git, tmux, the GitHub CLI login, Claude Code, Codex, terminal-notifier and the terminal a notification opens Focus in, and says how to fix what's missing. One of the two agents is enough. macOS may ask whether your terminal may control iTerm2 or Terminal: allow it, so that Focus can bring its window to the front. `focus doctor --notify` also posts a test notification and asks whether it appeared.
 4. Run `focus hooks install`. For each agent you have, it shows the change to its settings (`~/.claude/settings.json`, and `~/.codex/hooks.json` for Codex) and asks before it adds Focus's hooks beside your own. Codex then asks once to trust them: open Codex, run `/hooks` and trust Focus's entries. `focus hooks remove` takes them out.
