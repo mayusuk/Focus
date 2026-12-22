@@ -24,6 +24,10 @@ import (
 var (
 	// ErrNotDone refuses to clean up a session that isn't Done.
 	ErrNotDone = errors.New("only a Done session can be cleaned up: mark it done first, or remove it")
+	// ErrNotDoneStopped is ErrNotDone for a session the developer stopped.
+	// Marking it done doesn't help: it stays Stopped, as rule 1 comes before
+	// rule 2.
+	ErrNotDoneStopped = errors.New("only a Done session can be cleaned up, and a stopped one stays Stopped even when marked done: remove it instead")
 	// ErrCleanedUp refuses to clean up a session that has no worktree left.
 	ErrCleanedUp = errors.New("it has no worktree left to clean up")
 	// ErrRepoGone refuses to remove a worktree whose repository isn't where
@@ -191,7 +195,7 @@ func (d *Dispatcher) CleanUp(ctx context.Context, id string, opts RemoveOptions)
 		return refuse(workspace.Removed{}, err)
 	}
 	if !isDone(s) {
-		return refuse(workspace.Removed{}, ErrNotDone)
+		return refuse(workspace.Removed{}, notDone(s))
 	}
 	if s.WorktreePath == "" {
 		return refuse(workspace.Removed{}, ErrCleanedUp)
@@ -216,6 +220,15 @@ func (d *Dispatcher) CleanUp(ctx context.Context, id string, opts RemoveOptions)
 
 func isDone(s store.Session) bool { return s.State == StateName(rules.Done) }
 
+// notDone is the refusal to clean up session s, which isn't Done, with advice
+// that works for it.
+func notDone(s store.Session) error {
+	if s.Stopped {
+		return ErrNotDoneStopped
+	}
+	return ErrNotDone
+}
+
 // running reports whether session s's agent still runs.
 func (d *Dispatcher) running(s store.Session) (bool, error) {
 	exit, err := d.Host.Exit(host.Target(targetOf(s)))
@@ -229,7 +242,7 @@ func (d *Dispatcher) running(s store.Session) (bool, error) {
 // whether it did. The session is marked stopped first, as Stop does, and the
 // permission requests it holds are released. A Done session isn't marked: that
 // would turn it into Stopped, as rule 1 comes before rules 2 and 3. onlyDone
-// refuses with ErrNotDone when the session is no longer Done.
+// refuses as notDone does when the session is no longer Done.
 //
 // A session that shows its agent at work, or waiting, though its pane is gone
 // is marked stopped too, or it would show so for ever.
@@ -251,7 +264,7 @@ func (d *Dispatcher) halt(ctx context.Context, s store.Session, onlyDone bool) (
 		}
 		if !isDone(*ss) {
 			if onlyDone {
-				return ErrNotDone
+				return notDone(*ss)
 			}
 			ss.Stopped = true
 			if err := w.AppendEvent(FocusEvent(s.ID, rules.KindStop, Details{}, at)); err != nil {

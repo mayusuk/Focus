@@ -534,6 +534,48 @@ func TestCleanUp(t *testing.T) {
 	}
 }
 
+// Marking a stopped session done leaves it Stopped, so the refusal must not
+// advise that, but removing it, which works.
+func TestCleanUpOfAStoppedSession(t *testing.T) {
+	f := newLifeFixture(t)
+	if _, err := f.d.Stop(ctx, f.id); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(when string) {
+		t.Helper()
+		f.wantStatus(stopped)
+		if _, err := f.d.CleanUp(ctx, f.id, RemoveOptions{}); !errors.Is(err, ErrNotDoneStopped) {
+			t.Errorf("CleanUp %s: %v, want ErrNotDoneStopped", when, err)
+		}
+		if f.work.removes != 0 || f.session().WorktreePath == "" {
+			t.Errorf("the refusal %s changed something", when)
+		}
+	}
+	refused("after a stop")
+	if _, err := f.d.MarkDone(ctx, f.id); err != nil {
+		t.Fatal(err)
+	}
+	refused("after a stop and a done mark")
+	if _, err := f.d.Remove(ctx, f.id, RemoveOptions{}); err != nil || !f.gone() {
+		t.Errorf("Remove, as the refusal advises: %v, gone %v", err, f.gone())
+	}
+}
+
+// One that is Stopped only because its agent exited can be marked done, so it
+// keeps that advice.
+func TestCleanUpAfterACleanExit(t *testing.T) {
+	f := newLifeFixture(t)
+	f.agent(sessionEnd())
+	f.wantStatus(stopped)
+	if _, err := f.d.CleanUp(ctx, f.id, RemoveOptions{}); !errors.Is(err, ErrNotDone) {
+		t.Errorf("CleanUp: %v, want ErrNotDone", err)
+	}
+	f.mark()
+	if _, err := f.d.CleanUp(ctx, f.id, RemoveOptions{}); err != nil {
+		t.Errorf("CleanUp once marked done: %v", err)
+	}
+}
+
 func TestCleanUpFailingFinishesOnASecondTry(t *testing.T) {
 	f := newLifeFixture(t)
 	f.mark()
