@@ -22,6 +22,8 @@ var allScripts = []struct {
 	{"openTerminalScript", openTerminalScript, false},
 	{"frontITermScript", frontITermScript, true},
 	{"frontTerminalScript", frontTerminalScript, false},
+	{"countITermScript", countITermScript, true},
+	{"countTerminalScript", countTerminalScript, false},
 }
 
 // TestScriptsCompile compiles every script with osacompile, as CI does on

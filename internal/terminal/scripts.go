@@ -11,7 +11,7 @@ package terminal
 // is a reference by position ("item 2 of windows"), looked up again on each
 // use, and unminimising or selecting a window changes the windows' order.
 
-// The replies of the raise scripts.
+// The replies of the raise scripts; the count scripts share the last.
 const (
 	replyRaised     = "raised"
 	replyMissing    = "missing"
@@ -131,6 +131,23 @@ var frontTerminalScript = []string{
 	`tell application id "com.apple.Terminal"`,
 	`return tty of selected tab of front window`,
 	`end tell`,
+}
+
+// The count scripts send the terminal one harmless Apple event, for
+// CheckAutomation. They ask for its windows and not its name, since
+// AppleScript knows an app's name by itself: `get name` sends nothing, and
+// succeeds even where Automation is denied. They never launch the terminal.
+
+// countITermScript replies with how many windows iTerm2 has.
+var countITermScript = []string{
+	`if not (application id "com.googlecode.iterm2" is running) then return "not running"`,
+	`tell application id "com.googlecode.iterm2" to return (count of windows)`,
+}
+
+// countTerminalScript replies with how many windows Terminal.app has.
+var countTerminalScript = []string{
+	`if not (application id "com.apple.Terminal" is running) then return "not running"`,
+	`tell application id "com.apple.Terminal" to return (count of windows)`,
 }
 
 // osascriptArgs builds `osascript -e <line> ... <argv> ...`.

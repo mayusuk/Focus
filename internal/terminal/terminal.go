@@ -189,6 +189,10 @@ func (m *Mac) OpenApp() string {
 	return AppITerm2
 }
 
+// OpenAppName is OpenApp's name as the developer knows it: "iTerm2" or
+// "Terminal.app".
+func (m *Mac) OpenAppName() string { return appName(BundleFor(m.OpenApp())) }
+
 // Raise brings w's window and tab to the front: iTerm2 by session UUID,
 // Terminal.app by tty. A window that isn't open any more, or a terminal
 // that isn't running, is ErrNotFound; macOS refusing Automation is an
