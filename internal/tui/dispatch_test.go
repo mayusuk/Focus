@@ -817,9 +817,16 @@ func TestDispatchWithoutConfigOrDispatcher(t *testing.T) {
 		waitMessage(p, "Focus can't dispatch while the config has problems")
 	})
 	t.Run("project gone", func(t *testing.T) {
-		p, v, _ := startDispatch(t, dispatchSetup{status: readyClaude, cfg: &config.Config{}})
-		selectRow(p, v, "ticket:acme/api#3")
-		p.keys("d")
+		// Its backlog doesn't show, but a finished session's ticket could
+		// be dispatched again.
+		p, v, f := startDispatch(t, dispatchSetup{status: readyClaude, cfg: &config.Config{}, sessions: peekStates()})
+		selectRow(p, v, "session:stopped")
+		p.keys("d", "y", "enter")
+		defer func() {
+			if got := f.requests(); len(got) != 0 {
+				t.Errorf("dispatched %v", got)
+			}
+		}()
 		waitMessage(p, `the config has no project called "api" any more`)
 	})
 	t.Run("no dispatcher", func(t *testing.T) {

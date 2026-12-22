@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -26,6 +27,9 @@ const (
 	EmptyBacklogText   = "The backlog is empty"
 	LoadingBacklogText = "Loading the backlog…"
 	NoMatchText        = "No tickets match the filter. Esc clears it."
+	// These two are for a project that isn't in the config.
+	NoBacklogText      = "This project isn't in the config, so it has no backlog here. Its sessions work as usual."
+	NoSessionsLeftText = "No sessions left."
 )
 
 // noAssignee is the filter's word for tickets with no assignee, as GitHub's
@@ -232,7 +236,19 @@ func (v *ProjectView) Hints() []string {
 			out = append(out, "close-group")
 		}
 	}
-	return append(out, "jump-next-blocked", "filter", "refresh", "down", "up", "search", "zoom", "back", "command-line")
+	out = append(out, "jump-next-blocked", "filter", "refresh", "down", "up", "search", "zoom", "back", "command-line")
+	if v.notInConfig() {
+		out = slices.DeleteFunc(out, func(name string) bool { return name == "dispatch" || name == "filter" || name == "refresh" })
+	}
+	return out
+}
+
+// notInConfig reports whether the config loaded without the project shown,
+// as after it was renamed or taken out. Its sessions stay; its backlog, which
+// nothing refreshes any more, doesn't show.
+func (v *ProjectView) notInConfig() bool {
+	name := v.Project()
+	return name != "" && v.cfg != nil && v.cfgErr == nil && v.cfg.Project(name) == nil
 }
 
 // Load reads the project's sessions, each with its ticket and pull
@@ -323,6 +339,10 @@ func (v *ProjectView) Clear(m *Model) bool {
 
 // refresh asks the poller to list the tickets now.
 func (v *ProjectView) refresh(m *Model) tea.Cmd {
+	if v.notInConfig() {
+		m.Inform(NoBacklogText)
+		return nil
+	}
 	if v.opts.Refresh == nil {
 		m.Inform("Focus isn't polling GitHub, so there is nothing to refresh")
 		return nil
@@ -337,6 +357,10 @@ func (v *ProjectView) refresh(m *Model) tea.Cmd {
 // completes from what the backlog holds; Enter keeps the filter, and Esc
 // puts back the one before.
 func (v *ProjectView) openFilter(m *Model) tea.Cmd {
+	if v.notInConfig() {
+		m.Inform(NoBacklogText)
+		return nil
+	}
 	before := v.filter
 	v.choosing = true
 	return m.StartInput(Prompt{
@@ -489,7 +513,7 @@ func (v *ProjectView) status() string {
 // stale 1h: gh: HTTP 502". Empty while the last refresh worked.
 func (v *ProjectView) staleText() string {
 	b := v.data.backlog
-	if !v.loaded || b.Error == "" {
+	if !v.loaded || b.Error == "" || v.notInConfig() {
 		return ""
 	}
 	if b.FetchedAt.IsZero() {
@@ -580,7 +604,11 @@ func (v *ProjectView) setRows() {
 	var rows []Row
 	entries := orderEntries(groupSessions(v.data.sessions, v.repos()))
 	if len(entries) == 0 {
-		rows = append(rows, NoteRow{ID: "note:sessions", Label: NoSessionsText})
+		text := NoSessionsText
+		if v.notInConfig() {
+			text = NoSessionsLeftText
+		}
+		rows = append(rows, NoteRow{ID: "note:sessions", Label: text})
 	}
 	cols := &sessionColumns{}
 	inPlace := map[group]int{}
@@ -644,6 +672,9 @@ func (v *ProjectView) groupOpen(g ticketGroup) bool {
 // backlogRows are the backlog's heading and its tickets, or a note saying
 // why there are none.
 func (v *ProjectView) backlogRows() []Row {
+	if v.notInConfig() {
+		return []Row{NoteRow{ID: "heading:backlog", Label: "Backlog"}, NoteRow{ID: "note:backlog", Label: NoBacklogText}}
+	}
 	b := v.data.backlog
 	all := b.Tickets
 	shown := v.filter.apply(all)
