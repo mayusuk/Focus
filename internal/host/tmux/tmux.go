@@ -47,8 +47,8 @@ type Server struct {
 var _ host.SessionHost = (*Server)(nil)
 
 // New writes the config rendered from s to configPath and returns the server
-// on socket. The server reads the config when it starts; a server that is
-// already running keeps the config it started with.
+// on socket. The server reads the config when it starts; one that is already
+// running keeps the config it has until the next Attach loads this one.
 func New(socket, configPath string, s Settings) (*Server, error) {
 	if socket == "" || strings.ContainsAny(socket, "/\x00") {
 		return nil, fmt.Errorf("tmux socket name %q is empty or holds a slash", socket)
@@ -209,13 +209,33 @@ func lastLines(text string, n int) string {
 // Attach attaches the developer's terminal to the session, with this
 // process's own stdin, stdout and stderr, and returns when the client
 // detaches.
+//
+// First it loads the config into the server, which outlives Focus and so may
+// have started with an older one, without the client-focus hooks that say
+// whether Focus is in front, or with another detach key. A server that can't
+// load it keeps what it has: that must not keep the developer from the
+// session.
 func (s *Server) Attach(t host.Target) error {
+	_ = s.reload()
 	cmd := s.attachCommand(t)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("tmux attach -t %s: %w", t, err)
 	}
 	return nil
+}
+
+// reload loads the config file into the running server. The config can be
+// loaded any number of times (tmux.conf.tmpl).
+func (s *Server) reload() error {
+	_, err := s.run(nil, "source-file", globEscape(s.config))
+	return err
+}
+
+// globEscape keeps source-file, which takes a glob pattern, from reading
+// path as one.
+func globEscape(path string) string {
+	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(path)
 }
 
 // attachCommand is the tmux client Attach runs, for tests to run on a pty.

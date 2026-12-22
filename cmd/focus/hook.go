@@ -275,7 +275,8 @@ const (
 // attached from comes to the front or goes behind, with the client's tty.
 // When that tty is the running TUI's, as while the TUI's terminal is
 // attached to a session, it records whether the TUI is in front, with
-// source tmux (plan decision 8). Another client, or no TUI, changes
+// source tmux (plan decision 8). tmux runs these hooks one at a time, so
+// quick changes are recorded in order. Another client, or no TUI, changes
 // nothing. With no database it does nothing at all, creating nothing.
 func (a *app) hookClientFocus(event, tty string) int {
 	r := &run{a: a, start: a.now(), command: "hook tmux", event: event, tty: tty}
