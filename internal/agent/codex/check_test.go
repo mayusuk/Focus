@@ -77,7 +77,7 @@ func ready(version string) map[string]fakeResult {
 }
 
 func TestCheckInstalledAndReady(t *testing.T) {
-	for _, version := range []string{"0.124.0", "0.179.0", "1.0.0", "0.124.0-alpha.2"} {
+	for _, version := range []string{"0.164.0", "0.179.0", "1.0.0", "0.164.0-alpha.4"} {
 		d := checkDriver(t, true, ready(version))
 		st, err := d.Check(context.Background())
 		if err != nil {
@@ -150,6 +150,35 @@ func TestCheckTooOld(t *testing.T) {
 	}
 	if !strings.Contains(fixUpgrade, "0.124 or later") || !strings.Contains(fixUpgrade, "npm install -g @openai/codex@latest") {
 		t.Errorf("the fix doesn't say how to upgrade: %q", fixUpgrade)
+	}
+}
+
+// From MinVersion up to AllEventsVersion Codex is ready, with a warning that
+// names what its hooks can't tell Focus.
+func TestCheckMissingEvents(t *testing.T) {
+	const limit = "a usage limit or an expired login"
+	for version, unseen := range map[string]string{
+		"0.124.0":         "an interrupted turn, " + limit,
+		"0.124.0-alpha.2": "an interrupted turn, " + limit,
+		"0.149.1":         "an interrupted turn, " + limit,
+		"0.150.0":         limit,
+		"0.163.0":         limit,
+	} {
+		st, err := checkDriver(t, true, ready(version)).Check(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !st.Installed || st.Version != version || !st.LoggedIn || !st.HooksInstalled {
+			t.Errorf("%s: Check = %+v", version, st)
+		}
+		want := agent.Problem{Area: agent.AreaInstall, Warning: true, Fix: fixEvents,
+			Message: "Codex " + version + " has no hook for " + unseen + ", so Focus shows the session as Working after one"}
+		if len(st.Problems) != 1 || st.Problems[0] != want {
+			t.Errorf("%s: problems %+v, want %+v", version, st.Problems, want)
+		}
+	}
+	if !strings.Contains(fixEvents, "0.164 or later") {
+		t.Errorf("the fix doesn't name the version: %q", fixEvents)
 	}
 }
 

@@ -96,7 +96,7 @@ type Problem struct {
 	// Fix says what to do, such as "Run `claude` once and log in".
 	Fix string
 	// Warning says the problem may not stop the agent: Focus couldn't
-	// tell, rather than found something missing.
+	// tell, or the agent runs but Focus can't see all it does.
 	Warning bool
 }
 

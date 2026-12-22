@@ -16,12 +16,14 @@ import (
 const (
 	fixInstall = "Install Codex 0.124 or later: npm install -g @openai/codex"
 	fixUpgrade = "Upgrade Codex to 0.124 or later: npm install -g @openai/codex@latest, or brew upgrade codex if Homebrew installed it"
+	fixEvents  = "Upgrade Codex to 0.164 or later: npm install -g @openai/codex@latest, or brew upgrade codex if Homebrew installed it"
 	fixLogin   = "Run `codex login`"
 	fixHooks   = "Run `focus hooks install` to add Focus's hooks"
 )
 
 // Check finds out whether Codex is installed and new enough (`codex
-// --version`, refusing anything before MinVersion), whether it is logged in
+// --version`, refusing anything before MinVersion, and warning before
+// AllEventsVersion of the states Focus can't see), whether it is logged in
 // (`codex login status`, Codex's own status command), which models Focus
 // offers for it, and whether Focus's hooks are in its hooks file. Everything
 // wrong is a Problem with a fix; Check returns an error only when ctx ends.
@@ -36,8 +38,8 @@ func (d *Driver) Check(ctx context.Context) (agent.AgentStatus, error) {
 	problem := func(msg, fix string) {
 		st.Problems = append(st.Problems, agent.Problem{Area: area, Message: msg, Fix: fix})
 	}
-	// warn is a problem where Focus couldn't tell, rather than found
-	// something missing.
+	// warn is a problem that may not stop Codex: Focus couldn't tell, or
+	// Codex runs but Focus can't see all it does.
 	warn := func(msg, fix string) {
 		st.Problems = append(st.Problems, agent.Problem{Area: area, Message: msg, Fix: fix, Warning: true})
 	}
@@ -59,6 +61,10 @@ func (d *Driver) Check(ctx context.Context) (agent.AgentStatus, error) {
 			warn(fmt.Sprintf("Focus couldn't read Codex's version from %q", strings.TrimSpace(string(out))), fixUpgrade)
 		case older:
 			problem(fmt.Sprintf("Codex %s is older than 0.124, the first with the hooks Focus needs", st.Version), fixUpgrade)
+		default:
+			if msg := missingEvents(st.Version); msg != "" {
+				warn(msg, fixEvents)
+			}
 		}
 	}
 
@@ -98,6 +104,21 @@ func (d *Driver) Check(ctx context.Context) (agent.AgentStatus, error) {
 		st.HooksInstalled = true
 	}
 	return st, nil
+}
+
+// missingEvents says what Focus can't see in a Codex of the version, one
+// that Focus runs, because its hooks lack some of HookEvents, or "" when it
+// has them all. Without Interrupt or PostModelRequest no hook tells Focus
+// that the turn stopped, so the session stays Working.
+func missingEvents(version string) string {
+	if older, _ := olderThan(version, AllEventsVersion); !older {
+		return ""
+	}
+	unseen := "a usage limit or an expired login"
+	if older, _ := olderThan(version, interruptVersion); older {
+		unseen = "an interrupted turn, " + unseen
+	}
+	return fmt.Sprintf("Codex %s has no hook for %s, so Focus shows the session as Working after one", version, unseen)
 }
 
 // Installed reports whether Codex is on PATH (agent.InstallChecker).

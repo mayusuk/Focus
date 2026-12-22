@@ -226,16 +226,21 @@ func TestParseHookModelRequestErrors(t *testing.T) {
 	}{
 		// Codex's own messages (codex-rs/protocol/src/error.rs and
 		// codex-rs/login/src/auth/manager.rs).
-		"You’ve hit your usage limit. Upgrade to Plus to continue using Codex (https://chatgpt.com/explore/plus), or try again later.":      {rules.UsageLimit, true},
-		"You've hit your usage limit for gpt-6.3-astra. Switch to another model now, or try again later.":                                   {rules.UsageLimit, true},
-		"Your workspace is out of credits. Add credits to continue.":                                                                        {rules.Billing, true},
-		"You hit your spend cap set by the owner of your workspace. Ask an owner to increase your spend cap to continue.":                   {rules.Billing, true},
-		"Quota exceeded. Check your plan and billing details.":                                                                              {rules.Billing, true},
-		"Your API key has reached its spend limit.":                                                                                         {rules.Billing, true},
-		"To use Codex with your ChatGPT plan, upgrade to Plus: https://chatgpt.com/explore/plus.":                                           {rules.Billing, true},
-		"Your access token could not be refreshed. Please log out and sign in again.":                                                       {rules.LoginExpired, true},
-		"Your access token could not be refreshed because you have since logged out or signed in to another account. Please sign in again.": {rules.LoginExpired, true},
-		"unexpected status 401 Unauthorized: Missing bearer or basic authentication in header":                                              {rules.LoginExpired, true},
+		"You’ve hit your usage limit. Upgrade to Plus to continue using Codex (https://chatgpt.com/explore/plus), or try again later.":                       {rules.UsageLimit, true},
+		"You've hit your usage limit for gpt-6.3-astra. Switch to another model now, or try again later.":                                                    {rules.UsageLimit, true},
+		"Your workspace is out of credits. Add credits to continue.":                                                                                         {rules.Billing, true},
+		"You hit your spend cap set by the owner of your workspace. Ask an owner to increase your spend cap to continue.":                                    {rules.Billing, true},
+		"Quota exceeded. Check your plan and billing details.":                                                                                               {rules.Billing, true},
+		"Your API key has reached its spend limit.":                                                                                                          {rules.Billing, true},
+		"To use Codex with your ChatGPT plan, upgrade to Plus: https://chatgpt.com/explore/plus.":                                                            {rules.Billing, true},
+		"Your access token could not be refreshed. Please log out and sign in again.":                                                                        {rules.LoginExpired, true},
+		"Your access token could not be refreshed because you have since logged out or signed in to another account. Please sign in again.":                  {rules.LoginExpired, true},
+		"unexpected status 401 Unauthorized: Missing bearer or basic authentication in header":                                                               {rules.LoginExpired, true},
+		"unexpected status 401 Unauthorized: Incorrect API key provided: sk-abc. You can find your API key at https://platform.openai.com/account/api-keys.": {rules.LoginExpired, true},
+		// A 401 Codex retries, with another token refresh, so the login may
+		// be fine.
+		"unexpected status 401 Unauthorized: Unknown error, url: https://chatgpt.com/backend-api/codex/responses":   {},
+		"unexpected status 401 Unauthorized: Credential expired, request id: req-1, auth error code: token_expired": {},
 		// Errors Codex retries, or that need no developer action outside it.
 		"rate limit exceeded: Rate limit reached":                                                                           {},
 		"stream disconnected before completion: connection reset":                                                           {},
@@ -259,6 +264,37 @@ func TestParseHookModelRequestErrors(t *testing.T) {
 		e, err := ParseHook("", raw)
 		if err != nil || e.Kind != 0 {
 			t.Errorf("status %q: %+v, %v; want a raw event", status, e, err)
+		}
+	}
+}
+
+// A turn goes on after a 401 that a retry got past: the session is Working,
+// then Ready for review, never Blocked on its login.
+func TestRecovered401IsNotBlocked(t *testing.T) {
+	at := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	var events []rules.Event
+	for i, raw := range [][]byte{
+		readPayload(t, "user-prompt-submit.json"),
+		readPayload(t, "post-model-request-unauthorized.json"),
+		readPayload(t, "pre-tool-use.json"),
+		readPayload(t, "stop.json"),
+	} {
+		e, err := ParseHook("", raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if re, ok := e.Rules(at.Add(time.Duration(i) * time.Second)); ok {
+			events = append(events, re)
+		}
+	}
+	if len(events) != 3 {
+		t.Fatalf("%d rules events, want 3: the 401 is a raw event", len(events))
+	}
+	for n, want := range map[int]string{1: "Working", 2: "Working", 3: "Ready for review"} {
+		f := rules.FactsFrom(events[:n], rules.Mark{}, at.Add(time.Minute))
+		f.FinishSignal = n == 3 // the PR the turn opened
+		if got := rules.Decide(f); got.String() != want {
+			t.Errorf("after %d events: %s, want %s", n, got, want)
 		}
 	}
 }

@@ -53,8 +53,10 @@ func HookCommand(focusBin string) string { return hooks.Command(focusBin) }
 // A Focus entry that is already there is kept, or updated in place when it
 // runs another focus path or lacks its timeout. Applying it to a file that
 // already has Focus's hooks changes nothing. Hooks are on by default in
-// Codex 0.124 and later, so config.toml is left alone; Codex asks the
-// developer to trust the new hooks once in /hooks.
+// Codex 0.124 and later, so config.toml is left alone. All of HookEvents go
+// in whatever the version: a Codex too old for one ignores it, and runs it
+// once upgraded. Codex asks the developer to trust the new hooks once in
+// /hooks.
 func (d *Driver) HookPatch(focusBin string) agent.SettingsPatch {
 	return hookfile.Patch(d.hooksFile(), func(before []byte, file string) ([]byte, string, error) {
 		return InstallHooks(before, file, focusBin)

@@ -25,6 +25,11 @@
 //     (which may be null); turn events add turn_id and model; tool events
 //     add tool_name and tool_input, and PreToolUse and PostToolUse
 //     tool_use_id. PermissionRequest has no ID of its own.
+//   - Releases: 0.124 has UserPromptSubmit, PreToolUse, PostToolUse, Stop
+//     and PermissionRequest. SessionEnd came in 0.145, Interrupt in 0.150
+//     and PostModelRequest in 0.164 (AllEventsVersion). An older Codex
+//     ignores the events in hooks.json it doesn't know and runs the rest,
+//     and Check warns about what Focus can't see there.
 //   - Answer: PermissionRequest reads {"hookSpecificOutput":
 //     {"hookEventName": "PermissionRequest", "decision": {"behavior":
 //     "allow"|"deny", "message": "..."}}} from stdout; exit 0 with no output
@@ -56,8 +61,18 @@ import (
 const Name = "codex"
 
 // MinVersion is the oldest Codex Focus runs: the first with stable hooks
-// (spec Clarifications 2026-11-14; plan.md Q3).
+// (spec Clarifications 2026-11-14; plan.md Q3). It lacks some of HookEvents,
+// which all came by AllEventsVersion.
 const MinVersion = "0.124.0"
+
+// The first releases whose hooks include Interrupt, and PostModelRequest,
+// the last of HookEvents to come (codex-rs/config/src/hook_config.rs and
+// codex-rs/hooks/schema/generated at each release's tag). SessionEnd came in
+// 0.145, but Focus misses nothing without it, since tmux reports the exit.
+const (
+	interruptVersion = "0.150.0"
+	AllEventsVersion = "0.164.0"
+)
 
 // Models are the models Focus offers for Codex before any the config names:
 // the ones Codex 0.179's bundled model catalog lists for its picker, in its
