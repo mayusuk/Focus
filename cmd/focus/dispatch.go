@@ -83,6 +83,7 @@ func (a *app) dispatcher(paths config.Paths, st *store.Store, drivers core.Drive
 		Host:       server,
 		CodeHost:   a.gitHubHost(gh),
 		FocusBin:   bin,
+		Alerts:     a.alerts(st, paths),
 		Now:        a.now,
 	}, nil
 }

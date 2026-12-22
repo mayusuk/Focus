@@ -4,14 +4,12 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"sort"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/mayusuk/focus/internal/core"
-	"github.com/mayusuk/focus/internal/rules"
 	"github.com/mayusuk/focus/internal/store"
 )
 
@@ -192,20 +190,7 @@ func blockedSessions(ctx context.Context, st *store.Store) ([]store.Session, err
 	if err != nil {
 		return nil, err
 	}
-	var out []store.Session
-	for _, s := range all {
-		if status, ok := core.ParseStatus(s.State, s.Reason); ok && (status.State == rules.Blocked || status.State == rules.Failed) {
-			out = append(out, s)
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		a, b := since(out[i]), since(out[j])
-		if !a.Equal(b) {
-			return a.Before(b)
-		}
-		return out[i].ID < out[j].ID
-	})
-	return out, nil
+	return core.NeedYou(all), nil
 }
 
 // receiveJump moves to the session after the one b moved on from, or the

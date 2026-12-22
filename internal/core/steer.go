@@ -165,7 +165,7 @@ func (d *Dispatcher) answer(ctx context.Context, requestID string, allow bool, n
 	if err := d.reachable(s); err != nil {
 		return store.Session{}, err
 	}
-	return Answer(ctx, d.Store, d.Drivers, requestID, allow, note, d.now())
+	return d.notified(ctx)(Answer(ctx, d.Store, d.Drivers, requestID, allow, note, d.now()))
 }
 
 // Stop stops a session (US3.6, FR-020). It sets the stopped flag first, so
@@ -193,7 +193,7 @@ func (d *Dispatcher) Stop(ctx context.Context, id string) (store.Session, error)
 	if _, err := Release(ctx, d.Store, d.Drivers, id, at); err != nil {
 		return store.Session{}, err
 	}
-	out, err := Recompute(ctx, d.Store, d.Drivers, id, at)
+	out, err := d.notified(ctx)(Recompute(ctx, d.Store, d.Drivers, id, at))
 	if err != nil {
 		return store.Session{}, err
 	}
@@ -219,7 +219,7 @@ func (d *Dispatcher) MarkDone(ctx context.Context, id string) (store.Session, er
 	}); err != nil {
 		return store.Session{}, err
 	}
-	return Recompute(ctx, d.Store, d.Drivers, id, d.now())
+	return d.notified(ctx)(Recompute(ctx, d.Store, d.Drivers, id, d.now()))
 }
 
 // SendFailedCheck sends a failed pull request check to the session's agent
