@@ -2,6 +2,8 @@ package tui
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -274,24 +276,36 @@ func TestEditorPutsBackTmuxsFrontState(t *testing.T) {
 // model's has yet to reach it, or the row isn't the model's to go by.
 func TestFrontNow(t *testing.T) {
 	own := frontState{front: true, source: store.FrontFocusEvent}
+	// write runs the model's next write, which ends with err.
+	write := func(w *uiWriter, err error) {
+		w.write(w.take(), func(context.Context) error { return err }) //nolint:errcheck // the case's own error
+	}
+	locked := errors.New("database is locked")
 	for _, tc := range []struct {
-		name    string
-		row     store.UI
-		pending bool
-		want    frontState
+		name   string
+		row    store.UI
+		writes func(w *uiWriter)
+		want   frontState
 	}{
-		{"tmux's, newer", store.UI{PID: testPID, FrontSource: store.FrontTmux}, false, frontState{source: store.FrontTmux}},
-		{"a write still pending", store.UI{PID: testPID, FrontSource: store.FrontTmux}, true, own},
-		{"another TUI's", store.UI{PID: testPID + 1, FrontSource: store.FrontTmux}, false, own},
-		{"left by an editor", store.UI{PID: testPID, FrontSource: store.FrontEditor}, false, own},
+		{"tmux's, newer", store.UI{PID: testPID, FrontSource: store.FrontTmux}, nil, frontState{source: store.FrontTmux}},
+		{"a write still pending", store.UI{PID: testPID, FrontSource: store.FrontTmux},
+			func(w *uiWriter) { w.take() }, own},
+		{"the last write failed", store.UI{PID: testPID, FrontSource: store.FrontTmux},
+			func(w *uiWriter) { write(w, locked) }, own},
+		{"the last write found no row, since put back", store.UI{PID: testPID},
+			func(w *uiWriter) { write(w, store.ErrNotFound) }, own},
+		{"a write after the failed one", store.UI{PID: testPID, FrontSource: store.FrontTmux},
+			func(w *uiWriter) { write(w, locked); write(w, nil) }, frontState{source: store.FrontTmux}},
+		{"another TUI's", store.UI{PID: testPID + 1, FrontSource: store.FrontTmux}, nil, own},
+		{"left by an editor", store.UI{PID: testPID, FrontSource: store.FrontEditor}, nil, own},
 	} {
 		st := newStore(t)
 		if err := st.PutUI(ctx, tc.row); err != nil {
 			t.Fatal(err)
 		}
 		m := &Model{st: st, pid: testPID, front: own, frontW: &uiWriter{}}
-		if tc.pending {
-			m.frontW.take()
+		if tc.writes != nil {
+			tc.writes(m.frontW)
 		}
 		if got := m.frontNow(); got != tc.want {
 			t.Errorf("%s: frontNow = %+v, want %+v", tc.name, got, tc.want)
