@@ -399,6 +399,39 @@ func TestResumeMakesTheMissingWorktree(t *testing.T) {
 	}
 }
 
+// TestResumePassesOverUsedBranches: a worktree made by Resume gets a branch
+// that no pull request of its own repo was opened from, though git no longer
+// has those branches. Under an old name its session would be Done at once.
+func TestResumePassesOverUsedBranches(t *testing.T) {
+	f := newGroupFixture(t, "web")
+	// Two names, since acme/demo uses pr-#7 itself in this dispatch: a look at
+	// the wrong repo's branches would give pr-#7-2.
+	for i, branch := range []string{"pr-#7", "pr-#7-2"} {
+		if err := f.st.UpsertPR(ctx, store.PullRequest{Repo: "acme/web", Branch: branch, Number: 20 + i, State: "MERGED", Merged: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.ws.createErr["web"] = errors.New("disk full")
+	out, _ := f.d.Dispatch(ctx, f.all())
+	before := out.Repos[1].Session
+	if !NeverHadWorktree(before) || out.Repos[0].Session.Branch != "pr-#7" {
+		t.Fatalf("sessions %+v, want acme/demo's on pr-#7 and acme/web's without a worktree", out.Repos)
+	}
+
+	clear(f.ws.createErr)
+	s, err := f.d.Resume(ctx, before.ID, ResumeOptions{StartOver: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(f.root, "demo", "web", "pr-7-3")
+	if s.ID != before.ID || s.Branch != "pr-#7-3" || s.WorktreePath != want || statusOf(t, s) != working {
+		t.Errorf("resumed %+v, want %s Working on pr-#7-3 in %s", s, before.ID, want)
+	}
+	if got := f.repoBranches(f.project.Repos[1]); got != "pr-#7-3" {
+		t.Errorf("branches in acme/web: %q, want pr-#7-3 alone", got)
+	}
+}
+
 // TestResumeKeepsAWorktreeItMade: an agent that doesn't start leaves the
 // session Failed with its new worktree, which the next try uses.
 func TestResumeKeepsAWorktreeItMade(t *testing.T) {
