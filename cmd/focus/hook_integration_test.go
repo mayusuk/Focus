@@ -340,6 +340,13 @@ func (r *agentRun) expect(want rules.Status, ok func(store.Session, core.Waiting
 	deadline := r.stepAt.Add(stateDeadline)
 	var last store.Session
 	for {
+		// The events first: a hook may store its event between the two reads,
+		// and then the session must be the one with what that event brought,
+		// such as the agent's session ID, not the one from before it.
+		evs, err := r.st.EventsSince(context.Background(), r.id, time.Time{})
+		if err != nil {
+			r.t.Fatal(err)
+		}
 		s, err := r.st.GetSession(context.Background(), r.id)
 		if err != nil {
 			r.t.Fatal(err)
@@ -348,10 +355,6 @@ func (r *agentRun) expect(want rules.Status, ok func(store.Session, core.Waiting
 		got, _ := core.ParseStatus(s.State, s.Reason)
 		if got == want {
 			w, err := core.ReadWaiting(s.Waiting)
-			if err != nil {
-				r.t.Fatal(err)
-			}
-			evs, err := r.st.EventsSince(context.Background(), r.id, time.Time{})
 			if err != nil {
 				r.t.Fatal(err)
 			}
