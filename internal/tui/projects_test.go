@@ -93,6 +93,18 @@ var twoMissing = []core.Check{
 	{Name: "Config", Status: core.CheckWarning, Detail: "no projects yet", Fix: "add one"},
 }
 
+// codexLoggedOut are a run's checks with Claude Code ready and Codex logged
+// out.
+var codexLoggedOut = append(append([]core.Check(nil), allOK...),
+	core.Check{Name: "Codex", Status: core.CheckOK, Detail: "installed, version 0.179.0"},
+	core.Check{Name: "Codex login", Status: core.CheckMissing, Detail: "Codex is not logged in", Fix: "Run `codex login`", Notice: true})
+
+// codexMissing are a run's checks with Claude Code ready and Codex not
+// installed.
+var codexMissing = append(append([]core.Check(nil), allOK...),
+	core.Check{Name: "Codex", Status: core.CheckWarning, Detail: "Codex is not installed (no `codex` on PATH); Focus works with Claude Code alone",
+		Fix: "Install Codex 0.124 or later: npm install -g @openai/codex", Notice: true})
+
 // seedCounts stores api's sessions (one failed) and fresh backlog, and
 // web's sessions and a backlog whose last refresh failed 12 minutes ago.
 func seedCounts(t *testing.T, st *store.Store) {
@@ -161,6 +173,7 @@ func TestProjectsGolden(t *testing.T) {
 	}{
 		{name: "counts", config: configOf("api", 2, "web", 1), checks: allOK},
 		{name: "doctor-panel", config: configOf("api", 2, "web", 1), checks: twoMissing, hooks: true},
+		{name: "codex-missing", config: configOf("api", 2, "web", 1), checks: codexMissing},
 		{name: "no-projects", config: configOf(), checks: allOK},
 		{name: "config-error", config: func(dir string) (*config.Config, error) {
 			file := config.Paths{Dir: dir}.Config()
@@ -360,6 +373,57 @@ func TestWarningsAloneShowNoPanel(t *testing.T) {
 	if s := p.screen(); strings.Contains(s, "missing something") {
 		t.Errorf("a warning alone shows the panel:\n%s", s)
 	}
+}
+
+// TestAgentsThatCantRunShowAtStart: an agent that is missing or logged out
+// shows above the projects at start, with its fix, as a notice while another
+// agent can run (FR-032); other warnings stay quiet until D asks.
+func TestAgentsThatCantRunShowAtStart(t *testing.T) {
+	quiet := core.Check{Name: "GitHub CLI", Status: core.CheckWarning, Detail: "did not answer in time"}
+	const title = "Focus works, but not with every agent"
+	for _, tc := range []struct {
+		name   string
+		checks []core.Check
+		want   []string
+	}{
+		{"missing", codexMissing, []string{"! Codex: Codex is not installed", "fix: Install Codex 0.124 or later"}},
+		{"logged out", codexLoggedOut, []string{"! Codex login: Codex is not logged in", "fix: Run `codex login`"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := &fakeDoctor{results: [][]core.Check{append([]core.Check{quiet}, tc.checks...)}}
+			p, _ := startProjects(t, newStore(t), ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1), Doctor: d.run}, 160, 30)
+			s := p.screen()
+			for _, want := range append(tc.want, title+":", "api  1 repo") {
+				if !strings.Contains(s, want) {
+					t.Errorf("the start doesn't show %q:\n%s", want, s)
+				}
+			}
+			for _, not := range []string{"missing something", "did not answer in time"} {
+				if strings.Contains(s, not) {
+					t.Errorf("the start shows %q:\n%s", not, s)
+				}
+			}
+			p.keys("D")
+			p.waitFor(5*time.Second, "the checks asked for", func(m *Model) bool {
+				msg, failure := m.Message()
+				return !failure && strings.HasPrefix(msg, title) && strings.Contains(stripRender(m), "did not answer in time")
+			})
+		})
+	}
+	t.Run("no agent ready", func(t *testing.T) {
+		checks := []core.Check{
+			{Name: "Claude Code login", Status: core.CheckMissing, Detail: "Claude Code is not logged in", Fix: "Run `claude` once and log in"},
+			{Name: "Codex", Status: core.CheckMissing, Detail: "Codex is not installed", Fix: "Install Codex"},
+		}
+		d := &fakeDoctor{results: [][]core.Check{checks}}
+		p, _ := startProjects(t, newStore(t), ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1), Doctor: d.run}, 160, 30)
+		s := p.screen()
+		for _, want := range []string{"Focus is missing something it needs:", "✗ Claude Code login", "✗ Codex: Codex is not installed", "fix: Install Codex"} {
+			if !strings.Contains(s, want) {
+				t.Errorf("the start doesn't show %q:\n%s", want, s)
+			}
+		}
+	})
 }
 
 // TestCheckingAgainKeepsTheTrustStep: after Codex's hooks are added, D shows

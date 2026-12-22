@@ -1,6 +1,6 @@
 ╭──────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────╮
 │ Sessions                                                             ││ Peek                                         │
-│   Needs you (5)                                                      ││ ◆ Blocked: question 12m                      │
+│   Needs you (5)                                                      ││ ◆ Blocked: question 12m · Claude Code        │
 │   ✗ Failed 2h                    #17 Parse the new hook payload      ││ #14 Rename the config key                    │
 │     Exited (exit status 3): panic: nil map                           ││                                              │
 │   ◆ Blocked: unclear 30m         #16 Retry gh on a 502               ││ Asks:                                        │

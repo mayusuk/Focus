@@ -39,7 +39,7 @@ var colCaps = [numCols]int{
 	colPR:      24,
 	colRepo:    28,
 	colSummary: 60,
-	colAgent:   10,
+	colAgent:   11,
 	colModel:   20,
 	colBranch:  24,
 	colOrigin:  10,
@@ -147,7 +147,7 @@ func (r sessionRow) cells() []string {
 	out[colTicket] = r.ticketText()
 	out[colPR] = r.prText()
 	out[colRepo] = s.Repo
-	out[colAgent] = s.Agent
+	out[colAgent] = core.AgentLabel(s.Agent)
 	out[colModel] = s.Model
 	out[colBranch] = s.Branch
 	out[colOrigin] = s.Origin

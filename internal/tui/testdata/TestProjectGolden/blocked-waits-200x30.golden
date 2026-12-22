@@ -1,14 +1,14 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
 │ Sessions                                                                                                             ││ Peek                                                                         │
 │   Needs you (3)                                                                                                      ││ Enter peeks at the selected session: its latest output, or the question or   │
-│ › ◆ Blocked: permission 3h   #32 Waits three hours  acme/api  pr-#32  claude  opus  focus                            ││ permission it waits on.                                                      │
+│ › ◆ Blocked: permission 3h   #32 Waits three hours  acme/api  pr-#32  Claude Code  opus  focus                       ││ permission it waits on.                                                      │
 │     Wants to use Bash: rm -rf build                                                                                  ││                                                                              │
-│   ◆ Blocked: permission 25m  #33 Waits 25 minutes   acme/api  pr-#33  claude  opus  focus                            ││                                                                              │
+│   ◆ Blocked: permission 25m  #33 Waits 25 minutes   acme/api  pr-#33  Claude Code  opus  focus                       ││                                                                              │
 │     Wants to use Bash: git push                                                                                      ││                                                                              │
-│   ◆ Blocked: permission 1m   #31 Waits a minute     acme/api  pr-#31  claude  opus  focus                            ││                                                                              │
+│   ◆ Blocked: permission 1m   #31 Waits a minute     acme/api  pr-#31  Claude Code  opus  focus                       ││                                                                              │
 │     Wants to use Bash: go test ./...                                                                                 ││                                                                              │
 │   Working (1)                                                                                                        ││                                                                              │
-│   ◐ Working                  #34 Works              acme/api  pr-#34  claude  opus  focus                            ││                                                                              │
+│   ◐ Working                  #34 Works              acme/api  pr-#34  Claude Code  opus  focus                       ││                                                                              │
 │   Backlog (7)                                                                                                        ││                                                                              │
 │   ○ #3 Show the board's order                                                             acme/api · feature · @dev1 ││                                                                              │
 │   ○ #12 Add the dispatch picker                                                                             acme/api ││                                                                              │

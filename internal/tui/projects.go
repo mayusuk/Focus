@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -225,6 +226,8 @@ func (v *ProjectsView) Receive(m *Model, msg tea.Msg) tea.Cmd {
 			switch n := countMissing(ps); {
 			case n > 0:
 				m.Fail(fmt.Sprintf("Focus is missing %s; the fixes are above the projects", plural(n, "thing")))
+			case hasNotice(ps):
+				m.Inform(someAgentsText + "; the fixes are above the projects")
 			case len(ps) > 0:
 				m.Inform(nothingMissing(len(ps)))
 			default:
@@ -313,31 +316,44 @@ func (v *ProjectsView) setRows() {
 }
 
 // problems are the checks the panel lists: every one that isn't ok, but
-// the config's, which the view shows itself. Warnings alone show only when
-// the developer asked for the checks (showWarnings).
+// the config's, which the view shows itself. When Focus has all it needs,
+// only the notices show, which name the agents that can't run (FR-032); the
+// warnings show too when the developer asked for the checks (showWarnings).
 func (v *ProjectsView) problems() []core.Check {
-	var out []core.Check
+	var out, notices []core.Check
 	for _, c := range v.checks {
 		if c.Name == core.CheckConfig || c.Status == core.CheckOK {
 			continue
 		}
 		out = append(out, c)
+		if c.Notice {
+			notices = append(notices, c)
+		}
 	}
 	if countMissing(out) == 0 && !v.showWarnings {
-		return nil
+		return notices
 	}
 	return out
 }
 
-// countMissing is how many of the checks are missing.
+// countMissing is how many of the checks are missing something Focus needs.
+// It leaves out the notices: an agent that can't run while another can.
 func countMissing(checks []core.Check) int {
 	n := 0
 	for _, c := range checks {
-		if c.Status == core.CheckMissing {
+		if c.Status == core.CheckMissing && !c.Notice {
 			n++
 		}
 	}
 	return n
+}
+
+// someAgentsText says that only some of the agents can run.
+const someAgentsText = "Focus works, but not with every agent"
+
+// hasNotice reports whether any of the checks is a notice.
+func hasNotice(checks []core.Check) bool {
+	return slices.ContainsFunc(checks, func(c core.Check) bool { return c.Notice })
 }
 
 // nothingMissing sums up checks that found only warnings, as focus doctor does.
@@ -560,11 +576,14 @@ func (v *ProjectsView) problemLines(ps []core.Check, width int) []string {
 	title := "Focus is missing something it needs:"
 	if countMissing(ps) == 0 {
 		title = nothingMissing(len(ps)) + ":"
+		if hasNotice(ps) {
+			title = someAgentsText + ":"
+		}
 	}
 	lines := []string{styles.blocked.Render(title)}
 	for _, c := range ps {
 		mark := styles.failure.Render("✗")
-		if c.Status == core.CheckWarning {
+		if c.Status == core.CheckWarning || c.Notice {
 			mark = styles.blocked.Render("!")
 		}
 		text := c.Name

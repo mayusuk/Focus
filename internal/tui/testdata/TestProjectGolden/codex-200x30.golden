@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
+│ Sessions                                                                                                             ││ Peek                                                                         │
+│   Needs you (1)                                                                                                      ││ Enter peeks at the selected session: its latest output, or the question or   │
+│ › ◆ Blocked: question 6m   #33 Port the parser  acme/api  pr-#33  Codex        gpt-5.5  focus                        ││ permission it waits on.                                                      │
+│     Asks: Keep the old parser?                                                                                       ││                                                                              │
+│   Working (1)                                                                                                        ││                                                                              │
+│   ◐ Working                #34 Works            acme/api  pr-#34  Claude Code  opus     focus                        ││                                                                              │
+│   Backlog (7)                                                                                                        ││                                                                              │
+│   ○ #3 Show the board's order                                                             acme/api · feature · @dev1 ││                                                                              │
+│   ○ #12 Add the dispatch picker                                                                             acme/api ││                                                                              │
+│   ○ #1 Fix the login redirect                                                                 acme/web · bug · @dev2 ││                                                                              │
+│   ○ #14 Rename the config key                                                                               acme/api ││                                                                              │
+│   ○ #2 Handle a closed board                                                        acme/api · bug, good first issue ││                                                                              │
+│   ○ #4 Dark mode for the settings page                                                                      acme/web ││                                                                              │
+│   ○ #21 Bump Go                                                                                             acme/api ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
+Enter peek  r reply  s stop  m mark done  b next blocked  f filter backlog  R refresh backlog  j down  k up  / search  z zoom  Esc back  : command
+ NORMAL  api                                                                                                                                                                        Blocked 1 · Review 0
