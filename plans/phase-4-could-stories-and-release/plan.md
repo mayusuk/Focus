@@ -151,6 +151,28 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **The release refuses a tap with formulae at its root,** which Homebrew would no longer find once the release adds `Formula/`.
     - **The formula names the licence by its SPDX identifier.** The script knows MIT and Apache 2.0 by their text; another needs an `SPDX-License-Identifier` line in `LICENSE`.
     - **Installing the formula in CI is a job of its own,** `formula.yml`, which also runs when `go.mod` changes, since Homebrew builds with its own Go.
+26. **Outside sessions in projects, links and ends (`outside-lists`).** These came up while building `internal/core/outsidelist.go` and `internal/store/outsidelinks.go`. The owner accepted the first two on issue #200.
+    - **A linked ticket counts as taken for good,** so no workflow starts on it, even after the link ends and the ticket is back in the backlog: someone has already worked on it. A ticket linked by mistake has to be dispatched by hand.
+    - **Until `tui-outside`, no view lists the outside sessions.** They are in the counts, so when only outside sessions are Blocked, `b` says where the longest waiting one runs.
+    - **Focus looks for a new or moved session every second** while it is open, and at once when its config changes. With nothing new, that reads one number. A config that doesn't load moves nothing.
+    - **A project whose repo path is itself a linked worktree** has the sessions in that worktree, beside those whose main checkout it names. That worktree is then the developer's checkout too, so a session in it shows as not isolated.
+    - **A link ends when its session leaves the project,** also for a moment, as when the agent changes to a folder of another repository, or the project is renamed in the config. Linking again takes one step.
+    - **A git look-up that fails moves nothing and ends no link.** The session's row says that git couldn't be read in its folder, and the session stays in its project, while the config has one of that name, until a look-up works: at the end of the turn, or when the agent changes folder again.
+    - **After `/clear` the new session takes over the old one's project with its link,** so it doesn't pass through Other sessions.
+    - **Only a ticket Focus has cached can be linked,** which is every ticket in the project's list. The link itself writes nothing to the tracker.
+    - **A worktree of a bare repository counts as the developer's checkout,** since there is no other, so it shows as not isolated.
+    - **A failure to read processes goes to `focus.log` once,** until it changes or a check works, since the check runs every 5 seconds.
+27. **Notifying about outside sessions (`outside-notify`).** These came up while building `internal/core/alerts.go` and `internal/store/notifygroup.go`.
+    - **An outside session's ID is `outside:<agent>:<the agent's session ID>`,** with both names escaped as in a URL's query. It is one plain word whatever the agent's ID holds, and no ID of Focus's own has a colon.
+    - **Its own tab is recognised by the tty alone,** not by iTerm2's session UUID. The UUID comes from the environment, and a tmux started in a tab hands it on to panes the tab may not show. A session in such a pane always notifies.
+    - **The checks for Focus and for the tab share one second,** so an outside agent waits no longer for its hook than one of Focus's own. A terminal Focus can't ask, such as Ghostty, notifies, without a line in `focus.log` each time.
+    - **In a shared notification, Focus's own sessions come first,** as `b` takes them (decision 12): the message names the one that has waited longest, and a click opens it. An outside one is named and opened only when no session of Focus's own in the group waits.
+    - **With Focus closed, the text usually names the folder,** since Focus works out the project only while it is open.
+    - **A session whose process is gone isn't counted,** though its row stays until Focus is open.
+    - **While Focus is open it also notifies about a wait whose hook was killed** before it could, as for its own sessions.
+    - **Waits from before the update stay quiet** (migration 14).
+    - **A click on a session that has ended opens Focus, which says so,** also when Focus was closed, and when the agent was killed and its row is still there. For a session of Focus's own that was removed, a closed Focus stays closed.
+    - **Until `tui-outside`, a click says in the status line where the session runs,** since no view lists it yet. `answer` in `internal/tui/open.go` is where that task connects the selection.
 
 ## Left out
 

@@ -432,7 +432,7 @@ func (l *loader) repo(label string, rr rawRepo, needGitHub bool) (Repo, bool) {
 		l.add(label, fmt.Sprintf("repo %s is not a git repository", rr.Path), "point path at a git checkout's top folder")
 		return r, false
 	}
-	if !samePath(top, r.Path) {
+	if !SamePath(top, r.Path) {
 		l.add(label, fmt.Sprintf("repo %s is inside the git repository %s, not its top folder", rr.Path, top),
 			fmt.Sprintf("set path to %s", top))
 		return r, false
@@ -466,14 +466,14 @@ func git(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(out.String()), nil
 }
 
-// samePath reports whether two paths name the same file or folder on disk.
+// SamePath reports whether two paths name the same file or folder on disk.
 // It compares the files themselves, not the strings, so it sees through
 // symbolic links (a temporary folder on macOS lives under /var, a link to
 // /private/var) and through letter case on a case-insensitive filesystem,
 // such as macOS's default APFS, where git reports the folder's case on disk
 // rather than the case the user typed. When either path can't be read, it
 // compares the cleaned paths.
-func samePath(a, b string) bool {
+func SamePath(a, b string) bool {
 	ia, errA := os.Stat(a)
 	ib, errB := os.Stat(b)
 	if errA != nil || errB != nil {

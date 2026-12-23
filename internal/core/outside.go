@@ -17,8 +17,8 @@ import (
 // Outside is what focus hook does with a call from a session started outside
 // Focus (plan.md K13): it records where the session runs, and its state by the
 // same rules as any session's. There is no finish signal, no stop and no
-// mark-done, so the state is Working or Blocked. It holds no permission
-// request, notifies nobody and uses no network.
+// mark-done, so the state is Working or Blocked. It notifies about a new wait
+// as for any session, holds no permission request and uses no network.
 type Outside struct {
 	Store   *store.Store
 	Drivers Drivers
@@ -30,6 +30,8 @@ type Outside struct {
 	Terminal func(process.Process) (OutsideTerminal, error)
 	// Places finds where in git a folder is; workspace.Git does.
 	Places Places
+	// Alerts notifies the developer about a wait that begins; nil never does.
+	Alerts *Alerts
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
 }
@@ -119,12 +121,14 @@ func (o *Outside) Record(ctx context.Context, name string, e agent.Event) (Outsi
 		folder = cur.Folder
 	}
 	var place workspace.Place
-	readPlace := folder != "" && (moved || endsTurn(e.Kind))
+	readPlace, unread := folder != "" && (moved || endsTurn(e.Kind)), false
 	if readPlace {
 		if place, err = o.Places.Place(folder); err != nil {
 			res.Problems = append(res.Problems, "read the folder's git worktree: "+err.Error())
-			// A folder it has moved to must not show the last one's branch.
-			readPlace = moved
+			// A folder it has moved to must not show the last one's branch, but
+			// the session stays in its project until git can be read there
+			// (OutsideProject).
+			readPlace, unread = moved, true
 		}
 	}
 	summary := ""
@@ -149,11 +153,13 @@ func (o *Outside) Record(ctx context.Context, name string, e agent.Event) (Outsi
 			if !was.Found && found {
 				return store.ErrSkip // it ended meanwhile
 			}
+			before := *s
 			if !same {
 				s.Terminal, s.TerminalBundle, s.TTY, s.ITermSession = term.Program, term.BundleID, term.TTY, term.ITermSession
 			}
 			if readPlace {
 				s.Folder, s.WorktreePath, s.CheckoutPath, s.Branch = folder, place.Worktree, place.Checkout, place.Branch
+				s.PlaceUnread = unread
 			}
 			if summary != "" {
 				s.Summary = summary
@@ -162,8 +168,12 @@ func (o *Outside) Record(ctx context.Context, name string, e agent.Event) (Outsi
 				s.LastOutput = e.Message
 			}
 			decideOutside(s, e, at)
+			s.WaitKey = outsideWaitKey(before, *s, at)
 			return nil
 		})
+	if err == nil {
+		o.Alerts.NotifyOutside(ctx, res.Session)
+	}
 	return res, err
 }
 

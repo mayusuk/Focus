@@ -134,7 +134,8 @@ func (a *app) openTUI(session string) int {
 	})
 	err = a.runTUI(ctx, tui.RunOptions{
 		Options: tui.Options{Store: st, Views: tui.Views(projects, project, diffView),
-			Keymap: keymap, KeyAction: actionLog(a.getenv(ActionLogEnv)), WorkflowStarts: starts.Take},
+			Keymap: keymap, KeyAction: actionLog(a.getenv(ActionLogEnv)), WorkflowStarts: starts.Take,
+			Processes: a.processTable()},
 		Background: poll,
 		PID:        os.Getpid(),
 		Terminal:   tui.DetectTerminal(a.getenv, os.Stdin, os.Stdout),

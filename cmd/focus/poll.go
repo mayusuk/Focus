@@ -190,6 +190,9 @@ func (a *app) buildPoller(paths config.Paths, st *store.Store, drivers core.Driv
 		Tracker:  trackergh.New(gh),
 		Host:     codeHost,
 		Projects: projects,
+		// Without a config that loaded, no outside session moves.
+		Configured: err == nil,
+		Processes:  a.processTable(),
 		Signals: map[config.Finish]core.FinishSignal{
 			config.FinishPR:   &core.PRSignal{Host: codeHost, Store: st, Now: a.now},
 			config.FinishPush: core.PushSignal{Heads: workspace.New(paths.Worktrees())},

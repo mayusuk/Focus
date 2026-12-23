@@ -77,6 +77,9 @@ type Options struct {
 	// since it was last asked (core.Scheduler's Started). The model asks four
 	// times a second, so it must not wait; nil when no workflow starts any.
 	WorkflowStarts func() []core.WorkflowStart
+	// Processes tells whether the outside session a click asks for still runs;
+	// nil takes it as running while the store has it.
+	Processes core.ProcessReader
 	// PID is the TUI's pid, whose ui row the model keeps the front state
 	// and focus reporting in. Run sets it; zero keeps neither, for tests
 	// of keys alone.
@@ -102,7 +105,10 @@ type Model struct {
 	// keymap is Options.Keymap, nil when it has problems and so doesn't count.
 	keymap *config.Keymap
 
-	st    *store.Store
+	st *store.Store
+	// processes is Options.Processes.
+	processes core.ProcessReader
+
 	views map[ViewID]View
 	// keyAction is Options.KeyAction.
 	keyAction func(name string)
@@ -177,6 +183,7 @@ func New(opts Options) (*Model, error) {
 	}
 	m := &Model{
 		st:        opts.Store,
+		processes: opts.Processes,
 		keyAction: opts.KeyAction,
 		started:   startWatch{take: opts.WorkflowStarts},
 		views:     map[ViewID]View{},
@@ -411,7 +418,7 @@ func (m *Model) readStore(force, tick bool) tea.Cmd {
 		}
 		return nil
 	}
-	last, known, away := m.changes, m.read, m.away
+	last, known, away, procs := m.changes, m.read, m.away, m.processes
 	v := m.Current()
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
@@ -427,7 +434,7 @@ func (m *Model) readStore(force, tick bool) tea.Cmd {
 			out.unchanged = true
 			return out
 		}
-		out.asked, out.askErr = takeAsked(ctx, st, m.now(), away)
+		out.asked, out.askErr = takeAsked(ctx, st, procs, m.now(), away)
 		if out.totals, out.countsErr = core.Counts(ctx, st); out.countsErr == nil {
 			out.active, out.countsErr = st.ActiveSessions(ctx)
 		}

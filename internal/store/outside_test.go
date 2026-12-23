@@ -32,10 +32,11 @@ func TestOutsideRoundTrip(t *testing.T) {
 	s := newStore(t)
 	want := OutsideSession{Agent: "claude", AgentSessionID: "a", PID: 12, PIDStarted: t0.Add(-time.Hour),
 		Terminal: "iTerm.app", TerminalBundle: "com.googlecode.iterm2", TTY: "/dev/ttys003", ITermSession: "UUID",
-		Folder: "/r/w/sub", WorktreePath: "/r/w", CheckoutPath: "/r", Branch: "side",
+		Folder: "/r/w/sub", WorktreePath: "/r/w", CheckoutPath: "/r", Branch: "side", PlaceUnread: true,
 		State: "blocked", Reason: "question", Waiting: json.RawMessage(`{"question":"Which?"}`), Summary: "sum",
 		LastOutput: "Which?", Events: json.RawMessage(`[{"kind":"turn-ended"}]`),
-		TicketProject: "demo", TicketRepo: "acme/demo", TicketNumber: 7, Created: t0, Updated: t0, StateSince: t0}
+		TicketProject: "demo", TicketRepo: "acme/demo", TicketNumber: 7, Created: t0, Updated: t0, StateSince: t0,
+		WaitKey: "w2", NotifiedKey: "w1", NotifiedAt: t0.Add(-time.Minute)}
 	got, changed := upsert(t, s, "a", OutsideProcess{PID: want.PID, Started: want.PIDStarted}, func(o *OutsideSession) {
 		created := want
 		created.Created, created.Updated, created.StateSince = time.Time{}, time.Time{}, time.Time{}
@@ -85,6 +86,8 @@ func TestOutsideCounter(t *testing.T) {
 		{"the summary", p, func(o *OutsideSession) { o.Summary = "new" }, 1},
 		{"the state", p, func(o *OutsideSession) { o.State, o.Reason = "blocked", "question" }, 1},
 		{"the link", p, func(o *OutsideSession) { o.TicketNumber = 3 }, 1},
+		{"git that can't be read", p, func(o *OutsideSession) { o.PlaceUnread = true }, 1},
+		{"git read again", p, func(o *OutsideSession) { o.PlaceUnread = false }, 1},
 	} {
 		before := changes(t, s)
 		o, changed := upsert(t, s, "a", tc.p, tc.set)

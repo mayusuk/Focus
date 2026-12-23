@@ -771,13 +771,13 @@ func TestAlertText(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			c.s.ID, c.s.Project, c.s.TicketNumber = "s", "api", 7
-			n, ok := alertFor([]store.Session{c.s})
+			n, ok := alertFor([]store.Session{c.s}, nil)
 			if !ok || n.title != c.title || n.body != c.body {
 				t.Errorf("got %q, %q\nwant %q, %q", n.title, n.body, c.title, c.body)
 			}
 		})
 	}
-	if _, ok := alertFor(nil); ok {
+	if _, ok := alertFor(nil, nil); ok {
 		t.Error("a notification for no session")
 	}
 }

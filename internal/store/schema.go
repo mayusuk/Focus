@@ -280,6 +280,31 @@ ALTER TABLE outside_sessions ADD COLUMN last_output TEXT NOT NULL DEFAULT '';
 ALTER TABLE outside_sessions ADD COLUMN state_since INTEGER;
 ALTER TABLE outside_sessions ADD COLUMN events TEXT NOT NULL DEFAULT '';
 `,
+	// 12: the project an outside session is in, which Focus works out from the
+	// config while it is open, since neither focus status nor the hook reads
+	// that. Empty means none, or not worked out yet.
+	`
+ALTER TABLE outside_sessions ADD COLUMN project TEXT NOT NULL DEFAULT '';
+`,
+	// 13: whether git couldn't be read in an outside session's folder, which
+	// leaves the same empty paths as a folder outside git (Phase 4 plan
+	// decision 26).
+	`
+ALTER TABLE outside_sessions ADD COLUMN place_unread INTEGER NOT NULL DEFAULT 0;
+`,
+	// 14: the wait an outside session is in and the last one dealt with, as
+	// migration 9 has them for sessions. A wait from before it counts as dealt
+	// with, so an update doesn't notify about old ones.
+	`
+ALTER TABLE outside_sessions ADD COLUMN wait_key TEXT NOT NULL DEFAULT '';
+ALTER TABLE outside_sessions ADD COLUMN notified_key TEXT NOT NULL DEFAULT '';
+ALTER TABLE outside_sessions ADD COLUMN notified_at INTEGER;
+UPDATE outside_sessions SET wait_key = json_object('state', state, 'reason', reason, 'at', 0, 'requests',
+	json(CASE WHEN json_extract(NULLIF(waiting, ''), '$.request_id') IS NULL THEN '[]'
+		ELSE json_array(json_extract(waiting, '$.request_id')) END))
+	WHERE state = 'blocked';
+UPDATE outside_sessions SET notified_key = wait_key;
+`,
 }
 
 // SchemaVersion is the schema version this binary writes.

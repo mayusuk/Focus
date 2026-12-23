@@ -160,13 +160,13 @@ Configuration is what the developer edits; state is what Focus writes. Both live
 | `workflows/<name>.md`                            | First-prompt template, finish signal, auto-start and session limit                                                                                                                                            | The developer              |
 | `focus.db`, table `sessions`                     | Project, repo, ticket, group, agent, model, the agent's own session ID, origin, host, tmux target, worktree, branch, state and reason, summary, prompt mark, PR link, stopped, done and archived flags, times | Core and `focus hook`      |
 | `focus.db`, table `events`                       | Session, time, source (agent hook, tmux, Focus), kind, details                                                                                                                                                | `focus hook` and Core      |
-| `focus.db`, table `outside_sessions`             | Agent, its session ID, folder, terminal and process, state, summary, linked ticket                                                                                                                            | `focus hook`               |
+| `focus.db`, table `outside_sessions`             | Agent, its session ID, folder, terminal and process, state, summary, project, linked ticket                                                                                                                   | `focus hook` and Core      |
 | `focus.db`, tables `tickets` and `pull_requests` | Cached tickets per project and PR state per branch, each with when it was fetched and any error                                                                                                               | Core's polling             |
 | `focus.db`, table `requests`                     | Panel answers to held permission hooks, and `focus open` requests                                                                                                                                             | TUI and `focus open`       |
 | `focus.db`, table `ui`                           | The running TUI's process, its window, and whether it is in front                                                                                                                                             | TUI and tmux's focus hooks |
 | `worktrees/<project>/<repo>/<branch>`            | One git worktree per session                                                                                                                                                                                  | Workspaces                 |
 
-A ticket counts toward the backlog only while no unarchived session links to it (FR-003). A stale cache shows with its error rather than blocking the view.
+A ticket counts toward the backlog only while no unarchived session, and no session started outside Focus, links to it (FR-003). A stale cache shows with its error rather than blocking the view.
 
 ## Interfaces
 

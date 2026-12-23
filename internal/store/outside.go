@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"reflect"
+	"strings"
 	"time"
 )
 
@@ -34,6 +36,13 @@ type OutsideSession struct {
 	WorktreePath string
 	CheckoutPath string
 	Branch       string
+	// PlaceUnread says that git couldn't be read in Folder, so the three are
+	// empty because nobody knows them.
+	PlaceUnread bool
+	// Project is the project whose repository the session works in; empty for
+	// none, which the views list under Other sessions, and for a new session
+	// until Focus has looked (AssignOutside).
+	Project string
 	// State, Reason and Waiting are as a Session's.
 	State   string
 	Reason  string
@@ -45,6 +54,7 @@ type OutsideSession struct {
 	// internal/core reads.
 	Events json.RawMessage
 	// The ticket the developer linked it to; TicketNumber 0 for none.
+	// TicketProject is Project, except in a row not yet assigned again.
 	TicketProject string
 	TicketRepo    string
 	TicketNumber  int
@@ -52,31 +62,70 @@ type OutsideSession struct {
 	Updated       time.Time
 	// StateSince is when State last changed.
 	StateSince time.Time
+	// WaitKey, NotifiedKey and NotifiedAt are as a Session's: the wait it is
+	// in, and the last one dealt with.
+	WaitKey     string
+	NotifiedKey string
+	NotifiedAt  time.Time
+}
+
+// outsidePrefix begins every outside session's ID. No ID of Focus's own has a
+// colon, nor does an option begin so.
+const outsidePrefix = "outside:"
+
+// ID names the session where a Session's ID can stand: in focus open, in an
+// open request and in the notification group. It is made of the agent's name
+// and the agent's own session ID, each escaped to letters, digits and "-_.~%+",
+// so it is one plain word whatever they hold. ParseOutsideID reads it.
+func (o OutsideSession) ID() string {
+	return outsidePrefix + url.QueryEscape(o.Agent) + ":" + url.QueryEscape(o.AgentSessionID)
+}
+
+// ParseOutsideID returns the names in an outside session's ID, and false for
+// any other text, such as a Session's ID.
+func ParseOutsideID(id string) (agent, agentSessionID string, ok bool) {
+	rest, ok := strings.CutPrefix(id, outsidePrefix)
+	if !ok {
+		return "", "", false
+	}
+	a, s, ok := strings.Cut(rest, ":")
+	if !ok {
+		return "", "", false
+	}
+	agent, aerr := url.QueryUnescape(a)
+	agentSessionID, serr := url.QueryUnescape(s)
+	if aerr != nil || serr != nil || agent == "" || agentSessionID == "" {
+		return "", "", false
+	}
+	return agent, agentSessionID, true
 }
 
 const outsideColumns = `agent, agent_session_id, pid, pid_started, terminal, term_bundle_id, tty, iterm_session,
 	folder, worktree_path, checkout_path, branch, state, reason, waiting, summary, last_output, events,
-	ticket_project, ticket_repo, ticket_number, created, updated, state_since`
+	ticket_project, ticket_repo, ticket_number, created, updated, state_since, project, place_unread,
+	wait_key, notified_key, notified_at`
 
 // values returns the session's fields in outsideColumns order.
 func (o *OutsideSession) values() []any {
 	return []any{
 		o.Agent, o.AgentSessionID, o.PID, stamp(o.PIDStarted), o.Terminal, o.TerminalBundle, o.TTY, o.ITermSession,
 		o.Folder, o.WorktreePath, o.CheckoutPath, o.Branch, o.State, o.Reason, string(o.Waiting), o.Summary, o.LastOutput, string(o.Events),
-		o.TicketProject, o.TicketRepo, o.TicketNumber, stamp(o.Created), stamp(o.Updated), stamp(o.StateSince),
+		o.TicketProject, o.TicketRepo, o.TicketNumber, stamp(o.Created), stamp(o.Updated), stamp(o.StateSince), o.Project, o.PlaceUnread,
+		o.WaitKey, o.NotifiedKey, stamp(o.NotifiedAt),
 	}
 }
 
 func scanOutside(row scanner) (OutsideSession, error) {
 	var (
-		o                                OutsideSession
-		waiting, events                  string
-		started, created, updated, since sql.NullInt64
+		o                                          OutsideSession
+		waiting, events                            string
+		started, created, updated, since, notified sql.NullInt64
 	)
 	err := row.Scan(
 		&o.Agent, &o.AgentSessionID, &o.PID, &started, &o.Terminal, &o.TerminalBundle, &o.TTY, &o.ITermSession,
 		&o.Folder, &o.WorktreePath, &o.CheckoutPath, &o.Branch, &o.State, &o.Reason, &waiting, &o.Summary, &o.LastOutput, &events,
-		&o.TicketProject, &o.TicketRepo, &o.TicketNumber, &created, &updated, &since,
+		&o.TicketProject, &o.TicketRepo, &o.TicketNumber, &created, &updated, &since, &o.Project, &o.PlaceUnread,
+		&o.WaitKey, &o.NotifiedKey, &notified,
 	)
 	if err != nil {
 		return OutsideSession{}, err
@@ -88,13 +137,16 @@ func scanOutside(row scanner) (OutsideSession, error) {
 		o.Events = json.RawMessage(events)
 	}
 	o.PIDStarted, o.Created, o.Updated, o.StateSince = unstamp(started), unstamp(created), unstamp(updated), unstamp(since)
+	o.NotifiedAt = unstamp(notified)
 	return o, nil
 }
 
 // seen is what the developer sees of the row: all but the process, the events
-// the state comes from, and the time of the last write.
+// the state comes from, what was notified about, and the time of the last
+// write.
 func (o OutsideSession) seen() OutsideSession {
 	o.PID, o.PIDStarted, o.Events, o.Updated = 0, time.Time{}, nil, time.Time{}
+	o.WaitKey, o.NotifiedKey, o.NotifiedAt = "", "", time.Time{}
 	return o
 }
 
@@ -122,6 +174,16 @@ func (s *Store) OutsideSessions(ctx context.Context) ([]OutsideSession, error) {
 	out, err := outsideWhere(ctx, s.db, ``)
 	if err != nil {
 		return nil, fmt.Errorf("store: outside sessions: %w", err)
+	}
+	return out, nil
+}
+
+// ProjectOutsideSessions returns the outside sessions in project, oldest
+// first; those in no project when it is empty.
+func (s *Store) ProjectOutsideSessions(ctx context.Context, project string) ([]OutsideSession, error) {
+	out, err := outsideWhere(ctx, s.db, `WHERE project = ?`, project)
+	if err != nil {
+		return nil, fmt.Errorf("store: outside sessions of %q: %w", project, err)
 	}
 	return out, nil
 }
@@ -172,8 +234,8 @@ type OutsideBefore struct {
 // write lock, so two hooks at once never lose each other's changes.
 //
 // A process has one session at a time, so a row of the same agent and process
-// under another ID, as after /clear, is deleted; the ticket it was linked to
-// passes to this session, unless this one has a link of its own.
+// under another ID, as after /clear, is deleted; its project, and the ticket it
+// was linked to, pass to this session, unless this one has its own.
 //
 // changed reports whether the developer sees a difference. Only then does the
 // change counter move: a write that changes only the process or the events
@@ -206,7 +268,10 @@ func (s *Store) UpsertOutside(ctx context.Context, agent, agentSessionID string,
 			return false, err
 		}
 		for _, other := range others {
-			if o.TicketNumber == 0 {
+			if o.Project == "" {
+				o.Project = other.Project
+			}
+			if o.TicketNumber == 0 && o.Project == other.Project {
 				o.TicketProject, o.TicketRepo, o.TicketNumber = other.TicketProject, other.TicketRepo, other.TicketNumber
 			}
 			if err := deleteOutside(ctx, tx, agent, other.AgentSessionID); err != nil {
@@ -232,7 +297,7 @@ func (s *Store) UpsertOutside(ctx context.Context, agent, agentSessionID string,
 		changed = !found || len(others) > 0 || !reflect.DeepEqual(o.seen(), before.seen())
 		out = o
 		_, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO outside_sessions (`+outsideColumns+`)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, o.values()...)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, o.values()...)
 		return changed, err
 	})
 	switch {
