@@ -26,5 +26,5 @@
 │                                                                                              ││                                                              │
 │                                                                                              ││                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────╯
-Enter peek  r reply  a attach  s stop  m mark done  D diff  b next blocked  A archive  X remove  Tab next page  j down  k up  / search  z zoom  Esc back
+Enter peek  r reply  a attach  b next blocked  D diff  m mark done  s stop  A archive  X remove  Tab next page  j down  k up  / search  z zoom  Esc back  ? help
  NORMAL  Projects › old                                                                                                          Blocked 2 (1 failed) · Review 1

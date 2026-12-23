@@ -26,5 +26,5 @@
 │                                              ││                              │
 │                                              ││                              │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────╯
-Enter peek  r reply  a attach  s stop  m mark done  h close group
+Enter peek  r reply  a attach  b next blocked  m mark done  s stop  ? help
  NORMAL  api                                                Blocked 3 · Review 1

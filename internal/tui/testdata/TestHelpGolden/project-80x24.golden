@@ -1,0 +1,24 @@
+╭─╭──────────────────────────────────────────────────────────────────────────╮─╮
+│ │ Help                                                                1/36 │ │
+│ │   Project view                                                           │ │
+│ │ › Esc           back               back                                  │ │
+│ │   Enter         peek               peek                                  │ │
+│ │   u             resume             resume                                │ │
+│ │   r             reply              reply                                 │ │
+│ │   y             approve            approve                               │ │
+│ │   n             deny               deny                                  │ │
+│ │   s             stop               stop                                  │ │
+│ │   m             mark-done          mark done                             │ │
+│ │   A             archive            archive                               │ │
+│ │   X             remove             remove                                │ │
+│ │   c             clean-up           clean up                              │ │
+│ │   a             attach             attach                                │ │
+│ │   d             dispatch           dispatch                              │ │
+│ │   Ctrl-D        dispatch-again     dispatch again                        │ │
+│ │   h  ←          close-group        close group                           │ │
+│ │   f             filter             filter backlog                        │ │
+│ ╰──────────────────────────────────────────────────────────────────────────╯ │
+│   ✓ Done                         #21 Bump Go ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+q close  j/k move  / search  gg/G top/bottom  : command  b next blocked  ? help
+ NORMAL  Projects › api                          Blocked 5 (1 failed) · Review 1

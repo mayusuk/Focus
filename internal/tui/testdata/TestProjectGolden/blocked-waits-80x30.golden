@@ -26,5 +26,5 @@
 │                                              ││                              │
 │                                              ││                              │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────╯
-Enter peek  s stop  m mark done  b next blocked  f filter backlog
+Enter peek  b next blocked  m mark done  s stop  f filter backlog  ? help
  NORMAL  api                                                Blocked 3 · Review 0

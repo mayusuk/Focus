@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // Overlay is a small panel drawn over the current view, such as the
@@ -32,6 +33,12 @@ type KeyHint struct {
 	Text    string
 }
 
+// Lister is an overlay that is a list, which the motions and search act on
+// while it is open.
+type Lister interface {
+	List() *List
+}
+
 // OpenOverlay shows o over the current view until CloseOverlay.
 func (m *Model) OpenOverlay(o Overlay) {
 	m.overlay = o
@@ -56,11 +63,32 @@ func (m *Model) overlayBody(body string, width, height int) string {
 	return lipgloss.NewCompositor(lipgloss.NewLayer(body), lipgloss.NewLayer(box).X(x).Y(y).Z(1)).Render()
 }
 
-// overlayHints draws the overlay's hints, as many as fit. An action with no
-// key is left out, as in a view's hints.
+// scope is the scope a key is looked up in: the open overlay's, or the
+// current view's.
+func (m *Model) scope() ViewID {
+	if m.overlay != nil {
+		return m.overlay.Scope()
+	}
+	return m.Current().ID()
+}
+
+// closeOverlays closes every overlay open, one over another, as its own
+// cancel key does, for something that takes their place.
+func (m *Model) closeOverlays() {
+	for m.overlay != nil {
+		o := m.overlay
+		// Its owner has to know that it closed.
+		o.Cancel(m)
+		if m.overlay == o {
+			m.CloseOverlay()
+		}
+	}
+}
+
+// overlayHints draws the overlay's hints, as many as fit before the key of
+// help. An action with no key is left out, as in a view's hints.
 func (m *Model) overlayHints() string {
-	var out []string
-	used := 0
+	var items []string
 	for _, h := range m.overlay.Hints() {
 		var keys []string
 		for _, name := range h.Actions {
@@ -71,16 +99,43 @@ func (m *Model) overlayHints() string {
 		if len(keys) == 0 {
 			continue
 		}
-		item := styles.hintKey.Render(strings.Join(keys, "/")) + " " + styles.hintText.Render(h.Text)
+		items = append(items, hintItem(strings.Join(keys, "/"), h.Text))
+	}
+	return m.fitHints(items)
+}
+
+func hintItem(key, text string) string {
+	return styles.hintKey.Render(key) + " " + styles.hintText.Render(text)
+}
+
+// fitHints joins as many hints as fit the line, in order, and ends with the
+// key of help, for which the others give way (Phase 4 plan, decision 19).
+func (m *Model) fitHints(items []string) string {
+	last := ""
+	if key, ok := m.reg.Key(m.scope(), "help"); ok {
+		a, _ := m.reg.Action("help")
+		last = hintItem(KeyLabel(key), a.Hint)
+	}
+	const gap = 2
+	room := m.width
+	if last != "" {
+		room -= lipgloss.Width(last) + gap
+	}
+	var out []string
+	used := 0
+	for _, item := range items {
 		w := lipgloss.Width(item)
 		if len(out) > 0 {
-			w += 2
+			w += gap
 		}
-		if used+w > m.width {
+		if used+w > room {
 			break
 		}
 		out = append(out, item)
 		used += w
 	}
-	return strings.Join(out, "  ")
+	if last != "" {
+		out = append(out, ansi.Truncate(last, m.width, ""))
+	}
+	return strings.Join(out, strings.Repeat(" ", gap))
 }

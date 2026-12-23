@@ -16,16 +16,19 @@ import (
 type ViewID string
 
 // The views of one router (spec.md, Views). The peek panel is a pane of the
-// Project view, and the help overlay is Phase 4's.
+// Project view, and help is an overlay.
 const (
 	Projects ViewID = "projects"
 	Project  ViewID = "project"
 	Diff     ViewID = "diff"
 )
 
-// Picker is the scope of the dispatch picker's keys. It is an overlay's, not
-// a view of the router.
-const Picker ViewID = "picker"
+// The scopes of the overlays' keys: the dispatch picker's and the help
+// overlay's. They are not views of the router.
+const (
+	Picker ViewID = "picker"
+	Help   ViewID = "help"
+)
 
 // global is the scope of the keys bound in every view.
 const global ViewID = ""
@@ -33,7 +36,7 @@ const global ViewID = ""
 // isOverlay reports whether v is the scope of an overlay. An overlay takes
 // every key while it is open, so only the actions that name its scope work
 // there: those of every view don't.
-func (v ViewID) isOverlay() bool { return v == Picker }
+func (v ViewID) isOverlay() bool { return v == Picker || v == Help }
 
 // where names scope v in an error.
 func (v ViewID) where() string {
@@ -48,7 +51,7 @@ func (v ViewID) where() string {
 
 // Action is one thing the developer can do, reached by its keys and by its
 // name on the command line (FR-025, FR-026). Keys are data, so Phase 4's
-// keymap.toml can rebind them and its help overlay can list them.
+// keymap.toml can rebind them, and the help overlay lists them.
 type Action struct {
 	// Name is what the command line runs, in lower case with hyphens, as in
 	// plan.md's keymap: "jump-next-blocked", "mark-done".
@@ -56,6 +59,9 @@ type Action struct {
 	// Views are the views the action works in; none means every view, but no
 	// overlay.
 	Views []ViewID
+	// Overlays are the overlays the action works in, with its keys, beside
+	// its views: the motions work in help too, as in any list.
+	Overlays []ViewID
 	// Keys are the action's default keys. The first is the one hints show;
 	// any others are alternatives, such as the arrow keys. A key is one or
 	// more keystrokes in Bubble Tea's names, separated by spaces: "j", "G",
@@ -78,6 +84,9 @@ type Action struct {
 
 // WorksIn reports whether the action works in view v.
 func (a *Action) WorksIn(v ViewID) bool {
+	if v.isOverlay() && slices.Contains(a.Overlays, v) {
+		return true
+	}
 	if len(a.Views) == 0 {
 		return !v.isOverlay()
 	}
@@ -96,14 +105,14 @@ func (a *Action) hintNow() string {
 
 // keyScopes returns the scopes the action's keys are bound in.
 func (a *Action) keyScopes() []ViewID {
+	scopes := []ViewID{global}
 	switch {
 	case len(a.KeyViews) > 0:
-		return a.KeyViews
+		scopes = a.KeyViews
 	case len(a.Views) > 0:
-		return a.Views
-	default:
-		return []ViewID{global}
+		scopes = a.Views
 	}
+	return slices.Concat(scopes, a.Overlays)
 }
 
 // Registry holds every action, and the key bindings their keys make. A key
@@ -146,6 +155,11 @@ func NewRegistry(actions ...Action) (*Registry, error) {
 		}
 		if len(a.Keys) == 0 {
 			return nil, fmt.Errorf("tui: action %q has no key", a.Name)
+		}
+		for _, v := range a.Overlays {
+			if !v.isOverlay() {
+				return nil, fmt.Errorf("tui: action %q names %s as an overlay, which it isn't", a.Name, v.where())
+			}
 		}
 		for _, v := range a.KeyViews {
 			if !a.WorksIn(v) {
@@ -249,16 +263,27 @@ func (r *Registry) lookupIn(scope ViewID, keys string) (a *Action, more bool) {
 // overlay's scope: the first of its keys that isn't taken there by a view's
 // own binding. It returns false when none reaches it there.
 func (r *Registry) Key(v ViewID, name string) (string, bool) {
-	a, ok := r.byName[name]
-	if !ok || !a.WorksIn(v) {
+	keys := r.KeysIn(v, name)
+	if len(keys) == 0 {
 		return "", false
 	}
+	return keys[0], true
+}
+
+// KeysIn returns every key that reaches the named action in v, in the
+// action's order; none when only the command line does.
+func (r *Registry) KeysIn(v ViewID, name string) []string {
+	a, ok := r.byName[name]
+	if !ok || !a.WorksIn(v) {
+		return nil
+	}
+	var out []string
 	for _, key := range a.Keys {
 		if got, _ := r.Lookup(v, key); got == a {
-			return key, true
+			out = append(out, key)
 		}
 	}
-	return "", false
+	return out
 }
 
 // Names returns the names of the actions that work in view v, sorted, for
@@ -294,6 +319,9 @@ var keyNames = map[string]string{
 	"pgup": "PgUp", "pgdown": "PgDn", "delete": "Delete",
 }
 
+// functionKey is a key such as f1.
+var functionKey = regexp.MustCompile(`^f[0-9]+$`)
+
 func strokeLabel(s string) string {
 	if s == "+" {
 		return s
@@ -302,6 +330,8 @@ func strokeLabel(s string) string {
 	key := parts[len(parts)-1]
 	if name, ok := keyNames[key]; ok {
 		key = name
+	} else if functionKey.MatchString(key) {
+		key = strings.ToUpper(key)
 	} else if len(parts) > 1 && len([]rune(key)) == 1 {
 		key = strings.ToUpper(key)
 	}

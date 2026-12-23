@@ -31,6 +31,19 @@ func (k Keys) Label(v ViewID, name string) string {
 	return ":" + name
 }
 
+// All is every key that runs the named action in view v, as hints show them,
+// or its command when no key reaches it there.
+func (k Keys) All(v ViewID, name string) string {
+	var labels []string
+	for _, key := range k.reg.KeysIn(v, name) {
+		labels = append(labels, KeyLabel(key))
+	}
+	if len(labels) == 0 {
+		return ":" + name
+	}
+	return strings.Join(labels, "  ")
+}
+
 // tightLabel is the widest label that fits where a narrow status line leaves
 // little room: "Ctrl-Shift-↑".
 const tightLabel = 12

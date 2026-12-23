@@ -26,5 +26,5 @@
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
-Enter peek  r reply  a attach  s stop  m mark done  h close group  b next blocked  f filter backlog  R refresh backlog  A archive  X remove  Tab next page  j down  k up  / search  z zoom  Esc back
+Enter peek  r reply  a attach  b next blocked  m mark done  s stop  h close group  f filter backlog  R refresh backlog  A archive  X remove  Tab next page  j down  k up  / search  z zoom  ? help
  NORMAL  api                                                                                                                                                                        Blocked 3 · Review 1

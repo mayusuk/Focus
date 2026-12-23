@@ -26,5 +26,5 @@
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
-Enter peek  r reply  s stop  m mark done  b next blocked  f filter backlog  R refresh backlog  A archive  X remove  Tab next page  j down  k up  / search  z zoom  Esc back  : command
+Enter peek  r reply  b next blocked  m mark done  s stop  f filter backlog  R refresh backlog  A archive  X remove  Tab next page  j down  k up  / search  z zoom  Esc back  : command  ? help
  NORMAL  api                                                                                                                                                                        Blocked 1 · Review 0

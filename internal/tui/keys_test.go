@@ -28,6 +28,7 @@ import (
 // router is a Model with every view, driven one message at a time. The
 // commands its keys return are dropped, so nothing runs behind the test.
 type router struct {
+	t        *testing.T
 	m        *Model
 	projects *ProjectsView
 	project  *ProjectView
@@ -42,6 +43,7 @@ func newRouter(t *testing.T, st *store.Store, rebind func(*Action)) *router {
 	now := func() time.Time { return tNow }
 	f := &fakeDispatch{st: st}
 	r := &router{
+		t: t,
 		projects: NewProjectsView(ProjectsOptions{Dir: goldenDir, Now: now, Getenv: func(string) string { return "" },
 			HookOffers: offersOf()}),
 		project: NewProjectView(ProjectOptions{Now: now, Steer: &fakeSteer{st: st}, Capture: (&fakeCapture{}).capture,
@@ -127,7 +129,7 @@ func TestPickerKeys(t *testing.T) {
 		{fieldAgent, []string{"i", "a"}, state{field: fieldNote, chosen: 1, open: true, typing: true}, "picker-type"},
 		{fieldAgent, []string{"esc", "ctrl+c"}, state{}, "picker-cancel"},
 		{fieldAgent, []string{"enter"}, state{}, "picker-start"},
-		{fieldRepo, []string{"b", "q", ":", "/", "?", "z", "n", "g", "G", "d", "A", "ctrl+w", "home", "x"}, on(fieldRepo), ""},
+		{fieldRepo, []string{"b", "q", ":", "/", "z", "n", "g", "G", "d", "A", "ctrl+w", "home", "x"}, on(fieldRepo), ""},
 	} {
 		for _, key := range tc.keys {
 			r := newRouter(t, st, nil)
@@ -162,7 +164,8 @@ func TestPickerKeysInInsertMode(t *testing.T) {
 }
 
 // TestPickerScope: the picker's actions work in the picker alone, those of
-// every view don't work there, and the command line doesn't offer them.
+// every view but help don't work there, and the command line doesn't offer
+// them.
 func TestPickerScope(t *testing.T) {
 	r := newRouter(t, newStore(t), nil)
 	reg := r.m.Registry()
@@ -172,8 +175,9 @@ func TestPickerScope(t *testing.T) {
 		if own {
 			n++
 		}
-		if _, ok := reg.Key(Picker, a.Name); a.WorksIn(Picker) != own || ok != own {
-			t.Errorf("%s: works in the picker %v, with a key %v; want %v", a.Name, a.WorksIn(Picker), ok, own)
+		want := own || a.Name == "help"
+		if _, ok := reg.Key(Picker, a.Name); a.WorksIn(Picker) != want || ok != want {
+			t.Errorf("%s: works in the picker %v, with a key %v; want %v", a.Name, a.WorksIn(Picker), ok, want)
 		}
 		for _, v := range []ViewID{Projects, Project, Diff} {
 			if own && slices.Contains(reg.Names(v), a.Name) {
@@ -669,7 +673,7 @@ func TestActionWithoutAKey(t *testing.T) {
 	if text := ansi.Strip(pk.Render(78, 40)); !strings.Contains(text, "none · :picker-type to type one") {
 		t.Errorf("the picker:\n%s", text)
 	}
-	if got, want := ansi.Strip(r.m.overlayHints()), "Enter start  j/k field  l change  Esc cancel"; got != want {
+	if got, want := ansi.Strip(r.m.overlayHints()), "Enter start  j/k field  l change  Esc cancel  ? help"; got != want {
 		t.Errorf("the picker's hints are %q, want %q", got, want)
 	}
 }
