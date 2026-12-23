@@ -67,9 +67,11 @@ func (a *app) open(session string) int {
 	switch {
 	case session == "":
 		r.outcome = "not-running"
-	case !known:
+	case !known && !isOutside(session):
 		r.outcome = "unknown-session"
 	default:
+		// An outside session often ends before the click, as its row goes with
+		// it, so Focus opens to say that it did.
 		return a.openWindow(r, paths, session)
 	}
 	r.log(core.Result{}, nil)
@@ -77,13 +79,27 @@ func (a *app) open(session string) int {
 }
 
 // sessionKnown reports whether Focus has the session and opens it. It
-// doesn't open an archived one: a running TUI only says where that is.
+// doesn't open an archived one: a running TUI only says where that is. id may
+// be an outside session's.
 func sessionKnown(ctx context.Context, st *store.Store, id string) (bool, error) {
+	if agent, agentSessionID, ok := store.ParseOutsideID(id); ok {
+		_, err := st.GetOutside(ctx, agent, agentSessionID)
+		if errors.Is(err, store.ErrNotFound) {
+			return false, nil
+		}
+		return err == nil, err
+	}
 	s, err := st.GetSession(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
 		return false, nil
 	}
 	return err == nil && !s.Archived, err
+}
+
+// isOutside reports whether id is an outside session's.
+func isOutside(id string) bool {
+	_, _, ok := store.ParseOutsideID(id)
+	return ok
 }
 
 // handOver is focus --open <session> when another Focus, pid, holds the

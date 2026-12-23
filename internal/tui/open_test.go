@@ -240,3 +240,42 @@ func TestOpenRequestWaitingAtStart(t *testing.T) {
 		t.Errorf("the peek panel doesn't show the session:\n%s", s)
 	}
 }
+
+// TestOpenRequestForAnOutsideSession: until a view lists them, the status line
+// says where it runs, or that it ended, and what the developer was doing stays.
+func TestOpenRequestForAnOutsideSession(t *testing.T) {
+	t.Setenv("HOME", "/Users/dev")
+	for name, c := range map[string]struct {
+		state, says string
+		failure     bool
+	}{
+		"blocked": {"blocked", "Claude Code waits for you in iTerm2 (ttys004), in ~/shop", false},
+		"working": {"working", "Claude Code runs in iTerm2 (ttys004), in ~/shop", false},
+		"ended":   {"", "That Claude Code session outside Focus has ended", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := newStore(t)
+			seedProjects(t, st, jumpSessions...)
+			o := store.OutsideSession{Agent: "claude", AgentSessionID: "a b"}
+			if c.state != "" {
+				if _, _, err := st.UpsertOutside(ctx, o.Agent, o.AgentSessionID, store.OutsideProcess{},
+					func(o *store.OutsideSession, _ store.OutsideBefore) error {
+						o.State, o.Terminal, o.TTY, o.Folder = c.state, "iTerm.app", "/dev/ttys004", "/Users/dev/shop"
+						return nil
+					}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p, _ := startRouter(t, st)
+			requestOpen(t, st, o.ID())
+			if failure := waitMessage(p, c.says); failure != c.failure {
+				t.Errorf("shown as an error: %v, want %v", failure, c.failure)
+			}
+			p.look(func(m *Model) {
+				if m.Current().ID() != Projects {
+					t.Errorf("moved to the %s view", m.Current().ID())
+				}
+			})
+		})
+	}
+}

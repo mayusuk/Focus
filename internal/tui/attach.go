@@ -209,8 +209,7 @@ func (v *ProjectView) receiveJump(m *Model, msg jumpFound) tea.Cmd {
 		return nil
 	}
 	if len(msg.sessions) == 0 && len(msg.outside) > 0 {
-		o := msg.outside[0]
-		m.Inform(fmt.Sprintf("%s waits for you %s", core.AgentLabel(o.Agent), core.OutsideWhere(o)))
+		m.Inform(outsideText(msg.outside[0]))
 		return nil
 	}
 	if len(msg.sessions) == 0 {
