@@ -654,7 +654,7 @@ func checksJSON(b []byte) []byte {
 // whose hook was killed during the finish check, so they notify. Last, it drops
 // the outside sessions that ended without a word.
 func (p *Poller) pollTime(ctx context.Context) error {
-	return errors.Join(p.pollWindows(ctx), p.dropEnded(ctx))
+	return errors.Join(p.pollWindows(ctx), p.dropEnded(ctx), p.notifyOutside(ctx))
 }
 
 func (p *Poller) pollWindows(ctx context.Context) error {
