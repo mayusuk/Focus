@@ -43,6 +43,14 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	u.press("enter")
 	u.waitStatus("NORMAL")
 
+	// ? opens help, where the motions work, and q closes it.
+	u.press("?")
+	u.waitText("Every view")
+	u.waitText("edit-config", "edit config")
+	u.press("j", "k")
+	u.press("q")
+	u.waitGone("Every view")
+
 	// e opens the config in $EDITOR, D runs the checks again, which leaves
 	// the step to trust Codex's hooks, and H finds the hooks focus hooks
 	// install --yes added.
