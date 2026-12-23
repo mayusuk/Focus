@@ -1,0 +1,382 @@
+package tui
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/mayusuk/focus/internal/core"
+	"github.com/mayusuk/focus/internal/diff"
+	"github.com/mayusuk/focus/internal/editor"
+	"github.com/mayusuk/focus/internal/rules"
+	"github.com/mayusuk/focus/internal/store"
+)
+
+// The e key of the Diff view (US7, FR-024): the file under the cursor, from
+// the session's worktree, in the developer's editor.
+
+// EditWhatText is what e says when no file is selected, as on the Checks
+// page.
+const EditWhatText = "Select a line, a hunk or a file to edit"
+
+// fileEdited says that the editor e opened has exited.
+type fileEdited struct {
+	// id is the session whose file it was.
+	id string
+	// note is what to tell the developer about the file they had open;
+	// empty for nothing.
+	note string
+	err  error
+}
+
+// editFile is e: it opens the selected file from the session's worktree, at
+// the selected line, read-only while the session is Working (FR-024). What
+// can't be opened is refused with its reason, and starts no editor.
+func (v *DiffView) editFile(m *Model) tea.Cmd {
+	f, row := v.underCursor(m)
+	if f == nil {
+		m.Inform(EditWhatText)
+		return nil
+	}
+	name := printable(f.Path())
+	switch {
+	case f.Status == diff.Deleted:
+		m.Fail(name + " is deleted, so there is no file to edit")
+		return nil
+	case f.Binary:
+		m.Fail(name + " is a binary file, so there are no lines to edit")
+		return nil
+	}
+	// The session as it is now: its agent may have started a turn since the
+	// view last read it.
+	s, err := v.sessionNow(m)
+	if err != nil {
+		m.Fail("Couldn't read the session, so nothing was opened: " + err.Error())
+		return nil
+	}
+	if s.WorktreePath == "" {
+		m.Fail("This session has no worktree to edit files in")
+		return nil
+	}
+	file, err := worktreeFile(s.WorktreePath, f.Path())
+	if err != nil {
+		m.Fail(name + " " + err.Error())
+		return nil
+	}
+	total, err := countLines(file)
+	if err != nil {
+		m.Fail(fmt.Sprintf("Couldn't read %s: %v", name, err))
+		return nil
+	}
+	// A file whose hunks can't be read opens without a line.
+	hunks, _ := v.hunksOf(f)
+	readOnly := s.State == core.StateName(rules.Working)
+	command := ""
+	if v.opts.Editor != nil {
+		command = v.opts.Editor()
+	}
+	l, err := editor.New(editor.Resolve(command, nil)).Launch(file, editLine(row, hunks, total), readOnly)
+	if err != nil {
+		m.Fail(fmt.Sprintf("Couldn't make a read-only copy of %s: %v", name, err))
+		return nil
+	}
+	var notes []string
+	switch {
+	case l.Copy:
+		notes = append(notes, filepath.Base(name)+" was a read-only copy, since the session was Working")
+	case readOnly:
+		notes = append(notes, filepath.Base(name)+" was read-only, since the session was Working")
+	}
+	if v.showing() == prMode {
+		switch {
+		case v.Ahead():
+			notes = append(notes, "The worktree is ahead of the PR, so the line may have moved")
+		case v.outdated():
+			notes = append(notes, "This diff was out of date, so the line may have moved")
+		}
+	} else {
+		// A pull request opened meanwhile doesn't replace the diff the
+		// developer comes back to; w switches to it.
+		v.chose, v.mode = true, worktreeMode
+	}
+	id, note := s.ID, strings.Join(notes, ". ")
+	return m.RunEditor(l.Cmd, func(err error) tea.Msg {
+		if cerr := l.Close(); cerr != nil {
+			note += ". Focus couldn't delete it: " + cerr.Error()
+		}
+		return fileEdited{id: id, note: note, err: err}
+	})
+}
+
+// edited comes back from the editor: it reads the diff again, whatever the
+// editor did, with the same file, page and line (setRows).
+func (v *DiffView) edited(m *Model, msg fileEdited) tea.Cmd {
+	var exit *exec.ExitError
+	switch {
+	case errors.As(msg.err, &exit):
+		m.Fail("The editor didn't exit cleanly: " + msg.err.Error())
+	case msg.err != nil:
+		m.Fail("Couldn't run the editor: " + msg.err.Error())
+	case msg.note != "":
+		m.Inform(msg.note)
+	}
+	if msg.id != v.SessionID() {
+		return m.Reload()
+	}
+	return tea.Batch(v.load(m), m.Reload())
+}
+
+// sessionNow reads the view's session from the store. It runs on the UI
+// goroutine: it is one indexed read, and the editor can't open before it.
+func (v *DiffView) sessionNow(m *Model) (store.Session, error) {
+	st := m.Store()
+	if st == nil {
+		return store.Session{}, errors.New("this Focus has no store")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
+	defer cancel()
+	return st.GetSession(ctx, v.SessionID())
+}
+
+// underCursor is the file the selection is on, and its row: a row of the
+// file list, or of the opened file's hunks. The row is nil for a file with
+// no lines to select, and the file nil when there is none.
+func (v *DiffView) underCursor(m *Model) (*diff.File, Row) {
+	if m.FocusedPane() == v.panes[filesPane] {
+		r, _ := v.files.Selected()
+		if row, ok := r.(fileRow); ok {
+			return row.f, row
+		}
+		return nil, nil
+	}
+	if v.panes[hunksPane].page != hunksPage || v.open == nil {
+		return nil, nil
+	}
+	r, _ := v.hunks.Selected()
+	return v.open, r
+}
+
+// editLine is the line of the new file that row stands for (Phase 4's plan
+// decision 1): a hunk's line, the next line still there for a removed one, a
+// hunk's first change for its header, and the file's first change for the
+// file. It is kept within the file's total lines, which a removed end, or a
+// worktree that has moved on, may leave behind. 0 is no line.
+func editLine(row Row, hunks []diff.Hunk, total int) int {
+	line := 0
+	switch r := row.(type) {
+	case lineRow:
+		line = newLine(hunks[r.hunk], r.line)
+	case hunkRow:
+		line = firstChange(r.h)
+	default:
+		if len(hunks) > 0 {
+			line = firstChange(hunks[0])
+		}
+	}
+	return min(line, total)
+}
+
+// firstChange is the new file's line for the hunk's first added or removed
+// line.
+func firstChange(h diff.Hunk) int {
+	for i, l := range h.Lines {
+		if l.Kind == diff.AddedLine || l.Kind == diff.Removed {
+			return newLine(h, i)
+		}
+	}
+	return h.NewStart
+}
+
+// newLine is the new file's line for the hunk's line i: its own number, or,
+// for a removed line, the next that is still there. "No newline" stands for
+// the line before it.
+func newLine(h diff.Hunk, i int) int {
+	if h.Lines[i].Kind == diff.NoNewline && i > 0 {
+		i--
+	}
+	for _, l := range h.Lines[i:] {
+		if l.NewLine > 0 {
+			return l.NewLine
+		}
+	}
+	if h.NewLines == 0 {
+		// Git gives the line before the hunk.
+		return h.NewStart + 1
+	}
+	return h.NewStart + h.NewLines
+}
+
+// worktreeFile is the absolute path of the worktree's file at path, a path
+// of the diff. Its error says why there is no such file to open, to follow
+// the file's name. A path that leads out of the worktree is refused: the
+// file there may be the developer's own checkout's (SC-006).
+func worktreeFile(worktree, path string) (string, error) {
+	root, err := filepath.EvalSymlinks(worktree)
+	if err != nil {
+		return "", errors.New("can't be opened: the session's worktree is no longer there")
+	}
+	outside := errors.New("leads outside the session's worktree, so Focus doesn't open it")
+	path = filepath.FromSlash(path)
+	if !filepath.IsLocal(path) {
+		return "", outside
+	}
+	file, err := filepath.Abs(filepath.Join(worktree, path))
+	if err != nil {
+		return "", fmt.Errorf("can't be opened: %w", err)
+	}
+	real, err := filepath.EvalSymlinks(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Lstat(file); err == nil {
+			return "", errors.New("is a link to a file that doesn't exist")
+		}
+		return "", errors.New("is no longer in the worktree")
+	}
+	if err != nil {
+		return "", fmt.Errorf("can't be opened: %w", err)
+	}
+	if rel, err := filepath.Rel(root, real); err != nil || !filepath.IsLocal(rel) {
+		return "", outside
+	}
+	fi, err := os.Stat(real)
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("can't be opened: %w", err)
+	case fi.IsDir():
+		return "", errors.New("is a submodule or a folder, not a file")
+	case !fi.Mode().IsRegular():
+		return "", errors.New("isn't a regular file")
+	}
+	return file, nil
+}
+
+// countLines counts the file's lines, the last one with or without a
+// newline.
+func countLines(file string) (int, error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	n, last := 0, byte('\n')
+	buf := make([]byte, 64<<10)
+	for {
+		k, err := f.Read(buf)
+		if k > 0 {
+			n += bytes.Count(buf[:k], []byte{'\n'})
+			last = buf[k-1]
+		}
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return 0, err
+		}
+	}
+	if last != '\n' {
+		n++
+	}
+	return n, nil
+}
+
+// sameLine is the index in rows, a file's hunks read again, of the row that
+// was at old[i]. Rows above the first difference and below the last one are
+// where they were, counted from either end. In between, a line that is in
+// the old file keeps its number there, and an added one its text; the line
+// nearest by its number in the new file stands for one that is gone.
+func sameLine(old []Row, i int, rows []Row) int {
+	n := min(len(old), len(rows))
+	above := 0
+	for above < n && sameRow(old[above], rows[above]) {
+		above++
+	}
+	if i < above {
+		return i
+	}
+	below := 0
+	for below < n && sameRow(old[len(old)-1-below], rows[len(rows)-1-below]) {
+		below++
+	}
+	if i >= len(old)-below {
+		return i + len(rows) - len(old)
+	}
+
+	if was, ok := old[i].(hunkRow); ok {
+		return nearestRow(rows, func(r Row) (int, bool) {
+			h, ok := r.(hunkRow)
+			return h.h.NewStart - was.h.NewStart, ok
+		}, i)
+	}
+	was, ok := old[i].(lineRow)
+	if !ok {
+		return i
+	}
+	at := newLineOf(old, i)
+	nearest := nearestRow(rows, func(r Row) (int, bool) {
+		l, ok := r.(lineRow)
+		return l.l.NewLine - at, ok && l.l.NewLine > 0
+	}, i)
+	if was.l.OldLine > 0 {
+		return nearestRow(rows, func(r Row) (int, bool) {
+			l, ok := r.(lineRow)
+			return 0, ok && l.l.Kind == was.l.Kind && l.l.OldLine == was.l.OldLine
+		}, nearest)
+	}
+	// Only among the rows that changed: elsewhere the same text, such as a
+	// closing brace, is another line.
+	return above + nearestRow(rows[above:max(above, len(rows)-below)], func(r Row) (int, bool) {
+		l, ok := r.(lineRow)
+		return l.l.NewLine - at, ok && l.l.Kind == was.l.Kind && l.l.Text == was.l.Text
+	}, nearest-above)
+}
+
+// sameRow reports whether two rows of a file's hunks show the same, but for
+// their numbers.
+func sameRow(a, b Row) bool {
+	switch a := a.(type) {
+	case lineRow:
+		b, ok := b.(lineRow)
+		return ok && a.l.Kind == b.l.Kind && a.l.Text == b.l.Text
+	case hunkRow:
+		_, ok := b.(hunkRow)
+		return ok
+	}
+	return a.Text() == b.Text()
+}
+
+// newLineOf is the new file's line at row i of a file's hunks: its own, or
+// the nearest below or above that has one.
+func newLineOf(rows []Row, i int) int {
+	for _, step := range []int{1, -1} {
+		for j := i; j >= 0 && j < len(rows); j += step {
+			if l, ok := rows[j].(lineRow); ok && l.l.NewLine > 0 {
+				return l.l.NewLine
+			}
+		}
+	}
+	return 0
+}
+
+// nearestRow is the index of the row for which away is closest to 0, among
+// those it takes, and otherwise when it takes none.
+func nearestRow(rows []Row, away func(Row) (int, bool), otherwise int) int {
+	best, found := 0, false
+	for i, r := range rows {
+		d, ok := away(r)
+		if !ok {
+			continue
+		}
+		if d = max(d, -d); !found || d < best {
+			best, otherwise, found = d, i, true
+		}
+	}
+	return otherwise
+}
