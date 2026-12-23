@@ -90,12 +90,16 @@ func newStore(t *testing.T) *store.Store {
 	return s
 }
 
+// sessionOrigin is the origin of the sessions the fixtures make, which
+// TestSessionsOfBothOrigins changes. No test here runs in parallel.
+var sessionOrigin = store.OriginFocus
+
 // session is a session as dispatch would store it, before any event.
 func session(id string, finish config.Finish) store.Session {
 	return store.Session{
 		ID: id, Project: "demo", RepoPath: "/src/demo", Repo: "acme/demo", Agent: "claude",
 		WorktreePath: "/wt/demo/pr-7", Branch: "pr-#7", BaseBranch: "main", TmuxTarget: id,
-		Finish: string(finish),
+		Finish: string(finish), Origin: sessionOrigin,
 	}
 }
 

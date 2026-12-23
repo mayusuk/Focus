@@ -1,0 +1,409 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/mayusuk/focus/internal/config"
+	"github.com/mayusuk/focus/internal/rules"
+	"github.com/mayusuk/focus/internal/store"
+	"github.com/mayusuk/focus/internal/tracker"
+)
+
+// Workflow starts (US14, FR-035, plan.md K16; Phase 4 plan decisions 13 to 17
+// and 21). A workflow with auto_start takes the developer's own tickets, one
+// after another, within its limit, while Focus is open.
+
+// The scheduler's timings.
+const (
+	// SchedulerRetry is how long a workflow waits after a start that failed,
+	// and how long until an agent that couldn't run, or a login that couldn't
+	// be read, is tried again.
+	SchedulerRetry = time.Minute
+	// BacklogMaxAge is how old a backlog may be for a workflow to take a
+	// ticket from it. Tickets are listed every TicketsEvery, so this allows
+	// for a few lists missed, but not for last week's, as when Focus opens.
+	BacklogMaxAge = 5 * time.Minute
+	// WorkflowStartTimeout bounds one start, as the TUI bounds a dispatch.
+	WorkflowStartTimeout = 2 * time.Minute
+	// StartGrace is how long a start under way may go on once the scheduler
+	// is to end; it is cancelled then.
+	StartGrace = 4 * time.Second
+	// SchedulerStopLimit is the longest Stop takes.
+	SchedulerStopLimit = 5 * time.Second
+)
+
+// LoginReader tells who the developer is: ghcli.Client.
+type LoginReader interface {
+	// Login is the developer's login at the tracker.
+	Login(ctx context.Context) (string, error)
+}
+
+// WorkflowStart is what came of a session a workflow started, or tried to.
+type WorkflowStart struct {
+	Project  string
+	Workflow string
+	Ticket   tracker.TicketID
+	// Dispatched is what the dispatch made, a Failed session included.
+	Dispatched Dispatched
+	// Err is why the agent didn't start, nil when it did.
+	Err error
+}
+
+// Scheduler starts sessions for the workflows with auto_start. Each Pass
+// decides what to start now and starts it in the background, so whoever runs
+// the passes sets their pace. It has no pass of its own.
+type Scheduler struct {
+	Store *store.Store
+	// Dispatch starts a ticket: Dispatcher.Dispatch.
+	Dispatch func(context.Context, DispatchRequest) (Dispatched, error)
+	// Login says whose tickets a workflow may take. It is asked once, and
+	// again after a failure.
+	Login LoginReader
+	// Started hears of each start when it has ended, from its goroutine. Nil
+	// doesn't.
+	Started func(WorkflowStart)
+	// Now is the clock; time.Now when nil.
+	Now func() time.Time
+
+	// passing lets one Pass run at a time. It guards login and loginRetry.
+	passing    sync.Mutex
+	login      string
+	loginRetry time.Time
+
+	// mu guards the rest.
+	mu sync.Mutex
+	// starting are the workflows with a start under way, each with its agent,
+	// and waiting those that wait after a failed one, with until when.
+	starting map[string]string
+	waiting  map[string]time.Time
+	// down are the agents that couldn't run, with when to try each again.
+	down map[string]time.Time
+	// quit is closed by Stop.
+	quit    chan struct{}
+	stopped bool
+	wg      sync.WaitGroup
+
+	// grace and stopLimit replace StartGrace and SchedulerStopLimit in tests.
+	grace, stopLimit time.Duration
+}
+
+func (s *Scheduler) now() time.Time {
+	if s.Now == nil {
+		return time.Now()
+	}
+	return s.Now()
+}
+
+// Pass starts what the projects' workflows may start now, with at most one
+// start under way for each workflow and for each agent, and returns without
+// waiting for the starts. It reads the developer's login when it has none yet,
+// which can take as long as a call to GitHub. Once ctx ends or Stop is called
+// no start begins, and one under way has StartGrace to finish.
+//
+// Its error is why it couldn't decide, such as a login that can't be read.
+// Starts that fail go to Started.
+func (s *Scheduler) Pass(ctx context.Context, projects []config.Project) error {
+	s.passing.Lock()
+	defer s.passing.Unlock()
+	if ctx.Err() != nil || !anyAutoStart(projects) {
+		return nil
+	}
+	if err := s.readLogin(ctx); err != nil {
+		return err
+	}
+	if s.login == "" {
+		return nil // it failed a moment ago
+	}
+
+	// What is under way is read before the store: a start that ends in
+	// between is either still counted as under way, or in the store.
+	in := scheduleFacts{projects: projects, login: s.login, now: s.now()}
+	in.held, in.down = s.holds(in.now)
+	var err error
+	if in.sessions, err = s.Store.ActiveSessions(ctx); err != nil {
+		return err
+	}
+	if in.taken, err = s.Store.TakenTickets(ctx); err != nil {
+		return err
+	}
+	in.backlogs = map[string]store.TicketSet{}
+	for _, p := range projects {
+		if !autoStarts(p) {
+			continue
+		}
+		if in.backlogs[p.Name], err = s.Store.Backlog(ctx, p.Name); err != nil {
+			return err
+		}
+	}
+	for _, req := range nextStarts(in) {
+		s.begin(ctx, req)
+	}
+	return nil
+}
+
+// Stop ends the scheduler for good: no start begins any more, and one under
+// way gets StartGrace to finish before it is cancelled, as when a dispatch's
+// time runs out. Stop returns once all have ended, or after
+// SchedulerStopLimit.
+func (s *Scheduler) Stop() {
+	s.mu.Lock()
+	s.init()
+	if !s.stopped {
+		s.stopped = true
+		close(s.quit)
+	}
+	s.mu.Unlock()
+
+	ended := make(chan struct{})
+	go func() {
+		s.wg.Wait()
+		close(ended)
+	}()
+	select {
+	case <-ended:
+	case <-time.After(orDefault(s.stopLimit, SchedulerStopLimit)):
+	}
+}
+
+func orDefault(d, def time.Duration) time.Duration {
+	if d > 0 {
+		return d
+	}
+	return def
+}
+
+// init makes the maps and the channel. The caller holds s.mu.
+func (s *Scheduler) init() {
+	if s.quit == nil {
+		s.quit = make(chan struct{})
+		s.starting, s.waiting, s.down = map[string]string{}, map[string]time.Time{}, map[string]time.Time{}
+	}
+}
+
+// readLogin reads the developer's login unless it is known, or failed to be
+// read less than SchedulerRetry ago. The caller holds s.passing.
+func (s *Scheduler) readLogin(ctx context.Context) error {
+	if s.login != "" || s.now().Before(s.loginRetry) {
+		return nil
+	}
+	login, err := s.Login.Login(ctx)
+	if err == nil && login == "" {
+		err = errors.New("it is empty")
+	}
+	if err != nil {
+		s.loginRetry = s.now().Add(SchedulerRetry)
+		return fmt.Errorf("read your login, so no workflow starts a session: %w", err)
+	}
+	s.login = login
+	return nil
+}
+
+// holds are the workflows that start nothing at now, since a start is under
+// way or one just failed, and the agents not to try at now.
+func (s *Scheduler) holds(now time.Time) (held, down map[string]bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.init()
+	held, down = map[string]bool{}, map[string]bool{}
+	for wf := range s.starting {
+		held[wf] = true
+	}
+	for wf, until := range s.waiting {
+		if now.Before(until) {
+			held[wf] = true
+		}
+	}
+	for name, until := range s.down {
+		if now.Before(until) {
+			down[name] = true
+		}
+	}
+	return held, down
+}
+
+// begin starts req in the background, unless the scheduler is to end or
+// another start on the same agent is under way. That one may find that the
+// agent can't run, and several at once would each check it and each report it;
+// a later pass starts what waits here.
+func (s *Scheduler) begin(ctx context.Context, req DispatchRequest) {
+	workflow, agent := req.Project.Workflow.Name, projectAgent(req.Project)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.init()
+	if s.stopped || ctx.Err() != nil {
+		return
+	}
+	for _, busy := range s.starting {
+		if busy == agent {
+			return
+		}
+	}
+	// The pass read this before it read the store; a start may have ended since.
+	if s.now().Before(s.down[agent]) {
+		return
+	}
+	s.starting[workflow] = agent
+	s.wg.Go(func() {
+		run, cancel := context.WithTimeout(context.WithoutCancel(ctx), WorkflowStartTimeout)
+		defer cancel()
+		go s.cancelAfterGrace(ctx, run, cancel)
+
+		out, err := s.Dispatch(run, req)
+		s.ended(workflow, agent, err)
+		if s.Started != nil {
+			s.Started(WorkflowStart{Project: req.Project.Name, Workflow: workflow, Ticket: req.Ticket, Dispatched: out, Err: err})
+		}
+	})
+}
+
+// cancelAfterGrace cancels a start that hasn't ended, as run tells, StartGrace
+// after ctx ended or Stop was called.
+func (s *Scheduler) cancelAfterGrace(ctx, run context.Context, cancel context.CancelFunc) {
+	select {
+	case <-run.Done():
+		return
+	case <-ctx.Done():
+	case <-s.quit:
+	}
+	select {
+	case <-run.Done():
+	case <-time.After(orDefault(s.grace, StartGrace)):
+		cancel()
+	}
+}
+
+// ended records how a start of workflow on agent ended.
+func (s *Scheduler) ended(workflow, agent string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.starting, workflow)
+	retry := s.now().Add(SchedulerRetry)
+	var check *agentCheckError
+	var unavailable *AgentUnavailableError
+	switch {
+	case errors.As(err, &check), errors.As(err, &unavailable):
+		s.down[agent] = retry
+		return
+	case errors.Is(err, ErrHasSession), errors.Is(err, ErrTaken):
+		// The developer was quicker; the next pass takes the next ticket. The
+		// agent was found fit before that.
+	case err != nil:
+		// Without the wait, a fault such as no network would use up a ticket
+		// at every pass.
+		s.waiting[workflow] = retry
+	}
+	delete(s.down, agent)
+}
+
+// scheduleFacts is all that nextStarts decides from.
+type scheduleFacts struct {
+	projects []config.Project
+	// sessions are every project's unarchived sessions.
+	sessions []store.Session
+	// backlogs are the backlogs by project name; a project without one has
+	// never been refreshed.
+	backlogs map[string]store.TicketSet
+	taken    []store.TakenTicket
+	login    string
+	now      time.Time
+	// held are the workflows that start nothing now, and down the agents that
+	// can't run, by name.
+	held, down map[string]bool
+}
+
+// nextStarts chooses what to start now: for each workflow with auto_start
+// that isn't held and has a slot free, the first ticket in backlog order that
+// the developer created and that nobody has taken. A workflow that several
+// projects share goes through them in the config's order. It is a pure
+// function.
+func nextStarts(in scheduleFacts) []DispatchRequest {
+	if in.login == "" {
+		return nil
+	}
+	used := map[string]int{} // slots, by workflow
+	gone := map[tracker.TicketID]bool{}
+	for _, s := range in.sessions {
+		if holdsSlot(s) {
+			used[s.Workflow]++
+		}
+		gone[foldTicket(s.TicketRepoName(), s.TicketNumber)] = true
+	}
+	for _, t := range in.taken {
+		gone[foldTicket(t.Repo, t.Number)] = true
+	}
+
+	var out []DispatchRequest
+	chosen := map[string]bool{}
+	for _, p := range in.projects {
+		if !autoStarts(p) {
+			continue
+		}
+		wf := p.Workflow
+		if chosen[wf.Name] || in.held[wf.Name] || used[wf.Name] >= wf.MaxSessions || in.down[projectAgent(p)] {
+			continue
+		}
+		set := in.backlogs[p.Name]
+		if set.Error != "" || set.FetchedAt.IsZero() || in.now.Sub(set.FetchedAt) > BacklogMaxAge {
+			continue
+		}
+		for _, t := range set.Tickets {
+			key := foldTicket(t.Repo, t.Number)
+			if !strings.EqualFold(t.Author, in.login) || gone[key] || !hasRepo(p, t.Repo) {
+				continue
+			}
+			gone[key], chosen[wf.Name] = true, true
+			out = append(out, DispatchRequest{Project: p, Origin: store.OriginWorkflow,
+				Ticket: tracker.TicketID{Repo: t.Repo, Number: t.Number}})
+			break
+		}
+	}
+	return out
+}
+
+// holdsSlot reports whether session s counts toward the limit of the workflow
+// that started it (Phase 4 plan decision 13). A Failed one does: an agent that
+// fails at launch would otherwise run through the whole backlog. So does one
+// with no state yet, whose agent is only starting.
+func holdsSlot(s store.Session) bool {
+	if s.Origin != store.OriginWorkflow || s.Archived {
+		return false
+	}
+	st, ok := ParseStatus(s.State, s.Reason)
+	if !ok {
+		return true
+	}
+	switch st.State {
+	case rules.ReadyForReview, rules.Stopped, rules.Done:
+		return false
+	}
+	return true
+}
+
+func autoStarts(p config.Project) bool { return p.Workflow != nil && p.Workflow.AutoStart }
+
+func anyAutoStart(projects []config.Project) bool {
+	for _, p := range projects {
+		if autoStarts(p) {
+			return true
+		}
+	}
+	return false
+}
+
+// foldTicket names a ticket so that the same one always compares equal:
+// GitHub's repo names have no letter case.
+func foldTicket(repo string, number int) tracker.TicketID {
+	return tracker.TicketID{Repo: strings.ToLower(repo), Number: number}
+}
+
+// hasRepo reports whether a session of project p can work in repo, a ticket's
+// own. The backlog may still have tickets of a repo the config just dropped.
+func hasRepo(p config.Project, repo string) bool {
+	_, err := dispatchRepos(p, DispatchRequest{Ticket: tracker.TicketID{Repo: repo}})
+	return err == nil
+}

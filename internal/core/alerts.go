@@ -96,7 +96,7 @@ func (a *Alerts) Notify(ctx context.Context, s store.Session) {
 
 // waitsUnnotified reports whether s is in a wait that nobody has dealt with.
 func waitsUnnotified(s store.Session) bool {
-	return s.WaitKey != "" && s.WaitKey != s.NotifiedKey && s.Origin == store.OriginFocus && !s.Archived
+	return s.WaitKey != "" && s.WaitKey != s.NotifiedKey && s.Ours() && !s.Archived
 }
 
 // notify is Notify for a wait no finish check can change.

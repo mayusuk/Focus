@@ -31,6 +31,10 @@ const SessionEnv = "FOCUS_SESSION"
 // which is not archived, unless it is a dispatch again (FR-007, US1.5).
 var ErrHasSession = errors.New("this ticket already has a session")
 
+// ErrTaken refuses a workflow's start of a ticket that was dispatched before,
+// in any project, whatever became of its session (Phase 4 plan decision 15).
+var ErrTaken = errors.New("this ticket was dispatched before, so no workflow takes it")
+
 // AgentUnavailableError refuses a dispatch to an agent that is missing, too
 // old or logged out, with what is wrong and the fix for each (FR-032).
 type AgentUnavailableError struct {
@@ -104,6 +108,10 @@ type DispatchRequest struct {
 	// Again dispatches a ticket that already has a session, in a second
 	// session and worktree (US1.5). The TUI warns before it sets this.
 	Again bool
+	// Origin is who asks: store.OriginFocus, the default, for the developer,
+	// or store.OriginWorkflow for the project's workflow, whose sessions count
+	// toward its limit.
+	Origin string
 }
 
 // Dispatched is what a dispatch made.
@@ -156,6 +164,10 @@ func (d *Dispatcher) now() time.Time {
 // and starts the agent on the host with FOCUS_SESSION set. The sessions of
 // several repos share a new group ID, and their prompts say so.
 //
+// Past the agent's check and that for a session, the ticket counts as taken,
+// whatever happens next: no workflow starts it from then on. Two dispatches of
+// one ticket go one after the other, so the second sees the first's session.
+//
 // The repos go at the same time, so each has all the time ctx gives, and one
 // that hangs holds up only the return. One that fails doesn't stop the
 // others. Work is never deleted: a failure keeps the worktree, and records
@@ -163,11 +175,17 @@ func (d *Dispatcher) now() time.Time {
 // failed before it had a worktree gets such a session too, without one, for
 // Resume to try again, as soon as any repo has a worktree. When no repo gets
 // one, nothing is stored, and the ticket stays in the backlog (Phase 3 plan,
-// decision 12).
+// decision 12). A workflow's start is the exception: its Failed session is
+// always stored, since it holds the workflow's slot, and nobody was watching.
 //
 // The error is nil only when every repo's agent started; Dispatched.Repos
 // says which did.
 func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched, error) {
+	unlock, err := lockTicket(ctx, req.Ticket)
+	if err != nil {
+		return Dispatched{}, err
+	}
+	defer unlock()
 	starts, err := d.planDispatch(ctx, req)
 	if err != nil {
 		return Dispatched{}, err
@@ -230,22 +248,32 @@ type repoStart struct {
 }
 
 // planDispatch checks all a dispatch needs before any worktree is made, and
-// returns a start for each repo. It changes nothing.
+// returns a start for each repo. It changes nothing but the record of taken
+// tickets. The caller holds the ticket's lock.
 func (d *Dispatcher) planDispatch(ctx context.Context, req DispatchRequest) ([]*repoStart, error) {
 	p := req.Project
-	projectAgent := p.Agent
-	if projectAgent == "" {
-		projectAgent = config.DefaultAgent
-	}
 	agentName := req.Agent
 	if agentName == "" {
-		agentName = projectAgent
+		agentName = projectAgent(p)
 	}
 	// The project's model is its agent's: another agent without a model
 	// starts on its own default.
 	model := req.Model
-	if model == "" && agentName == projectAgent {
+	if model == "" && agentName == projectAgent(p) {
 		model = p.Model
+	}
+	origin, workflow := req.Origin, ""
+	switch origin {
+	case "":
+		origin = store.OriginFocus
+	case store.OriginFocus:
+	case store.OriginWorkflow:
+		if p.Workflow == nil {
+			return nil, fmt.Errorf("can't dispatch: project %q has no workflow to start a session", p.Name)
+		}
+		workflow = p.Workflow.Name
+	default:
+		return nil, fmt.Errorf("can't dispatch with the origin %q", origin)
 	}
 	drv := d.Drivers[agentName]
 	if drv == nil {
@@ -275,6 +303,14 @@ func (d *Dispatcher) planDispatch(ctx context.Context, req DispatchRequest) ([]*
 				return nil, fmt.Errorf("%w (%s)", ErrHasSession, s.ID)
 			}
 		}
+	}
+
+	first, err := d.Store.TakeTicket(ctx, store.TakenTicket{Project: p.Name, Repo: req.Ticket.Repo, Number: req.Ticket.Number})
+	if err != nil {
+		return nil, err
+	}
+	if !first && origin == store.OriginWorkflow {
+		return nil, ErrTaken
 	}
 
 	// The ticket with its comments, and each repo's first prompt.
@@ -317,7 +353,8 @@ func (d *Dispatcher) planDispatch(ctx context.Context, req DispatchRequest) ([]*
 				Agent:          agentName,
 				Model:          model,
 				AgentSessionID: d.newAgentSessionID(drv),
-				Origin:         store.OriginFocus,
+				Origin:         origin,
+				Workflow:       workflow,
 				Host:           d.Host.Where(),
 				BaseBranch:     repo.Base,
 				Finish:         string(wf.Finish),
@@ -328,7 +365,7 @@ func (d *Dispatcher) planDispatch(ctx context.Context, req DispatchRequest) ([]*
 
 // start makes st's worktree, stores its session and starts its agent. What
 // came of it is in st. Without a worktree, the session is stored as Failed
-// once made says that another repo has one.
+// once made says that another repo has one, or at once for a workflow's.
 func (d *Dispatcher) start(ctx context.Context, st *repoStart, made *anyWorktree) {
 	// The worktree, on a branch no one has used.
 	wt, warnings, err := d.newWorktree(ctx, st.wsRepo, st.session.Repo, st.session.TicketNumber)
@@ -339,7 +376,7 @@ func (d *Dispatcher) start(ctx context.Context, st *repoStart, made *anyWorktree
 	defer lockSession(st.session.ID)()
 	if err != nil {
 		st.err = err
-		if made.wait() {
+		if st.session.Origin == store.OriginWorkflow || made.wait() {
 			d.storeUnstarted(ctx, st)
 		}
 		return
@@ -397,8 +434,8 @@ func (d *Dispatcher) insert(ctx context.Context, st *repoStart) error {
 }
 
 // storeUnstarted stores the session of a repo that got no worktree, Failed
-// with why and with its first prompt, so its group shows it and Resume can
-// try the repo again.
+// with why and with its first prompt, so its group shows it, or it holds its
+// workflow's slot, and Resume can try the repo again.
 func (d *Dispatcher) storeUnstarted(ctx context.Context, st *repoStart) {
 	if err := d.insert(ctx, st); err != nil {
 		st.err = errors.Join(st.err, err)
@@ -587,12 +624,31 @@ func NewUUID() string {
 	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
 }
 
+// projectAgent is the agent project p's sessions start on by default.
+func projectAgent(p config.Project) string {
+	if p.Agent == "" {
+		return config.DefaultAgent
+	}
+	return p.Agent
+}
+
+// agentCheckError says an agent couldn't be checked, so it wasn't started.
+type agentCheckError struct {
+	agent string
+	err   error
+}
+
+func (e *agentCheckError) Error() string {
+	return "check " + AgentLabel(e.agent) + ": " + e.err.Error()
+}
+func (e *agentCheckError) Unwrap() error { return e.err }
+
 // checkAgent refuses an agent that is missing, below its minimum version or
 // logged out (US5.3).
 func checkAgent(ctx context.Context, drv agent.AgentDriver) error {
 	st, err := drv.Check(ctx)
 	if err != nil {
-		return fmt.Errorf("check %s: %w", AgentLabel(drv.Name()), err)
+		return &agentCheckError{agent: drv.Name(), err: err}
 	}
 	return Unavailable(drv.Name(), st)
 }
@@ -683,6 +739,26 @@ func (d *Dispatcher) ticketSessions(ctx context.Context, id tracker.TicketID) ([
 		}
 	}
 	return out, nil
+}
+
+// ticketLocks holds a chan struct{} of size 1 for each ticket dispatched, by
+// its repo in lower case and its number.
+var ticketLocks sync.Map
+
+// lockTicket keeps this process's dispatches of ticket id apart, the
+// developer's and the scheduler's, and returns the unlock. A dispatch holds it
+// from before its check for a session until after it has stored its own. Only
+// one Focus dispatches at a time (FR-033). Waiting ends with ctx.
+func lockTicket(ctx context.Context, id tracker.TicketID) (unlock func(), err error) {
+	id.Repo = strings.ToLower(id.Repo)
+	v, _ := ticketLocks.LoadOrStore(id, make(chan struct{}, 1))
+	lock := v.(chan struct{})
+	select {
+	case lock <- struct{}{}:
+		return func() { <-lock }, nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("wait for another dispatch of %s: %w", id, ctx.Err())
+	}
 }
 
 // worksElsewhere reports whether one of sessions works in a repo other than

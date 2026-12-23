@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -173,4 +174,17 @@ func (c *Client) GraphQL(ctx context.Context, query string, vars Vars, out any) 
 		return &Error{Kind: Other, Message: "gh api graphql returned unexpected data", Detail: err.Error()}
 	}
 	return nil
+}
+
+// Login returns the login of the account gh uses, such as "octocat".
+func (c *Client) Login(ctx context.Context) (string, error) {
+	res, err := c.Run(ctx, "api", "user", "--jq", ".login")
+	if err != nil {
+		return "", err
+	}
+	login := strings.TrimSpace(string(res.Stdout))
+	if login == "" {
+		return "", &Error{Kind: Other, Message: "gh api user gave no login"}
+	}
+	return login, nil
 }

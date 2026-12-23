@@ -213,7 +213,7 @@ func (f *lifeFixture) gone() bool {
 	return errors.Is(err, store.ErrNotFound)
 }
 
-func TestArchive(t *testing.T) {
+func testArchive(t *testing.T) {
 	cases := []struct {
 		name  string
 		setup func(f *lifeFixture)
@@ -282,14 +282,14 @@ func TestArchive(t *testing.T) {
 	}
 }
 
-func TestArchiveWithAClosedTicket(t *testing.T) {
+func testArchiveWithAClosedTicket(t *testing.T) {
 	f := newLifeFixture(t)
 	f.ticket(store.Ticket{Repo: "acme/demo", Number: 7, State: "CLOSED", OffList: true})
 	f.archive()
 	f.wantListed(0, 0)
 }
 
-func TestTicketOfTwoSessionsReturnsAfterBoth(t *testing.T) {
+func testTicketOfTwoSessionsReturnsAfterBoth(t *testing.T) {
 	f := newLifeFixture(t)
 	other := session("fs-2", config.FinishPR)
 	other.Host, other.TicketNumber, other.State, other.WorktreePath = config.Host, 7, "stopped", ""
@@ -302,7 +302,7 @@ func TestTicketOfTwoSessionsReturnsAfterBoth(t *testing.T) {
 	f.wantListed(0, 1)
 }
 
-func TestArchiveWhenTheAgentCantBeStopped(t *testing.T) {
+func testArchiveWhenTheAgentCantBeStopped(t *testing.T) {
 	boom := errors.New("tmux is stuck")
 	cases := map[string]func(f *lifeFixture, err error){
 		"stop":          func(f *lifeFixture, err error) { f.host.stopErr = err },
@@ -326,7 +326,7 @@ func TestArchiveWhenTheAgentCantBeStopped(t *testing.T) {
 	}
 }
 
-func TestLifecycleRefusesASessionElsewhere(t *testing.T) {
+func testLifecycleRefusesASessionElsewhere(t *testing.T) {
 	f := newLifeFixture(t)
 	f.change(func(s *store.Session) { s.Host = "build-box" })
 	_, runs := f.d.AgentRuns(ctx, f.id)
@@ -344,9 +344,9 @@ func TestLifecycleRefusesASessionElsewhere(t *testing.T) {
 	}
 }
 
-// TestAgentRuns: it says whether an archive would stop the agent, and a pane
+// testAgentRuns: it says whether an archive would stop the agent, and a pane
 // that can't be read is an error, not a no.
-func TestAgentRuns(t *testing.T) {
+func testAgentRuns(t *testing.T) {
 	f := newLifeFixture(t)
 	if runs, err := f.d.AgentRuns(ctx, f.id); err != nil || !runs {
 		t.Errorf("a running agent: %v, %v", runs, err)
@@ -364,9 +364,9 @@ func TestAgentRuns(t *testing.T) {
 	}
 }
 
-// TestRemoveStepsFailing fails each step of a removal in turn: the row stays,
+// testRemoveStepsFailing fails each step of a removal in turn: the row stays,
 // the error says what is left, and a second Remove finishes.
-func TestRemoveStepsFailing(t *testing.T) {
+func testRemoveStepsFailing(t *testing.T) {
 	boom := errors.New("boom")
 	mend := func(f *lifeFixture) { f.host.exitErr, f.host.stopErr, f.work.removeErr = nil, nil, nil }
 	cases := []struct {
@@ -411,8 +411,8 @@ func TestRemoveStepsFailing(t *testing.T) {
 	}
 }
 
-// TestRemoveWhenTheRowCantBeDeleted: the store fails once all else is gone.
-func TestRemoveWhenTheRowCantBeDeleted(t *testing.T) {
+// testRemoveWhenTheRowCantBeDeleted: the store fails once all else is gone.
+func testRemoveWhenTheRowCantBeDeleted(t *testing.T) {
 	f := newLifeFixture(t)
 	short, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -431,7 +431,7 @@ func TestRemoveWhenTheRowCantBeDeleted(t *testing.T) {
 	}
 }
 
-func TestRemoveWithoutAWorktree(t *testing.T) {
+func testRemoveWithoutAWorktree(t *testing.T) {
 	f := newLifeFixture(t)
 	f.change(func(s *store.Session) { s.WorktreePath, s.TmuxTarget = "", "" })
 	if r, err := f.d.CheckRemoval(ctx, f.id); err != nil || r.HasWorktree || !r.Running {
@@ -445,7 +445,7 @@ func TestRemoveWithoutAWorktree(t *testing.T) {
 	}
 }
 
-func TestRemoveWhenTheRepositoryMoved(t *testing.T) {
+func testRemoveWhenTheRepositoryMoved(t *testing.T) {
 	f := newLifeFixture(t)
 	path := filepath.Join(t.TempDir(), "moved")
 	f.change(func(s *store.Session) { s.RepoPath = path })
@@ -461,8 +461,8 @@ func TestRemoveWhenTheRepositoryMoved(t *testing.T) {
 	}
 }
 
-// TestTwoRemovesAtOnce: one removes, the other finds nothing left to do.
-func TestTwoRemovesAtOnce(t *testing.T) {
+// testTwoRemovesAtOnce: one removes, the other finds nothing left to do.
+func testTwoRemovesAtOnce(t *testing.T) {
 	f := newLifeFixture(t)
 	errs := make([]error, 2)
 	var wg sync.WaitGroup
@@ -482,7 +482,7 @@ func TestTwoRemovesAtOnce(t *testing.T) {
 	}
 }
 
-func TestCleanUp(t *testing.T) {
+func testCleanUp(t *testing.T) {
 	cases := []struct {
 		name       string
 		finish     func(f *lifeFixture)
@@ -557,7 +557,7 @@ func TestCleanUp(t *testing.T) {
 
 // Marking a stopped session done leaves it Stopped, so the refusal must not
 // advise that, but removing it, which works.
-func TestCleanUpOfAStoppedSession(t *testing.T) {
+func testCleanUpOfAStoppedSession(t *testing.T) {
 	f := newLifeFixture(t)
 	if _, err := f.d.Stop(ctx, f.id); err != nil {
 		t.Fatal(err)
@@ -584,7 +584,7 @@ func TestCleanUpOfAStoppedSession(t *testing.T) {
 
 // One that is Stopped only because its agent exited can be marked done, so it
 // keeps that advice.
-func TestCleanUpAfterACleanExit(t *testing.T) {
+func testCleanUpAfterACleanExit(t *testing.T) {
 	f := newLifeFixture(t)
 	f.agent(sessionEnd())
 	f.wantStatus(stopped)
@@ -597,7 +597,7 @@ func TestCleanUpAfterACleanExit(t *testing.T) {
 	}
 }
 
-func TestCleanUpFailingFinishesOnASecondTry(t *testing.T) {
+func testCleanUpFailingFinishesOnASecondTry(t *testing.T) {
 	f := newLifeFixture(t)
 	f.mark()
 	boom := errors.New("boom")
@@ -658,7 +658,7 @@ func (f *realLife) wantKept(state string) {
 	}
 }
 
-func TestRemoveRefusesUncommittedWork(t *testing.T) {
+func testRemoveRefusesUncommittedWork(t *testing.T) {
 	var un *workspace.UncommittedError
 	f := newRealLife(t)
 	f.write("draft.txt")
@@ -675,7 +675,7 @@ func TestRemoveRefusesUncommittedWork(t *testing.T) {
 	}
 }
 
-func TestRemoveRefusesWhatTheAgentWritesWhileItStops(t *testing.T) {
+func testRemoveRefusesWhatTheAgentWritesWhileItStops(t *testing.T) {
 	var un *workspace.UncommittedError
 	f := newRealLife(t)
 	f.host.onStop = func() { f.write("late.txt") }
@@ -686,7 +686,7 @@ func TestRemoveRefusesWhatTheAgentWritesWhileItStops(t *testing.T) {
 	f.wantKept("stopped")
 }
 
-func TestRemoveUnpushedCommits(t *testing.T) {
+func testRemoveUnpushedCommits(t *testing.T) {
 	var un *workspace.UnpushedError
 	f := newRealLife(t)
 	head := f.commit()
@@ -707,8 +707,10 @@ func TestRemoveUnpushedCommits(t *testing.T) {
 		t.Errorf("sessions %v and worktrees %v are left", f.sessions(), f.worktrees())
 	}
 
-	// The ticket can be dispatched again, on a branch of another name.
-	f.s = f.dispatch(f.request()).Session
+	// The developer can dispatch the ticket again, on a branch of another name.
+	req := f.request()
+	req.Origin = store.OriginFocus
+	f.s = f.dispatch(req).Session
 	if f.s.Branch != "pr-#7-2" {
 		t.Errorf("dispatched again on %s, want pr-#7-2", f.s.Branch)
 	}
@@ -766,9 +768,9 @@ func TestDispatchAfterAnArchiveOrACleanUp(t *testing.T) {
 	}
 }
 
-// TestArchiveWaitsForADispatch: a session stored but not started yet is
+// testArchiveWaitsForADispatch: a session stored but not started yet is
 // archived only once its agent runs, and that agent is stopped.
-func TestArchiveWaitsForADispatch(t *testing.T) {
+func testArchiveWaitsForADispatch(t *testing.T) {
 	f := &realLife{dispatchFixture: newDispatchFixture(t), host: &lifeHost{running: map[string]bool{}}}
 	archived := make(chan error, 1)
 	f.host.onStart = func(id string) {

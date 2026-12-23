@@ -192,7 +192,7 @@ func newDispatchFixture(t *testing.T) *dispatchFixture {
 }
 
 func (f *dispatchFixture) request() DispatchRequest {
-	return DispatchRequest{Project: f.project, Ticket: tracker.TicketID{Repo: "acme/demo", Number: 7}}
+	return DispatchRequest{Project: f.project, Ticket: tracker.TicketID{Repo: "acme/demo", Number: 7}, Origin: sessionOrigin}
 }
 
 func (f *dispatchFixture) dispatch(req DispatchRequest) Dispatched {
