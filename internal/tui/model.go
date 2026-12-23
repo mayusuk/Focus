@@ -73,6 +73,10 @@ type Options struct {
 	// is reached by its key (SC-004). Actions run from the command line are not
 	// told.
 	KeyAction func(name string)
+	// WorkflowStarts returns the sessions workflows started, or tried to,
+	// since it was last asked (core.Scheduler's Started). The model asks four
+	// times a second, so it must not wait; nil when no workflow starts any.
+	WorkflowStarts func() []core.WorkflowStart
 	// PID is the TUI's pid, whose ui row the model keeps the front state
 	// and focus reporting in. Run sets it; zero keeps neither, for tests
 	// of keys alone.
@@ -123,6 +127,8 @@ type Model struct {
 	msg message
 	// merged finds the sessions a merge made Done, to say so.
 	merged mergeWatch
+	// started holds what workflows started, to say so.
+	started startWatch
 	// standing is the line shown when there is no message (Stand).
 	standing string
 
@@ -172,6 +178,7 @@ func New(opts Options) (*Model, error) {
 	m := &Model{
 		st:        opts.Store,
 		keyAction: opts.KeyAction,
+		started:   startWatch{take: opts.WorkflowStarts},
 		views:     map[ViewID]View{},
 		focus:     map[ViewID]int{},
 		zoom:      map[ViewID]bool{},
@@ -484,6 +491,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.msg = message{}
 		}
 		m.announceMerged()
+		m.started.read()
+		m.announceStarted()
 		return m, m.readStore(false, true)
 	case readDone:
 		cmd := m.applyRead(msg)

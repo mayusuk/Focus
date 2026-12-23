@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -70,19 +71,25 @@ type Scheduler struct {
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
 
-	// passing lets one Pass run at a time. It guards login and loginRetry.
+	// passing lets one Pass run at a time. It guards loginRetry.
 	passing    sync.Mutex
-	login      string
 	loginRetry time.Time
 
-	// mu guards the rest.
+	// mu guards the rest. It is never held during a call, so State is quick.
 	mu sync.Mutex
+	// login is the developer's login once it is read, and loginErr why the
+	// last read failed.
+	login    string
+	loginErr error
 	// starting are the workflows with a start under way, each with its agent,
-	// and waiting those that wait after a failed one, with until when.
+	// and waiting those that wait after a failed one.
 	starting map[string]string
-	waiting  map[string]time.Time
-	// down are the agents that couldn't run, with when to try each again.
-	down map[string]time.Time
+	waiting  map[string]hold
+	// lost is each project's last start that failed without a session, by the
+	// project's name, until a pass sees a session for its ticket.
+	lost map[string]StartFailure
+	// down are the agents that couldn't run when last tried.
+	down map[string]hold
 	// quit is closed by Stop.
 	quit    chan struct{}
 	stopped bool
@@ -90,6 +97,13 @@ type Scheduler struct {
 
 	// grace and stopLimit replace StartGrace and SchedulerStopLimit in tests.
 	grace, stopLimit time.Duration
+}
+
+// hold keeps a workflow or an agent from being tried until a time, with the
+// failure behind it.
+type hold struct {
+	until time.Time
+	why   StartFailure
 }
 
 func (s *Scheduler) now() time.Time {
@@ -102,32 +116,36 @@ func (s *Scheduler) now() time.Time {
 // Pass starts what the projects' workflows may start now, with at most one
 // start under way for each workflow and for each agent, and returns without
 // waiting for the starts. It reads the developer's login when it has none yet,
-// which can take as long as a call to GitHub. Once ctx ends or Stop is called
-// no start begins, and one under way has StartGrace to finish.
+// which can take as long as a call to GitHub, so it asks for the current
+// projects again after that: a workflow turned off meanwhile starts nothing.
+// Once ctx ends or Stop is called no start begins, and one under way has
+// StartGrace to finish.
 //
 // Its error is why it couldn't decide, such as a login that can't be read.
 // Starts that fail go to Started.
-func (s *Scheduler) Pass(ctx context.Context, projects []config.Project) error {
+func (s *Scheduler) Pass(ctx context.Context, current func() []config.Project) error {
 	s.passing.Lock()
 	defer s.passing.Unlock()
-	if ctx.Err() != nil || !anyAutoStart(projects) {
+	if ctx.Err() != nil || !anyAutoStart(current()) {
 		return nil
 	}
-	if err := s.readLogin(ctx); err != nil {
+	login, err := s.readLogin(ctx)
+	if err != nil {
 		return err
 	}
-	if s.login == "" {
+	if login == "" {
 		return nil // it failed a moment ago
 	}
+	projects := current()
 
 	// What is under way is read before the store: a start that ends in
 	// between is either still counted as under way, or in the store.
-	in := scheduleFacts{projects: projects, login: s.login, now: s.now()}
+	in := scheduleFacts{projects: projects, login: login, now: s.now()}
 	in.held, in.down = s.holds(in.now)
-	var err error
 	if in.sessions, err = s.Store.ActiveSessions(ctx); err != nil {
 		return err
 	}
+	s.forgetLost(in.sessions)
 	if in.taken, err = s.Store.TakenTickets(ctx); err != nil {
 		return err
 	}
@@ -181,26 +199,68 @@ func orDefault(d, def time.Duration) time.Duration {
 func (s *Scheduler) init() {
 	if s.quit == nil {
 		s.quit = make(chan struct{})
-		s.starting, s.waiting, s.down = map[string]string{}, map[string]time.Time{}, map[string]time.Time{}
+		s.starting, s.waiting, s.down = map[string]string{}, map[string]hold{}, map[string]hold{}
+		s.lost = map[string]StartFailure{}
 	}
 }
 
-// readLogin reads the developer's login unless it is known, or failed to be
-// read less than SchedulerRetry ago. The caller holds s.passing.
-func (s *Scheduler) readLogin(ctx context.Context) error {
-	if s.login != "" || s.now().Before(s.loginRetry) {
-		return nil
+// State is what the scheduler knows now. It never waits for a Pass or a start.
+func (s *Scheduler) State() SchedulerState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := SchedulerState{Login: s.login, LoginErr: s.loginErr, Down: map[string]error{},
+		Waiting: map[string]StartFailure{}, Lost: maps.Clone(s.lost)}
+	// An agent stays down until a start on it gets past its check: nothing
+	// else says that it can run again.
+	for name, h := range s.down {
+		out.Down[name] = h.why.Err
+	}
+	now := s.now()
+	for wf, h := range s.waiting {
+		if now.Before(h.until) {
+			out.Waiting[wf] = h.why
+		}
+	}
+	return out
+}
+
+// readLogin returns the developer's login, which it reads unless it is known.
+// It returns none when a read failed less than SchedulerRetry ago. The caller
+// holds s.passing.
+func (s *Scheduler) readLogin(ctx context.Context) (string, error) {
+	s.mu.Lock()
+	known := s.login
+	s.mu.Unlock()
+	if known != "" || s.now().Before(s.loginRetry) {
+		return known, nil
 	}
 	login, err := s.Login.Login(ctx)
 	if err == nil && login == "" {
 		err = errors.New("it is empty")
 	}
 	if err != nil {
-		s.loginRetry = s.now().Add(SchedulerRetry)
-		return fmt.Errorf("read your login, so no workflow starts a session: %w", err)
+		login = ""
 	}
-	s.login = login
-	return nil
+	s.mu.Lock()
+	s.login, s.loginErr = login, err
+	s.mu.Unlock()
+	if err != nil {
+		s.loginRetry = s.now().Add(SchedulerRetry)
+		return "", fmt.Errorf("read your login, so no workflow starts a session: %w", err)
+	}
+	return login, nil
+}
+
+// forgetLost drops the lost starts whose tickets have one of sessions: the
+// developer dispatched them since. Archiving or removing that session later
+// doesn't bring the old failure back.
+func (s *Scheduler) forgetLost(sessions []store.Session) {
+	have := goneTickets(sessions, nil)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	maps.DeleteFunc(s.lost, func(_ string, f StartFailure) bool {
+		return have[foldTicket(f.Ticket.Repo, f.Ticket.Number)]
+	})
 }
 
 // holds are the workflows that start nothing at now, since a start is under
@@ -213,13 +273,13 @@ func (s *Scheduler) holds(now time.Time) (held, down map[string]bool) {
 	for wf := range s.starting {
 		held[wf] = true
 	}
-	for wf, until := range s.waiting {
-		if now.Before(until) {
+	for wf, h := range s.waiting {
+		if now.Before(h.until) {
 			held[wf] = true
 		}
 	}
-	for name, until := range s.down {
-		if now.Before(until) {
+	for name, h := range s.down {
+		if now.Before(h.until) {
 			down[name] = true
 		}
 	}
@@ -244,7 +304,7 @@ func (s *Scheduler) begin(ctx context.Context, req DispatchRequest) {
 		}
 	}
 	// The pass read this before it read the store; a start may have ended since.
-	if s.now().Before(s.down[agent]) {
+	if s.now().Before(s.down[agent].until) {
 		return
 	}
 	s.starting[workflow] = agent
@@ -254,7 +314,7 @@ func (s *Scheduler) begin(ctx context.Context, req DispatchRequest) {
 		go s.cancelAfterGrace(ctx, run, cancel)
 
 		out, err := s.Dispatch(run, req)
-		s.ended(workflow, agent, err)
+		s.ended(req, out, err)
 		if s.Started != nil {
 			s.Started(WorkflowStart{Project: req.Project.Name, Workflow: workflow, Ticket: req.Ticket, Dispatched: out, Err: err})
 		}
@@ -277,16 +337,16 @@ func (s *Scheduler) cancelAfterGrace(ctx, run context.Context, cancel context.Ca
 	}
 }
 
-// ended records how a start of workflow on agent ended.
-func (s *Scheduler) ended(workflow, agent string, err error) {
+// ended records how the start of req ended.
+func (s *Scheduler) ended(req DispatchRequest, out Dispatched, err error) {
+	workflow, agent := req.Project.Workflow.Name, projectAgent(req.Project)
+	failure := StartFailure{Project: req.Project.Name, Ticket: req.Ticket, Err: err}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.starting, workflow)
-	retry := s.now().Add(SchedulerRetry)
-	var check *agentCheckError
-	var unavailable *AgentUnavailableError
+	retry := hold{until: s.now().Add(SchedulerRetry), why: failure}
 	switch {
-	case errors.As(err, &check), errors.As(err, &unavailable):
+	case AgentCantRun(err):
 		s.down[agent] = retry
 		return
 	case errors.Is(err, ErrHasSession), errors.Is(err, ErrTaken):
@@ -296,8 +356,20 @@ func (s *Scheduler) ended(workflow, agent string, err error) {
 		// Without the wait, a fault such as no network would use up a ticket
 		// at every pass.
 		s.waiting[workflow] = retry
+		if out.Session.ID == "" {
+			s.lost[req.Project.Name] = failure
+		}
 	}
 	delete(s.down, agent)
+}
+
+// AgentCantRun reports whether a start failed with err because its agent can't
+// run or couldn't be checked. That uses up no ticket, and the workflow tries
+// again every SchedulerRetry.
+func AgentCantRun(err error) bool {
+	var check *agentCheckError
+	var unavailable *AgentUnavailableError
+	return errors.As(err, &check) || errors.As(err, &unavailable)
 }
 
 // scheduleFacts is all that nextStarts decides from.
@@ -326,16 +398,12 @@ func nextStarts(in scheduleFacts) []DispatchRequest {
 		return nil
 	}
 	used := map[string]int{} // slots, by workflow
-	gone := map[tracker.TicketID]bool{}
 	for _, s := range in.sessions {
 		if holdsSlot(s) {
 			used[s.Workflow]++
 		}
-		gone[foldTicket(s.TicketRepoName(), s.TicketNumber)] = true
 	}
-	for _, t := range in.taken {
-		gone[foldTicket(t.Repo, t.Number)] = true
-	}
+	gone := goneTickets(in.sessions, in.taken)
 
 	var out []DispatchRequest
 	chosen := map[string]bool{}
@@ -348,21 +416,45 @@ func nextStarts(in scheduleFacts) []DispatchRequest {
 			continue
 		}
 		set := in.backlogs[p.Name]
-		if set.Error != "" || set.FetchedAt.IsZero() || in.now.Sub(set.FetchedAt) > BacklogMaxAge {
+		if !freshBacklog(set, in.now) {
 			continue
 		}
-		for _, t := range set.Tickets {
-			key := foldTicket(t.Repo, t.Number)
-			if !strings.EqualFold(t.Author, in.login) || gone[key] || !hasRepo(p, t.Repo) {
-				continue
-			}
-			gone[key], chosen[wf.Name] = true, true
-			out = append(out, DispatchRequest{Project: p, Origin: store.OriginWorkflow,
-				Ticket: tracker.TicketID{Repo: t.Repo, Number: t.Number}})
-			break
+		if t, ok := nextTicket(p, set, in.login, gone); ok {
+			gone[foldTicket(t.Repo, t.Number)], chosen[wf.Name] = true, true
+			out = append(out, DispatchRequest{Project: p, Origin: store.OriginWorkflow, Ticket: t})
 		}
 	}
 	return out
+}
+
+// goneTickets are the tickets no workflow takes, by foldTicket: those with a
+// session, and those dispatched before.
+func goneTickets(sessions []store.Session, taken []store.TakenTicket) map[tracker.TicketID]bool {
+	gone := map[tracker.TicketID]bool{}
+	for _, s := range sessions {
+		gone[foldTicket(s.TicketRepoName(), s.TicketNumber)] = true
+	}
+	for _, t := range taken {
+		gone[foldTicket(t.Repo, t.Number)] = true
+	}
+	return gone
+}
+
+// freshBacklog reports whether a workflow may take a ticket from the backlog
+// set: its last refresh worked, and is at most BacklogMaxAge old.
+func freshBacklog(set store.TicketSet, now time.Time) bool {
+	return set.Error == "" && !set.FetchedAt.IsZero() && now.Sub(set.FetchedAt) <= BacklogMaxAge
+}
+
+// nextTicket is the first ticket of project p's backlog that login created and
+// that isn't gone.
+func nextTicket(p config.Project, set store.TicketSet, login string, gone map[tracker.TicketID]bool) (tracker.TicketID, bool) {
+	for _, t := range set.Tickets {
+		if strings.EqualFold(t.Author, login) && !gone[foldTicket(t.Repo, t.Number)] && hasRepo(p, t.Repo) {
+			return tracker.TicketID{Repo: t.Repo, Number: t.Number}, true
+		}
+	}
+	return tracker.TicketID{}, false
 }
 
 // holdsSlot reports whether session s counts toward the limit of the workflow

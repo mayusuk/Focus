@@ -18,7 +18,42 @@ import (
 	"github.com/mayusuk/focus/internal/workspace"
 )
 
-// poller is the TUI's background work (tui.Background): core.Poller, which
+// background is the TUI's background work (tui.Background): the poller, and
+// the workflow starts beside it.
+type background struct {
+	*poller
+	starts *workflowStarts
+}
+
+// newBackground has the workflows look for a start after each of poll's
+// passes over the tickets and the time.
+func newBackground(poll *poller, starts *workflowStarts) *background {
+	poll.passed = starts.kick
+	return &background{poller: poll, starts: starts}
+}
+
+// Start starts both, and returns at once.
+func (b *background) Start(ctx context.Context) error {
+	if err := b.poller.Start(ctx); err != nil {
+		return err
+	}
+	b.starts.Start(ctx)
+	return nil
+}
+
+// Stop ends the starts first, so that none begins while the poller stops.
+func (b *background) Stop() {
+	b.starts.Stop()
+	b.poller.Stop()
+}
+
+// SetProjects gives both the projects of a config that loaded.
+func (b *background) SetProjects(projects []config.Project) {
+	b.poller.SetProjects(projects)
+	b.starts.SetProjects(projects)
+}
+
+// poller is the part of the background work that polls: core.Poller, which
 // polls GitHub and the clock while the TUI runs (plan.md K3). The config
 // runs git for every repo, so Start reads it in the background and starts
 // the poller once it has; until then, and when it doesn't load, the TUI
@@ -29,6 +64,8 @@ type poller struct {
 	build func() (*core.Poller, error)
 	// report gets what went wrong, for focus.log.
 	report func(error)
+	// passed is core.Poller's Passed.
+	passed func()
 
 	mu     sync.Mutex
 	p      *core.Poller
@@ -68,6 +105,7 @@ func (b *poller) Start(ctx context.Context) error {
 		if b.set {
 			p.SetProjects(b.projects)
 		}
+		p.Passed = b.passed
 		if err := p.Start(ctx); err != nil {
 			b.report(err)
 			return

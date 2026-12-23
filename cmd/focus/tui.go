@@ -84,7 +84,10 @@ func (a *app) openTUI(session string) int {
 	// The poller runs while the TUI does. It polls the projects the Projects
 	// view last read, and the Project view's refresh asks it for the tickets
 	// now.
-	poll := a.newPoller(paths, st, drivers)
+	// Beside it, workflows with auto_start start sessions, as the picker does.
+	dispatch := a.tuiDispatch(paths, st, drivers, cfgs.get)
+	starts := a.newWorkflowStarts(paths, st, dispatch)
+	poll := newBackground(a.newPoller(paths, st, drivers), starts)
 	projects := tui.NewProjectsView(tui.ProjectsOptions{
 		Dir:        paths.Dir,
 		LoadConfig: cfgs.load,
@@ -104,12 +107,13 @@ func (a *app) openTUI(session string) int {
 	// and a attaches to them in this window.
 	steer := a.newTUISteer(paths, st, drivers, cfgs.get)
 	project := tui.NewProjectView(tui.ProjectOptions{
-		Refresh:  poll.Refresh,
-		Drivers:  drivers,
-		Dispatch: a.tuiDispatch(paths, st, drivers, cfgs.get),
-		Steer:    steer,
-		Capture:  steer.Capture,
-		Attach:   steer,
+		Refresh:   poll.Refresh,
+		Drivers:   drivers,
+		Dispatch:  dispatch,
+		Steer:     steer,
+		Capture:   steer.Capture,
+		Attach:    steer,
+		Scheduler: starts.State,
 	})
 	// The Diff view reads worktrees with git and pull requests through the
 	// code host. Its fetch on open stores the pull request as a poll pass
@@ -130,7 +134,7 @@ func (a *app) openTUI(session string) int {
 	})
 	err = a.runTUI(ctx, tui.RunOptions{
 		Options: tui.Options{Store: st, Views: tui.Views(projects, project, diffView),
-			Keymap: keymap, KeyAction: actionLog(a.getenv(ActionLogEnv))},
+			Keymap: keymap, KeyAction: actionLog(a.getenv(ActionLogEnv)), WorkflowStarts: starts.Take},
 		Background: poll,
 		PID:        os.Getpid(),
 		Terminal:   tui.DetectTerminal(a.getenv, os.Stdin, os.Stdout),

@@ -29,8 +29,8 @@ func TestTUIPassesThePoller(t *testing.T) {
 	if _, ok := fake.opts.Views[1].(*tui.ProjectView); !ok {
 		t.Errorf("the second view is %T, want the Project view", fake.opts.Views[1])
 	}
-	if _, ok := fake.opts.Background.(*poller); !ok {
-		t.Errorf("the background work is %T, want the poller", fake.opts.Background)
+	if _, ok := fake.opts.Background.(*background); !ok {
+		t.Errorf("the background work is %T, want the poller and the workflow starts", fake.opts.Background)
 	}
 }
 

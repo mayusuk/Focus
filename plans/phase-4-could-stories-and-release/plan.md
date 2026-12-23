@@ -118,7 +118,14 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **At most one start per agent is under way,** so workflows that share an agent start one after another, in later passes. Otherwise each would check an agent that just became unavailable, and each would report it. The cost is that a slow start, of up to 2 minutes, holds up the other workflows on its agent.
     - **At most one start per workflow and pass,** so a limit of 2 fills over two passes. Projects that share a workflow go in the config's order.
     - **When Focus closes, a start under way has 4 seconds to finish,** and is then cancelled. `Stop` returns within 5 seconds, whatever happens. A start cancelled before it had a worktree is a Failed session too.
-22. **The keymap (`keymap-file`).** These came up while building `internal/tui/keymap.go`.
+22. **What the TUI says of workflow starts (`workflow-starts-ui`).** These came up while building `cmd/focus/schedule.go` and `internal/tui/started.go`.
+    - **At 80 columns the header has no room for how a workflow stands,** so the text then goes on lines of its own, right under the header.
+    - **A failure that repeats is said once** for each workflow and project, until it changes or a start works there. An agent that is logged out fails again every minute; the header goes on saying so.
+    - **The first reason that applies shows:** the limit is reached, a Failed session holds the slot, the login can't be read, the backlog is stale, the last start failed less than a minute ago, no ticket is left, the agent can't run.
+    - **A start that fails without a session leaves a trace.** No row shows it, and its ticket isn't taken again (decision 15). So `focus.log` keeps every start that failed and may have used up its ticket, and every warning of a start. Once no ticket is left, the header names the project's last such ticket, while it is in the backlog and has had no session since.
+    - **`focus.log` has a failure that uses up no ticket once,** until it changes or is mended: an agent that can't run, for each workflow and project, and a login that can't be read. Both are tried every minute, and would bury the tickets that were used up.
+    - **Nothing starts until the Projects view has read a config,** and a pass asks for the projects again after it has read the login, so a workflow turned off meanwhile starts nothing.
+23. **The keymap (`keymap-file`).** These came up while building `internal/tui/keymap.go`.
     - **A view's own key wins over the same key in `[global]`,** as it does among the default keys. `"a" = "zoom"` under `[global]` leaves `a` as attach in the Project view.
     - **An action named in `[global]` loses its default keys in every view,** unless a view's section names it too: `"Q" = "quit"` there frees `q` on the Projects view. One named in a view's section loses, in that view, the keys it has everywhere.
     - **A key that starts a longer one is a problem across the two as well,** such as `"g" = "diff"` under `[project]`, which would hide `g g`.

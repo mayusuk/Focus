@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
+│ Sessions │ Archived (0)  ship-feature waits: #40 failed and holds its slot                                           ││ Peek                                                                         │
+│   Needs you (1)                                                                                                      ││ Enter peeks at the selected session: its latest output, or the question or   │
+│ › ✗ Failed 3m   #40 Taken by the workflow  acme/api  pr-#40  Claude Code  opus  workflow                             ││ permission it waits on.                                                      │
+│     Exited                                                                                                           ││                                                                              │
+│   Backlog (2)                                                                                                        ││                                                                              │
+│   ○ #3 Show the board's order                                                                               acme/api ││                                                                              │
+│   ○ #2 Handle a closed board                                                                                acme/api ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
+Enter peek  u resume  b next blocked  m mark done  s stop  A archive  X remove  f filter backlog  R refresh backlog  Tab next page  j down  k up  / search  z zoom  Esc back  : command  ? help
+ NORMAL  api                                                                                                                                                             Blocked 1 (1 failed) · Review 0

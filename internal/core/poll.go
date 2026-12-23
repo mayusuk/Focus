@@ -104,6 +104,10 @@ type Poller struct {
 	// Errors gets each error a pass ends with, from the poller's
 	// goroutines, for the log. Nil drops them.
 	Errors func(error)
+	// Passed is called after each pass over the tickets and each over the
+	// time, when a workflow may have a ticket to take or a slot free. It runs
+	// on the poller's goroutines, so it must not wait. Nil does nothing.
+	Passed func()
 
 	// mu guards Projects, cancel and refresh.
 	mu      sync.Mutex
@@ -136,11 +140,22 @@ func (p *Poller) Start(ctx context.Context) error {
 			return
 		}
 		p.wg.Add(3)
-		go p.loop(ctx, p.every().Tickets, refresh, p.pollTickets)
+		go p.loop(ctx, p.every().Tickets, refresh, p.thenPassed(p.pollTickets))
 		go p.loop(ctx, p.every().PRs, nil, p.pollPRs)
-		go p.loop(ctx, p.every().Time, nil, p.pollTime)
+		go p.loop(ctx, p.every().Time, nil, p.thenPassed(p.pollTime))
 	}()
 	return nil
+}
+
+// thenPassed is pass followed by Passed, whether or not pass failed.
+func (p *Poller) thenPassed(pass func(context.Context) error) func(context.Context) error {
+	if p.Passed == nil {
+		return pass
+	}
+	return func(ctx context.Context) error {
+		defer p.Passed()
+		return pass(ctx)
+	}
 }
 
 // Stop stops polling and returns once every goroutine has ended. A call

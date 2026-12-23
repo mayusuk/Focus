@@ -16,7 +16,7 @@ var sectionScopes = map[string]ViewID{
 }
 
 // keepsKey are the actions that must have a key in every view and overlay they
-// work in (Phase 4, decisions 4 and 22). From the first two the developer finds
+// work in (Phase 4, decisions 4 and 23). From the first two the developer finds
 // all the others. An overlay takes every key, so each also needs one that
 // closes it: picker-cancel in the picker, and help itself in help.
 var keepsKey = []string{"command-line", "help", "picker-cancel"}

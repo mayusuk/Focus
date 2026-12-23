@@ -66,9 +66,11 @@ func (a *app) dispatcher(paths config.Paths, st *store.Store, drivers core.Drive
 	if err != nil {
 		return nil, fmt.Errorf("Focus doesn't know its own path, which its tmux server and the agent's focus done need: %w", err)
 	}
-	server, err := tmux.ForDataDir(paths.Dir, a.tmuxSettings(bin, cfg))
-	if err != nil {
-		return nil, fmt.Errorf("set up Focus's tmux server: %w", err)
+	server := a.host
+	if server == nil {
+		if server, err = tmux.ForDataDir(paths.Dir, a.tmuxSettings(bin, cfg)); err != nil {
+			return nil, fmt.Errorf("set up Focus's tmux server: %w", err)
+		}
 	}
 	gh := a.ghClient()
 	return &core.Dispatcher{

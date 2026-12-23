@@ -78,6 +78,37 @@ detach_window_ms = 400      # how quick they must be
 
 With any mistake in the file, Focus starts on the default keys and lists what to fix on the Projects view, as `focus doctor` does. `[attached]` in `config.toml` still works, but `keymap.toml` wins.
 
+### Let a workflow start sessions
+
+A project's workflow can take your tickets on its own, one after another, while Focus is open. Write it in `workflows/ship-feature.md`, beside `config.toml`, with `auto_start` between the `---` lines, and name it in the project with `workflow = "ship-feature"`:
+
+```
+---
+finish       = "pr"      # or "push", or "done"
+auto_start   = true
+max_sessions = 1         # how many of its sessions may run at once; 1 by default
+---
+Work on {{ticket.repo}}#{{ticket.number}}: {{ticket.title}}
+
+{{ticket.body}}
+
+{{ticket.comments}}
+
+When done, commit, push the branch and open a draft PR whose body says "{{ticket.closing}}".
+```
+
+Focus reads the file with the config: when it starts, and after `e` on the Projects view. Turning `auto_start` off starts nothing more, and leaves the sessions there are running. `focus doctor` names the workflows that start sessions.
+
+- **Which tickets.** Only those created by the login `gh` uses, in backlog order, each in its own repo, on the project's agent and model.
+- **Each ticket once.** A workflow never takes a ticket that was dispatched before, by you or by a workflow, even after you archive or remove its session. Dispatch it by hand to try again.
+- **What frees a slot.** A session that is Ready for review, Stopped, Done, archived or removed. A Working or Blocked one holds its slot, and so does a Failed one, until you resume it and it finishes, or you archive or remove it. The limit counts all projects that use the workflow.
+- **What you see.** A message when a session starts or can't, `workflow` as the origin on its row, and at the top of the project how the workflow stands: how many run, or why it waits. A start that fails before it has a session leaves no row, and its ticket is usually used up: `focus.log`, beside `config.toml`, keeps each failed start with its ticket and the reason. An agent that can't run uses up no ticket, and is logged once, not at every try.
+- **With Focus closed** nothing starts. Sessions that already run go on.
+
+**Take care on a public repository.** The agent gets the ticket's comments too, whoever wrote them, and with `auto_start` nobody reads them first: that is text from strangers in your agent's prompt. There, leave `{{ticket.comments}}` out of the workflow, or leave `auto_start` off.
+
+### Try it apart from your own work
+
 Set `FOCUS_HOME` to a folder of its own to try Focus without touching any other Focus state.
 
 ## The interaction prototype

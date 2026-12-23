@@ -17,6 +17,7 @@ import (
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/ghcli"
+	"github.com/mayusuk/focus/internal/host"
 	"github.com/mayusuk/focus/internal/notify"
 	"github.com/mayusuk/focus/internal/terminal"
 	"github.com/mayusuk/focus/internal/tui"
@@ -39,6 +40,9 @@ type app struct {
 	now func() time.Time
 	// codeHost answers the pr finish signal; GitHub through gh when nil.
 	codeHost codehost.CodeHost
+	// host is where the TUI's dispatcher runs sessions; Focus's tmux server
+	// when nil.
+	host host.SessionHost
 	// capture returns the last lines of a tmux target's pane.
 	capture func(target string, lines int) (string, error)
 	// paneState says what a tmux target's pane is doing.
