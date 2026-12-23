@@ -33,7 +33,7 @@ func mapped(t *testing.T, text string) *Model {
 		NewProjectView(ProjectOptions{}), NewDiffView(DiffOptions{}))})
 }
 
-var allScopes = []ViewID{Projects, Project, Diff, Picker}
+var allScopes = []ViewID{Projects, Project, Diff, Picker, Help}
 
 // bound lists every key of every action, scope by scope.
 func bound(r *Registry) []string {
@@ -149,7 +149,7 @@ func TestKeymapReadmeExample(t *testing.T) {
 // included, a key of its own through the file, first all at once and then
 // one at a time, and checks that this key and no other reaches it.
 func TestKeymapMovesEveryAction(t *testing.T) {
-	sections := map[ViewID]string{global: "global", Projects: "projects", Project: "project", Diff: "diff", Picker: "picker"}
+	sections := map[ViewID]string{global: "global", Projects: "projects", Project: "project", Diff: "diff", Picker: "picker", Help: "help"}
 	check := func(m *Model, a *Action, key string) {
 		t.Helper()
 		requireNoProblems(t, m)
@@ -219,7 +219,7 @@ func TestKeymapRules(t *testing.T) {
 		{"shorter key once the longer moves", "[project]\n\"g\" = \"diff\"\n\"t\" = \"top\"\n", 2, map[string]string{"project g": "diff", "project t": "top"}},
 		{"picker", "[picker]\n\"ctrl-c\" = \"picker-start\"\n\"q\" = \"picker-cancel\"\n", 2,
 			map[string]string{"picker ctrl+c": "picker-start", "picker q": "picker-cancel", "picker esc": "", "picker enter": ""}},
-		{"help is yet to come", "[global]\n\"d\" = \"help\"\n[help]\n", 0, map[string]string{"project d": "dispatch"}},
+		{"help elsewhere", "[global]\n\"f1\" = \"help\"\n[help]\n", 1, map[string]string{"project f1": "help", "project ?": "", "help ?": "help"}},
 		{"command line elsewhere", "[global]\n\";\" = \"command-line\"\n", 1, map[string]string{"project ;": "command-line", "project :": ""}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -246,7 +246,7 @@ func TestKeymapProblems(t *testing.T) {
 		{"action of another view", "[projects]\n\"x\" = \"attach\"\n", []string{`[projects] "x": "attach" doesn't work in the projects view`}},
 		{"not in every view", "[global]\n\"x\" = \"attach\"\n", []string{`[global] "x": "attach" doesn't work in every view`}},
 		{"not in the picker", "[picker]\n\"x\" = \"down\"\n", []string{`[picker] "x": "down" doesn't work in the picker`}},
-		{"not in help", "[help]\n\"x\" = \"down\"\n", []string{`[help] "x": "down" doesn't work in the help`}},
+		{"not in help", "[help]\n\"x\" = \"attach\"\n", []string{`[help] "x": "attach" doesn't work in the help`}},
 		{"starts a default key", "[project]\n\"g\" = \"diff\"\n", []string{`[project] "g": it starts the longer key "g g", which is top`}},
 		{"starts a default key everywhere", "[global]\n\"g\" = \"zoom\"\n", []string{`[global] "g": it starts the longer key "g g"`}},
 		{"started by a default key", "[project]\n\"a b\" = \"diff\"\n", []string{`[project] "a b": "a", which is attach, starts it`}},
@@ -258,6 +258,7 @@ func TestKeymapProblems(t *testing.T) {
 			[]string{`[global] ":": "command-line" is left with no key in the projects view and the project view and the diff view`}},
 		{"command line taken", "[project]\n\":\" = \"peek\"\n", []string{`[project] ":": "command-line" is left with no key in the project view`}},
 		{"command line hidden", "[global]\n\"d\" = \"command-line\"\n", []string{`[global] "d": "command-line" is left with no key in the project view`}},
+		{"help hidden", "[global]\n\"d\" = \"help\"\n", []string{`[global] "d": "help" is left with no key in the project view`}},
 		{"not TOML", "[project\n", []string{"not valid TOML"}},
 		{"loader's", "[project]\n\"cmd-x\" = \"attach\"\n", []string{`[project] "cmd-x": a terminal can't send`}},
 		{"several", "[nope]\n[project]\n\"cmd-x\" = \"attach\"\n\"x\" = \"atach\"\n\"g\" = \"diff\"\n[global]\n\":\" = \"\"\n",

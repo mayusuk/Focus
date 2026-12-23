@@ -99,6 +99,9 @@ type ProjectView struct {
 	// dispatch, as the Projects view last read it.
 	cfg    *config.Config
 	cfgErr error
+	// attached are the [attached] settings of the config last read without an
+	// error, which is the one an attach uses.
+	attached config.Attached
 	// picker is the dispatch picker while it is open, and pickers counts
 	// those opened, so a late agent check finds its own.
 	picker  *picker
@@ -248,32 +251,43 @@ func (v *ProjectView) Actions() []Action {
 	)
 }
 
-// Hints puts the view's own actions first: on a session's row, clean up when
-// it is Done and has a worktree, the peek panel's and attach when they apply
-// to its state, dispatch once the session is Stopped or Done, diff, and
-// archive and remove, which come early once the agent has ended; on a ticket group's row, Enter, and
-// dispatch once every session is Stopped or Done; on a ticket, dispatch. The
-// jump to the next blocked session follows. The Archived page's hints leave
-// out what works only on the Sessions page.
+// Hints puts first what a first-time user needs next, so that it shows at 80
+// columns (SC-008): on a session's row, clean up when it is Done and has a
+// worktree, the peek panel's answers and attach when they apply to its state;
+// on a ticket group's row, Enter, and dispatch once every session is Stopped
+// or Done; on a ticket, dispatch. The jump to the next blocked session follows
+// on every row, and then what else applies: diff, dispatch once the session is
+// Stopped or Done, mark done and stop, and archive and remove, which come
+// early once the agent has ended. The Archived page's hints leave out what
+// works only on the Sessions page.
 func (v *ProjectView) Hints() []string {
 	out := v.peekHints()
 	r, isSession := v.selectedSession()
 	if v.onArchived() {
 		if isSession {
-			out = append(out, "archive", "remove", "diff")
+			out = append(out, "archive", "remove")
 		}
-		return append(out, "next-page", "jump-next-blocked", "down", "up", "search", "zoom", "back", "command-line")
+		out = append(out, "jump-next-blocked", "next-page")
+		if isSession {
+			out = append(out, "diff")
+		}
+		return append(out, "down", "up", "search", "zoom", "back", "command-line")
 	}
-	tail := []string{"jump-next-blocked", "filter", "refresh"}
-	if g, isGroup := v.selectedGroup(); isGroup {
-		if g.g.finished() {
-			out = append(out, "dispatch")
-		}
-	} else if !isSession || v.refusal("stop", r) != "" {
+	tail := []string{"filter", "refresh"}
+	if g, isGroup := v.selectedGroup(); (isGroup && g.g.finished()) || (!isGroup && !isSession) {
 		out = append(out, "dispatch")
 	}
+	out = append(out, "jump-next-blocked")
 	if isSession {
 		out = append(out, "diff")
+		if v.refusal("stop", r) != "" {
+			out = append(out, "dispatch")
+		}
+		for _, name := range []string{"mark-done", "stop"} {
+			if v.refusal(name, r) == "" {
+				out = append(out, name)
+			}
+		}
 		if r.member != "" {
 			out = append(out, "close-group")
 		}
@@ -289,6 +303,15 @@ func (v *ProjectView) Hints() []string {
 		out = slices.DeleteFunc(out, func(name string) bool { return name == "dispatch" || name == "filter" || name == "refresh" })
 	}
 	return out
+}
+
+// AttachedKeys implements AttachedKeyer: the [attached] settings an attach
+// uses, which are the defaults until the config loads.
+func (v *ProjectView) AttachedKeys() config.Attached {
+	if v.attached.DetachKey == "" {
+		return config.Attached{DetachWindowMS: config.DefaultDetachWindowMS, DetachKey: config.DefaultDetachKey}
+	}
+	return v.attached
 }
 
 // notInConfig reports whether the config loaded without the project shown,

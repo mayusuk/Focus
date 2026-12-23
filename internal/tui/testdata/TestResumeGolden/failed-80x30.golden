@@ -26,5 +26,5 @@
 │   ○ #4 Dark mode for the settings…  acme/web ││                              │
 │                                              ││                              │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────╯
-Enter peek  u resume  s stop  m mark done  A archive  X remove  b next blocked
+Enter peek  u resume  b next blocked  m mark done  s stop  A archive  ? help
  NORMAL  api                                     Blocked 5 (1 failed) · Review 1

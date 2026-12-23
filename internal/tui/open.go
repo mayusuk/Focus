@@ -102,11 +102,7 @@ func (m *Model) openSession(s store.Session) tea.Cmd {
 		return nil
 	}
 	m.cancelInput()
-	if m.overlay != nil {
-		// Its owner has to know that it closed.
-		m.overlay.Cancel(m)
-		m.CloseOverlay()
-	}
+	m.closeOverlays()
 	m.pending = nil
 	return o.OpenSession(m, s)
 }

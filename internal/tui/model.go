@@ -320,8 +320,15 @@ func (m *Model) FocusedPane() *Pane {
 }
 
 // FocusedList returns the list on the focused pane's page, nil when that
-// page has none.
+// page has none. While an overlay is open it is the overlay's, if it is a
+// list.
 func (m *Model) FocusedList() *List {
+	if m.overlay != nil {
+		if o, ok := m.overlay.(Lister); ok {
+			return o.List()
+		}
+		return nil
+	}
 	if pg := m.FocusedPane().Page(); pg != nil {
 		return pg.List
 	}
@@ -516,11 +523,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	seq := strings.Join(append(append([]string(nil), m.pending...), k), " ")
-	scope := m.Current().ID()
-	if m.overlay != nil {
-		scope = m.overlay.Scope()
-	}
-	a, more := m.reg.Lookup(scope, seq)
+	a, more := m.reg.Lookup(m.scope(), seq)
 	switch {
 	case a != nil:
 		m.pending = nil
@@ -810,29 +813,20 @@ func (m *Model) renderLine() string {
 	return m.hintLine()
 }
 
-// hintLine draws the current view's key hints, as many as fit (FR-028).
+// hintLine draws the current view's key hints, as many as fit before the key
+// of help (FR-028).
 func (m *Model) hintLine() string {
 	v := m.Current()
-	var out []string
-	used := 0
+	var items []string
 	for _, name := range v.Hints() {
 		key, ok := m.reg.Key(v.ID(), name)
 		if !ok {
 			continue
 		}
 		a, _ := m.reg.Action(name)
-		item := styles.hintKey.Render(KeyLabel(key)) + " " + styles.hintText.Render(a.hintNow())
-		w := lipgloss.Width(item)
-		if len(out) > 0 {
-			w += 2
-		}
-		if used+w > m.width {
-			break
-		}
-		out = append(out, item)
-		used += w
+		items = append(items, hintItem(KeyLabel(key), a.hintNow()))
 	}
-	return strings.Join(out, "  ")
+	return m.fitHints(items)
 }
 
 // renderStatus draws the status line: the mode, where the developer is, a
