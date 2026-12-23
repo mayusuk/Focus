@@ -17,9 +17,10 @@ import (
 // the motions and search work in it. All but the attached keys come from the
 // registry, so none is missing or stale.
 
-// AttachedKeyer is a view that knows the config's keys while attached.
-type AttachedKeyer interface {
-	AttachedKeys() config.Attached
+// ConfigKeeper is a view that keeps the config last read without an error,
+// which is the one an attach uses; nil before the first.
+type ConfigKeeper interface {
+	LastConfig() *config.Config
 }
 
 // help is the open help overlay.
@@ -110,18 +111,20 @@ func (m *Model) helpRows(h *help) []Row {
 	return out
 }
 
-// attachedKeys are the config's [attached] settings, or the defaults while no
-// view has read them.
+// attachedKeys are the [attached] settings in force, as an attach takes them:
+// keymap.toml's over the config's, over the defaults.
 func (m *Model) attachedKeys() config.Attached {
+	var cfg *config.Config
 	for _, id := range m.order {
-		if v, ok := m.views[id].(AttachedKeyer); ok {
-			return v.AttachedKeys()
+		if v, ok := m.views[id].(ConfigKeeper); ok {
+			cfg = v.LastConfig()
+			break
 		}
 	}
-	return config.Attached{DetachWindowMS: config.DefaultDetachWindowMS, DetachKey: config.DefaultDetachKey}
+	return config.MergeAttached(cfg, m.keymap)
 }
 
-// configKeyLabel is KeyLabel for a key as config.toml writes it, such as
+// configKeyLabel is KeyLabel for a key as [attached] writes it, such as
 // "ctrl-]".
 func configKeyLabel(key string) string {
 	key = strings.ToLower(strings.TrimSpace(key))

@@ -95,6 +95,8 @@ type Model struct {
 	// and keymapProblems why it changed none.
 	keymapChanged  int
 	keymapProblems config.Problems
+	// keymap is Options.Keymap, nil when it has problems and so doesn't count.
+	keymap *config.Keymap
 
 	st    *store.Store
 	views map[ViewID]View
@@ -218,6 +220,9 @@ func New(opts Options) (*Model, error) {
 	m.reg = reg
 	if opts.Keymap != nil {
 		m.reg, m.keymapChanged, m.keymapProblems = withKeymap(reg, m.order, opts.Keymap)
+		if len(m.keymapProblems) == 0 {
+			m.keymap = opts.Keymap
+		}
 		for _, v := range views {
 			if s, ok := v.(KeymapShower); ok {
 				s.ShowKeymapProblems(m.keymapProblems)
