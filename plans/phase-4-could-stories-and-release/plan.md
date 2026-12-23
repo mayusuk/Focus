@@ -118,6 +118,14 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **At most one start per agent is under way,** so workflows that share an agent start one after another, in later passes. Otherwise each would check an agent that just became unavailable, and each would report it. The cost is that a slow start, of up to 2 minutes, holds up the other workflows on its agent.
     - **At most one start per workflow and pass,** so a limit of 2 fills over two passes. Projects that share a workflow go in the config's order.
     - **When Focus closes, a start under way has 4 seconds to finish,** and is then cancelled. `Stop` returns within 5 seconds, whatever happens. A start cancelled before it had a worktree is a Failed session too.
+22. **The keymap (`keymap-file`).** These came up while building `internal/tui/keymap.go`.
+    - **A view's own key wins over the same key in `[global]`,** as it does among the default keys. `"a" = "zoom"` under `[global]` leaves `a` as attach in the Project view.
+    - **An action named in `[global]` loses its default keys in every view,** unless a view's section names it too: `"Q" = "quit"` there frees `q` on the Projects view. One named in a view's section loses, in that view, the keys it has everywhere.
+    - **A key that starts a longer one is a problem across the two as well,** such as `"g" = "diff"` under `[project]`, which would hide `g g`.
+    - **Ctrl-C can't be given to an action in a view,** where it says how to leave Focus, nor can Esc come later in a longer key, since it drops the keys typed before it. The picker's own Ctrl-C can move.
+    - **`help` may be named before it is built,** since plan.md's example does. Until then its key does nothing. The rule that it keeps a key is there, and starts to hold once the action is.
+    - **Problems are warnings in `focus doctor`,** which still exits 0: Focus works without the file.
+    - **With a problem anywhere in the file, its `[attached]` doesn't count either,** and `config.toml`'s does.
 
 ## Left out
 

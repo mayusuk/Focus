@@ -39,6 +39,7 @@ func (a *app) doctor(testNotification bool) int {
 	} else {
 		cfg, cfgErr := config.Load(paths.Dir)
 		in = a.doctorConfig(paths.Config(), cfg, cfgErr, hooksSeenIn(paths))
+		_, in.Keymap = readKeymap(paths)
 	}
 
 	// Before the table and apart from it, since macOS may ask at once.

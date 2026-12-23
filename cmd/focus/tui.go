@@ -69,6 +69,12 @@ func (a *app) openTUI(session string) int {
 			return exitError
 		}
 	}
+	// The keymap is read once, here (US11.5). One with problems counts for
+	// nothing, and the Projects view says what they are.
+	keymap, keymapCheck := readKeymap(paths)
+	if len(keymapCheck.Problems) == 0 {
+		a.keymap = keymap
+	}
 	// The Projects view reads the config; a dispatch takes the one it last
 	// read.
 	cfgs := &lastConfig{}
@@ -86,7 +92,7 @@ func (a *app) openTUI(session string) int {
 			in := a.doctorConfig(paths.Config(), cfg, cfgErr, func(ctx context.Context, agent string) (bool, error) {
 				return core.HooksSeen(ctx, st, agent)
 			})
-			in.Notice = notice
+			in.Notice, in.Keymap = notice, keymapCheck
 			return core.Doctor(ctx, in)
 		},
 		HookOffers: a.hookOffers,
@@ -116,7 +122,7 @@ func (a *app) openTUI(session string) int {
 	})
 	err = a.runTUI(ctx, tui.RunOptions{
 		Options: tui.Options{Store: st, Views: tui.Views(projects, project, diffView),
-			KeyAction: actionLog(a.getenv(ActionLogEnv))},
+			Keymap: keymap, KeyAction: actionLog(a.getenv(ActionLogEnv))},
 		Background: poll,
 		PID:        os.Getpid(),
 		Terminal:   tui.DetectTerminal(a.getenv, os.Stdin, os.Stdout),

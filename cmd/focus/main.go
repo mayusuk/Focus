@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mayusuk/focus/internal/codehost"
+	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/ghcli"
 	"github.com/mayusuk/focus/internal/notify"
@@ -75,6 +76,9 @@ type app struct {
 	// whether the TUI's window is in front; the terminal package when nil.
 	notifier notify.Notifier
 	front    func(context.Context, terminal.WindowRef) (terminal.Placement, error)
+	// keymap is keymap.toml as the TUI read it at its start; nil when it has
+	// problems, and then nothing in it counts.
+	keymap *config.Keymap
 	// runTUI runs the TUI once its start-up checks pass; tui.Run when nil.
 	runTUI func(context.Context, tui.RunOptions) error
 }
