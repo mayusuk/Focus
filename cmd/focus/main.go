@@ -17,6 +17,7 @@ import (
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/ghcli"
 	"github.com/mayusuk/focus/internal/notify"
+	"github.com/mayusuk/focus/internal/process"
 	"github.com/mayusuk/focus/internal/terminal"
 	"github.com/mayusuk/focus/internal/tui"
 )
@@ -46,8 +47,11 @@ type app struct {
 	// it releases it; core.HoldDeadline of the agent's driver when zero.
 	holdDeadline time.Duration
 	// ppid is the parent process's ID, which a held hook watches to notice
-	// that the agent went away.
+	// that the agent went away, and from which the hook of a session started
+	// outside Focus looks for the agent.
 	ppid func() int
+	// processes is where that hook looks; the system's when nil.
+	processes process.Table
 	// focusBin is this focus binary's absolute path, which Focus's hooks
 	// run.
 	focusBin func() (string, error)
@@ -59,7 +63,8 @@ type app struct {
 	// doctor, and gh runs gh; the real commands when nil.
 	runCmd core.CommandRunner
 	gh     ghcli.Runner
-	// getenv reads the environment, for the TUI's start-up check of $TMUX.
+	// getenv reads the environment, for the TUI's start-up check of $TMUX, and
+	// for the terminal of a session started outside Focus.
 	getenv func(string) string
 	// terminal controls the terminal that [defaults] terminal names, for
 	// focus open; terminal.New when nil.

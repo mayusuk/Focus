@@ -118,6 +118,15 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **At most one start per agent is under way,** so workflows that share an agent start one after another, in later passes. Otherwise each would check an agent that just became unavailable, and each would report it. The cost is that a slow start, of up to 2 minutes, holds up the other workflows on its agent.
     - **At most one start per workflow and pass,** so a limit of 2 fills over two passes. Projects that share a workflow go in the config's order.
     - **When Focus closes, a start under way has 4 seconds to finish,** and is then cancelled. `Stop` returns within 5 seconds, whatever happens. A start cancelled before it had a worktree is a Failed session too.
+22. **Recording outside sessions (`outside-hooks`).** These came up while building `cmd/focus/outside.go`, `internal/core/outside.go` and `internal/process`.
+    - **The agent is the hook's first ancestor that isn't a shell,** whatever its name: an agent can run under node, or from a file named after its version. The tty that counts is the agent's own.
+    - **An agent that a script runs from a terminal tab is recorded,** as it has that tab's tty. That includes agent-loop's own runs when agent-loop itself was started in a tab: decision 6 leaves out only an agent with no tty, and the process table can't tell the two apart.
+    - **A session Focus first hears of in the middle of a turn is recorded at that event,** as when the hooks are installed while an agent works, and not only at a prompt.
+    - **After `/clear` or `/resume` the old row stays until the next prompt,** since no installed hook tells the new session ID before it. A late hook of the old conversation doesn't bring its row back.
+    - **At most three events are kept:** the turn's start, a limit it hit, and the latest event. The rules need no more, and an answered permission's input goes with its answer. No prompt is stored, not even the latest.
+    - **The summary isn't read at tool events,** though it is for Focus's own sessions. It changes with each message between two tools, which would reload the TUI all through a turn.
+    - **Claude Code's idle reminder doesn't replace the question** of a turn that has ended.
+    - **The log gets a line only when the row changes in sight, or something went wrong,** since these calls come from every agent on the Mac.
 
 ## Left out
 
