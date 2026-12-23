@@ -134,6 +134,15 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **Each overlay keeps a key that closes it,** since it takes every key while it is open. In the picker that is `picker-cancel`. In help, the key `help` must keep closes it, so `close-help` may lose all of its own.
     - **Problems are warnings in `focus doctor`,** which still exits 0: Focus works without the file.
     - **With a problem anywhere in the file, its `[attached]` doesn't count either,** and `config.toml`'s does.
+24. **Recording outside sessions (`outside-hooks`).** These came up while building `cmd/focus/outside.go`, `internal/core/outside.go` and `internal/process`.
+    - **The agent is the hook's first ancestor that isn't a shell,** whatever its name: an agent can run under node, or from a file named after its version. The tty that counts is the agent's own.
+    - **An agent that a script runs from a terminal tab is recorded,** as it has that tab's tty. That includes agent-loop's own runs when agent-loop itself was started in a tab: decision 6 leaves out only an agent with no tty, and the process table can't tell the two apart.
+    - **A session Focus first hears of in the middle of a turn is recorded at that event,** as when the hooks are installed while an agent works, and not only at a prompt.
+    - **After `/clear` or `/resume` the old row stays until the next prompt,** since no installed hook tells the new session ID before it. An exit before that prompt names the new ID, so an exit deletes the row of the agent's process, whatever session ID the row has. A late hook of the old conversation doesn't bring its row back.
+    - **At most three events are kept:** the turn's start, a limit it hit, and the latest event. The rules need no more, and an answered permission's input goes with its answer. No prompt is stored, not even the latest.
+    - **The summary isn't read at tool events,** though it is for Focus's own sessions. It changes with each message between two tools, which would reload the TUI all through a turn.
+    - **Claude Code's idle reminder doesn't replace the question** of a turn that has ended.
+    - **The log gets a line only when the row changes in sight, or something went wrong,** since these calls come from every agent on the Mac.
 25. **The release (`homebrew-release`).** These came up while building `packaging/`. The owner decided the first on issue #204.
     - **The workflows are in `packaging/workflows/`,** since agent-loop's app may not push files under `.github/workflows/`. The owner copies them there, and a unit test fails when the copies differ.
     - **The formula downloads an archive the workflow made,** not GitHub's own source archive, whose checksum GitHub doesn't promise to keep.

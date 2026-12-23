@@ -261,6 +261,25 @@ INSERT OR IGNORE INTO taken_tickets (project, repo, number, taken_at)
 	SELECT project, COALESCE(NULLIF(ticket_repo, ''), repo), ticket_number, created FROM sessions
 	WHERE ticket_number > 0 ORDER BY created;
 `,
+	// 11: what focus hook records of a session started outside Focus (Phase 4
+	// plan decisions 6 and 10): when its agent's process started, which with
+	// pid names one process; the terminal, whose app the terminal column names;
+	// where in git the folder is; what the session waits on, its latest
+	// output, and when its state last changed; and the few events its state is
+	// worked out from, which hold no more than the row shows.
+	`
+ALTER TABLE outside_sessions ADD COLUMN pid_started INTEGER;
+ALTER TABLE outside_sessions ADD COLUMN term_bundle_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE outside_sessions ADD COLUMN tty TEXT NOT NULL DEFAULT '';
+ALTER TABLE outside_sessions ADD COLUMN iterm_session TEXT NOT NULL DEFAULT '';
+ALTER TABLE outside_sessions ADD COLUMN worktree_path TEXT NOT NULL DEFAULT '';
+ALTER TABLE outside_sessions ADD COLUMN checkout_path TEXT NOT NULL DEFAULT '';
+ALTER TABLE outside_sessions ADD COLUMN branch TEXT NOT NULL DEFAULT '';
+ALTER TABLE outside_sessions ADD COLUMN waiting TEXT NOT NULL DEFAULT '';
+ALTER TABLE outside_sessions ADD COLUMN last_output TEXT NOT NULL DEFAULT '';
+ALTER TABLE outside_sessions ADD COLUMN state_since INTEGER;
+ALTER TABLE outside_sessions ADD COLUMN events TEXT NOT NULL DEFAULT '';
+`,
 }
 
 // SchemaVersion is the schema version this binary writes.
@@ -328,7 +347,7 @@ func (s *Store) migrate(ctx context.Context) error {
 // another process is opening the same new file. So useWAL retries until the
 // busy timeout has passed.
 func (s *Store) useWAL(ctx context.Context) error {
-	deadline := time.Now().Add(BusyTimeout)
+	deadline := time.Now().Add(s.busy)
 	for {
 		var mode string
 		err := s.db.QueryRowContext(ctx, `PRAGMA journal_mode = WAL`).Scan(&mode)

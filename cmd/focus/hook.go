@@ -75,8 +75,7 @@ type run struct {
 
 // session opens the store for the session id names, and reports false when
 // Focus has no such session: no id, no database, or no row. Then the hook
-// does nothing at all, as for an agent started outside Focus (plan
-// decision 8). Nothing is created: a missing database stays missing.
+// does nothing at all. Nothing is created: a missing database stays missing.
 func (a *app) session(id string) (*store.Store, config.Paths, store.Session, bool, error) {
 	if id == "" {
 		return nil, config.Paths{}, store.Session{}, false, nil
@@ -109,12 +108,12 @@ func (a *app) session(id string) (*store.Store, config.Paths, store.Session, boo
 //
 // A session's agent never changes, so a call for a session of another agent,
 // such as a codex the developer ran inside a Claude Code session, whose
-// environment it inherits, is logged and otherwise ignored.
+// environment it inherits, is logged and otherwise ignored. A call with no
+// session at all is from one started outside Focus (hookOutside).
 func (a *app) hookAgent(drv agent.AgentDriver) int {
 	id := os.Getenv(SessionEnv)
 	if id == "" {
-		// Outside Focus: exit at once, reading nothing and writing nothing.
-		return exitOK
+		return a.hookOutside(drv)
 	}
 	r := &run{a: a, start: a.now(), command: "hook " + drv.Name(), session: id}
 	st, paths, s, ok, err := a.session(id)
