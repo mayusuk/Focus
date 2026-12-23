@@ -385,6 +385,23 @@ func TestOutsideNeedsATerminal(t *testing.T) {
 	}
 }
 
+// TestOutsideWithoutATerminalLeavesTheDatabaseAlone: an agent with no terminal
+// is never recorded, so its hooks don't even open the database. A damaged one
+// shows it: opening it would log an error.
+func TestOutsideWithoutATerminalLeavesTheDatabaseAlone(t *testing.T) {
+	for _, agentName := range []string{"claude", "codex"} {
+		o := newOutside(t, agentName)
+		notADatabase(t, o.h)
+		o.tree[agentPID] = process.Process{PPID: 1, Name: agentName, Started: agentStarted}
+		for _, f := range []string{"user-prompt-submit.json", "permission-request-bash.json", "stop.json"} {
+			o.call(o.recorded(f, nil))
+		}
+		if log := o.h.logLines(); len(log) != 0 {
+			t.Errorf("%s: log %q, want nothing", agentName, log)
+		}
+	}
+}
+
 // TestOutsideProcessUnknownKeepsTheRow: once a session is recorded, a look-up
 // that fails doesn't lose its state.
 func TestOutsideProcessUnknownKeepsTheRow(t *testing.T) {

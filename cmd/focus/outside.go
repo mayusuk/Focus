@@ -66,20 +66,28 @@ func (a *app) recordOutside(r *run, paths config.Paths, drv agent.AgentDriver) (
 		return core.OutsideResult{}, err
 	}
 	r.session, r.event = e.AgentSessionID, e.Hook
+	table := a.processes
+	if table == nil {
+		table = process.System{}
+	}
+	// Looked up before the store is opened: an agent with no terminal is never
+	// recorded (Phase 4 plan decision 6), and opening the database costs it far
+	// more than this look-up. A look-up that failed is Record's to judge, as
+	// the session may have its row already.
+	proc, procErr := process.Agent(table, a.ppid())
+	if procErr == nil && proc.TTY == 0 {
+		return core.OutsideResult{}, nil
+	}
 	ctx := context.Background()
 	st, err := store.OpenWaiting(ctx, paths.DB(), outsideBusy)
 	if err != nil {
 		return core.OutsideResult{}, fmt.Errorf("open the store: %w", err)
 	}
 	defer st.Close()
-	table := a.processes
-	if table == nil {
-		table = process.System{}
-	}
 	o := &core.Outside{
 		Store:   st,
 		Drivers: core.Drivers{drv.Name(): drv},
-		Agent:   func() (process.Process, error) { return process.Agent(table, a.ppid()) },
+		Agent:   func() (process.Process, error) { return proc, procErr },
 		Terminal: func(p process.Process) (core.OutsideTerminal, error) {
 			tty, err := table.TTYName(p.TTY)
 			if err != nil {
