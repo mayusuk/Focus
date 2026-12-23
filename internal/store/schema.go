@@ -244,6 +244,23 @@ UPDATE sessions SET wait_key = json_object('state', state, 'reason', reason, 'at
 	WHERE state IN ('blocked', 'failed');
 UPDATE sessions SET notified_key = wait_key;
 `,
+	// 10: sessions a workflow starts (Phase 4 plan decisions 13 and 15): the
+	// workflow's name, and the tickets that were ever dispatched, which outlive
+	// their sessions, starting with the tickets of the sessions there are.
+	// GitHub's repo names compare without letter case.
+	`
+ALTER TABLE sessions ADD COLUMN workflow TEXT NOT NULL DEFAULT '';
+CREATE TABLE taken_tickets (
+	project  TEXT NOT NULL,
+	repo     TEXT NOT NULL COLLATE NOCASE,
+	number   INTEGER NOT NULL,
+	taken_at INTEGER NOT NULL,
+	PRIMARY KEY (project, repo, number)
+);
+INSERT OR IGNORE INTO taken_tickets (project, repo, number, taken_at)
+	SELECT project, COALESCE(NULLIF(ticket_repo, ''), repo), ticket_number, created FROM sessions
+	WHERE ticket_number > 0 ORDER BY created;
+`,
 }
 
 // SchemaVersion is the schema version this binary writes.

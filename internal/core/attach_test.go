@@ -57,10 +57,10 @@ func newAttachFixture(t *testing.T) (*steerFixture, *attachHost) {
 	return f, h
 }
 
-// TestAttachReleasesHeldRequestsFirst: Attach releases every request the
+// testAttachReleasesHeldRequestsFirst: Attach releases every request the
 // session holds before it calls the host's Attach (K7), so the agent's own
 // dialog is what the developer sees.
-func TestAttachReleasesHeldRequestsFirst(t *testing.T) {
+func testAttachReleasesHeldRequestsFirst(t *testing.T) {
 	f, h := newAttachFixture(t)
 	if err := f.d.Attach(ctx, f.id); err != nil {
 		t.Fatalf("Attach: %v", err)
@@ -87,8 +87,8 @@ func TestAttachReleasesHeldRequestsFirst(t *testing.T) {
 	}
 }
 
-// TestAttachWithNothingHeld attaches without writing an event.
-func TestAttachWithNothingHeld(t *testing.T) {
+// testAttachWithNothingHeld attaches without writing an event.
+func testAttachWithNothingHeld(t *testing.T) {
 	f := newSteerFixture(t)
 	h := &attachHost{st: f.st}
 	f.d.Host = h
@@ -106,8 +106,8 @@ func TestAttachWithNothingHeld(t *testing.T) {
 	f.wantStatus(question)
 }
 
-// TestAttachReturnsTheHostsError passes on what ended the attach.
-func TestAttachReturnsTheHostsError(t *testing.T) {
+// testAttachReturnsTheHostsError passes on what ended the attach.
+func testAttachReturnsTheHostsError(t *testing.T) {
 	f, h := newAttachFixture(t)
 	h.attachErr = errors.New("tmux attach -t fs-1: exit status 1")
 	if err := f.d.Attach(ctx, f.id); err == nil || !strings.Contains(err.Error(), "exit status 1") {
@@ -115,10 +115,10 @@ func TestAttachReturnsTheHostsError(t *testing.T) {
 	}
 }
 
-// TestAttachRefusals: an attach to a session Focus can't reach, or whose
+// testAttachRefusals: an attach to a session Focus can't reach, or whose
 // pane has died, is refused with the reason, releases nothing and never
 // reaches the host's Attach.
-func TestAttachRefusals(t *testing.T) {
+func testAttachRefusals(t *testing.T) {
 	cases := []struct {
 		name   string
 		change func(s *store.Session)
@@ -167,8 +167,8 @@ func TestAttachRefusals(t *testing.T) {
 	}
 }
 
-// TestCheckAttach returns the session when it can be attached to.
-func TestCheckAttach(t *testing.T) {
+// testCheckAttach returns the session when it can be attached to.
+func testCheckAttach(t *testing.T) {
 	f, _ := newAttachFixture(t)
 	s, err := f.d.CheckAttach(ctx, f.id)
 	if err != nil {

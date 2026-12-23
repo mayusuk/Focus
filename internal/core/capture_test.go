@@ -24,11 +24,11 @@ func (h *captureHost) Capture(t host.Target, lines int) (string, error) {
 	return "output of " + string(t), h.err
 }
 
-// TestCapture: Capture reads a reachable session's pane, and refuses one
+// testCapture: Capture reads a reachable session's pane, and refuses one
 // on another host, one started outside Focus and one with no pane, without
 // reading Focus's tmux server.
-func TestCapture(t *testing.T) {
-	base := store.Session{ID: "s1", Host: config.Host, Origin: store.OriginFocus, TmuxTarget: "focus-s1"}
+func testCapture(t *testing.T) {
+	base := store.Session{ID: "s1", Host: config.Host, Origin: sessionOrigin, TmuxTarget: "focus-s1"}
 	cases := []struct {
 		name   string
 		change func(s *store.Session)

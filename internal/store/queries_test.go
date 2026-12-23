@@ -16,7 +16,7 @@ func fullSession() Session {
 	return Session{
 		ID: "f-1", Project: "focus", RepoPath: "/src/focus", Repo: "mayusuk/focus", TicketRepo: "mayusuk/specs",
 		TicketNumber: 40, TicketTitle: "SQLite store", GroupID: "g-1",
-		Agent: "claude", Model: "opus", AgentSessionID: "a-1", Origin: OriginFocus,
+		Agent: "claude", Model: "opus", AgentSessionID: "a-1", Origin: OriginWorkflow, Workflow: "ship",
 		Host: "tmux", TmuxTarget: "focus:1", WorktreePath: "/wt/focus/pr-40", Branch: "pr-40", BaseBranch: "main",
 		State: "working", Reason: "mid-turn", StateSince: t0.Add(-30 * time.Minute), LastOutput: "running tests", Summary: "builds the store",
 		PromptMark: PromptMark{At: t0.Add(-time.Minute), PushedHead: "abc", LocalHead: "def"},
@@ -1047,10 +1047,16 @@ func TestAppendAgentEvent(t *testing.T) {
 }
 
 func TestAgentEventSeen(t *testing.T) {
+	for _, origin := range []string{OriginFocus, OriginWorkflow} {
+		t.Run(origin, func(t *testing.T) { testAgentEventSeen(t, origin) })
+	}
+}
+
+func testAgentEventSeen(t *testing.T, origin string) {
 	ctx := context.Background()
 	s := newStore(t)
 	for _, ss := range []Session{
-		{ID: "cx", Project: "p", Agent: "codex"},
+		{ID: "cx", Project: "p", Agent: "codex", Origin: origin},
 		{ID: "cl", Project: "p", Agent: "claude"},
 		{ID: "out", Project: "p", Agent: "codex", Origin: "outside"},
 	} {
