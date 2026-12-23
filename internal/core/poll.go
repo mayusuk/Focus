@@ -651,8 +651,10 @@ func checksJSON(b []byte) []byte {
 // and those the last pass found there, so a session whose window just
 // closed (or closed while the machine slept) leaves Working. With Alerts, it
 // also recomputes the sessions in a wait nobody has dealt with, such as one
-// whose hook was killed during the finish check, so they notify. Last, it drops
-// the outside sessions that ended without a word.
+// whose hook was killed during the finish check, so they notify. Then it drops
+// the outside sessions that ended without a word, and last notifies about the
+// waits of the others that nobody has dealt with. The drop comes first so that
+// nobody is notified about a session whose agent is gone.
 func (p *Poller) pollTime(ctx context.Context) error {
 	return errors.Join(p.pollWindows(ctx), p.dropEnded(ctx), p.notifyOutside(ctx))
 }
