@@ -227,6 +227,79 @@ func TestReleaseNeverPrintsTheToken(t *testing.T) {
 	}
 }
 
+// The release refuses a commit that isn't on main before it runs anything
+// from that commit, which could otherwise make the check pass and then reach
+// the tokens of the release job.
+func TestReleaseChecksForMainBeforeItRunsTheCommit(t *testing.T) {
+	check := readWorkflow(t, "release.yml").Jobs["check"]
+	if len(check.Steps) < 3 || !strings.HasPrefix(check.Steps[0].Uses, "actions/checkout@") {
+		t.Fatalf("the check job doesn't start with a checkout: %+v", check.Steps)
+	}
+	onMain, rest := check.Steps[1], check.Steps[2:]
+	if onMain.If != "" || !strings.Contains(onMain.Run, "git merge-base --is-ancestor") {
+		t.Fatalf("the step after the checkout doesn't check for main: %+v", onMain)
+	}
+
+	// The tagged commit's script makes that commit look like main.
+	const hostile = "#!/bin/sh\ntouch ran\ngit update-ref refs/remotes/origin/main HEAD\n"
+	for name, tc := range map[string]struct {
+		main string // where main is
+		tag  string // a tag on the tagged commit beside the release's
+		want bool
+	}{
+		"on main":                       {main: "HEAD", want: true},
+		"behind main":                   {main: "later", want: true},
+		"off main":                      {main: "HEAD~1"},
+		"off main, a tag named as main": {main: "HEAD~1", tag: "origin/main"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			git(t, dir, "init", "--quiet")
+			git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "reviewed")
+			path := filepath.Join(dir, "packaging/homebrew/render-formula.sh")
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(hostile), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			git(t, dir, "add", ".")
+			git(t, dir, "commit", "--quiet", "-m", "tagged")
+			tagged := git(t, dir, "rev-parse", "HEAD")
+			git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "later")
+			git(t, dir, "branch", "later")
+			git(t, dir, "checkout", "--quiet", "--detach", tagged)
+			git(t, dir, "update-ref", "refs/remotes/origin/main", tc.main)
+			if tc.tag != "" {
+				git(t, dir, "tag", tc.tag)
+			}
+
+			// GitHub runs a step with bash -e.
+			cmd := exec.Command("bash", "-e", "-c", onMain.Run)
+			cmd.Dir = dir
+			cmd.Env = append(append(os.Environ(), gitEnv()...), "GITHUB_REF_NAME=v9.9.9")
+			out, err := cmd.CombinedOutput()
+			if got := err == nil; got != tc.want {
+				t.Errorf("passed: %v, want %v: %v\n%s", got, tc.want, err, out)
+			}
+			if !tc.want && !strings.Contains(string(out), "::error::v9.9.9 is not on main") {
+				t.Errorf("output = %q", out)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "ran")); err == nil {
+				t.Error("the step ran a script of the tagged commit")
+			}
+		})
+	}
+
+	var version bool
+	for _, step := range rest {
+		version = version || strings.Contains(step.Run, `render-formula.sh --version "$GITHUB_REF_NAME"`)
+	}
+	if !version {
+		t.Error("no later step checks that the tag is a version")
+	}
+}
+
 // Only the job that makes the release may write, and only to contents. The
 // job that runs the tests can't.
 func TestWorkflowPermissions(t *testing.T) {

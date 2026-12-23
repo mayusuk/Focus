@@ -32,13 +32,18 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Check that the tag is a version, on main
+      # Before anything from the checkout runs: until then the commit may be
+      # one nobody reviewed, and its scripts could change what git sees here.
+      # The full name of main, since a tag origin/main would win over the short.
+      - name: Check that the tag is on main
         run: |
-          packaging/homebrew/render-formula.sh --version "$GITHUB_REF_NAME"
-          if ! git merge-base --is-ancestor HEAD origin/main; then
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
             echo "::error::$GITHUB_REF_NAME is not on main. Tag a commit that is."
             exit 1
           fi
+
+      - name: Check that the tag is a version
+        run: packaging/homebrew/render-formula.sh --version "$GITHUB_REF_NAME"
 
       - uses: actions/setup-go@v5
         with:
