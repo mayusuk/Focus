@@ -461,7 +461,8 @@ func (c agentCheck) usable() bool {
 // runs out is a warning row.
 //
 // A developer may use one agent only, so an agent that isn't installed is a
-// warning when another is usable, and missing when none is.
+// warning when another is usable, and missing when none is. So are the hooks
+// missing from an agent that no project uses (hookProblems).
 func (d *doctor) agents(ctx context.Context) error {
 	var found []agentCheck
 	for _, drv := range d.cfg.Agents {
@@ -525,7 +526,7 @@ func (d *doctor) agentRows(ctx context.Context, c agentCheck, all []agentCheck) 
 	}
 	d.agentRow(c.label, c.byArea[agent.AreaInstall], detail, notice)
 	d.agentRow(c.label+" login", c.byArea[agent.AreaLogin], "logged in", notice)
-	d.agentRow(c.label+CheckHooksSuffix, c.byArea[agent.AreaHooks], "Focus's hooks are in place and run this focus", notice)
+	d.agentRow(c.label+CheckHooksSuffix, d.hookProblems(c, all), "Focus's hooks are in place and run this focus", notice)
 	// Until the hooks are in place, there is nothing to trust.
 	if step := trustStep(c.drv); step != "" && c.status.HooksInstalled {
 		if err := d.trust(ctx, c, step); err != nil {
@@ -538,6 +539,37 @@ func (d *doctor) agentRows(ctx context.Context, c agentCheck, all []agentCheck) 
 		}
 	}
 	return nil
+}
+
+// hookProblems are what is wrong with Focus's hooks in the agent. They are only
+// warnings when no project uses the agent and another one is ready, hooks and
+// all: the developer may never want them there, so the TUI doesn't bring them
+// up at every start.
+func (d *doctor) hookProblems(c agentCheck, all []agentCheck) []agent.Problem {
+	ps := c.byArea[agent.AreaHooks]
+	ready := slices.ContainsFunc(all, func(o agentCheck) bool {
+		return o.drv.Name() != c.drv.Name() && o.usable() && o.status.HooksInstalled
+	})
+	if !ready || !c.usable() || d.agentUsed(c.drv.Name()) {
+		return ps
+	}
+	ps = slices.Clone(ps)
+	for i := range ps {
+		ps[i].Warning = true
+		ps[i].Message += "; no project uses " + c.label
+	}
+	return ps
+}
+
+// agentUsed reports whether the config's default or any project names the
+// agent. Without a config that loaded, Focus can't tell, so it counts as used.
+func (d *doctor) agentUsed(name string) bool {
+	cfg := d.cfg.Config
+	if cfg == nil || d.cfg.ConfigErr != nil {
+		return true
+	}
+	return cfg.Defaults.Agent == name ||
+		slices.ContainsFunc(cfg.Projects, func(p config.Project) bool { return p.Agent == name })
 }
 
 // trust is the row for whether the developer has trusted Focus's hooks in the
