@@ -48,7 +48,8 @@
 //	crash <code>      exits with the code (1 to 255) and no SessionEnd
 //	exit              SessionEnd, then exits 0
 //	commit            adds a line to fakeagent.txt and commits everything,
-//	                  as a Bash tool call
+//	                  as a Bash tool call; the message names the session, so
+//	                  no two sessions make the same commit
 //	push              git push --set-upstream origin HEAD, as a Bash call
 //	done              runs `focus done` as a Bash call: FAKEAGENT_FOCUS
 //	                  names the focus binary, or else focus on PATH

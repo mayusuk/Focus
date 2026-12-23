@@ -225,7 +225,7 @@ func TestArchivedPage(t *testing.T) {
 	p.typeText("version")
 	p.keys("enter")
 	waitSelected(p, v, "session:olddone")
-	if text := peekText(p); !strings.Contains(text, "#9 Print the version") || !strings.Contains(strings.Join(strings.Fields(text), " "), ArchivedText) {
+	if text := peekText(p); !strings.Contains(text, "#9 Print the version") || !strings.Contains(strings.Join(strings.Fields(text), " "), byDefault(Project, ArchivedText)) {
 		t.Errorf("the panel:\n%s", text)
 	}
 	p.look(func(m *Model) {
@@ -498,9 +498,9 @@ func TestMessagesAt80Columns(t *testing.T) {
 	}{
 		"a merge":    {merged(18), "#18 Done: c cleans up"},
 		"two merges": {merged(18, 19), "2 Done: c cleans up"},
-		"uncommitted": {func(m *Model) { m.Inform(removal{name: "#20"}.uncommitted(kept)) },
+		"uncommitted": {func(m *Model) { m.Inform(removal{name: "#20"}.uncommitted(m.keys(), kept)) },
 			"Kept #20: A archives"},
-		"uncommitted, clean up": {func(m *Model) { m.Inform(removal{name: "#20", clean: true}.uncommitted(kept)) },
+		"uncommitted, clean up": {func(m *Model) { m.Inform(removal{name: "#20", clean: true}.uncommitted(m.keys(), kept)) },
 			"Kept #20: 3 uncommit"},
 	} {
 		t.Run(name, func(t *testing.T) {

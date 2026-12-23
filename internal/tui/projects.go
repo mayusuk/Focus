@@ -61,6 +61,8 @@ type ProjectsView struct {
 	opts  ProjectsOptions
 	list  *List
 	panes []*Pane
+	// keys names the keys in the view's texts.
+	keys Keys
 
 	// What the view knows, changed only on the UI goroutine.
 	cfgRead bool
@@ -124,6 +126,15 @@ func Views(projects *ProjectsView, project *ProjectView, diff *DiffView) []View 
 		}
 	}
 	return out
+}
+
+// SetKeys implements KeyNamer.
+func (v *ProjectsView) SetKeys(k Keys) { v.keys = k }
+
+// text is a text of the view's, with the keys of the actions it names
+// (Keys.Text).
+func (v *ProjectsView) text(format string, args ...any) string {
+	return v.keys.Text(Projects, format, args...)
 }
 
 func (v *ProjectsView) ID() ViewID     { return Projects }
@@ -297,7 +308,7 @@ func (v *ProjectsView) Receive(m *Model, msg tea.Msg) tea.Cmd {
 		if m.Mode() != Normal || m.Overlay() != nil || m.Current().ID() != Projects {
 			// Finding the agents took a moment, and the developer went on to
 			// something else: a question now would take their typing.
-			m.Inform("Press H in the Projects view to add Focus's hooks")
+			m.Inform(v.text("Press {hooks-install} in the Projects view to add Focus's hooks"))
 			return nil
 		}
 		return v.askHooks(m, msg.offers, make([]bool, len(msg.offers)), 0)
@@ -457,7 +468,7 @@ func (v *ProjectsView) hooksMissing() bool {
 func (v *ProjectsView) openProject(m *Model) tea.Cmd {
 	r, ok := v.list.Selected()
 	if !ok {
-		m.Inform("There is no project to open yet: press e to add one")
+		m.Inform(v.text("There is no project to open yet: press {edit-config} to add one"))
 		return nil
 	}
 	v.hookNotes, v.showWarnings = nil, false
@@ -676,7 +687,7 @@ func (v *ProjectsView) problemLines(ps []core.Check, width int) []string {
 			lines = append(lines, wrapItem("  ", styles.muted.Render("fix: ")+c.Fix, width)...)
 		}
 		if strings.HasSuffix(c.Name, core.CheckHooksSuffix) && c.Status == core.CheckMissing && v.opts.HookOffers != nil {
-			lines = append(lines, wrapItem("  ", styles.muted.Render("or press ")+"H"+styles.muted.Render(" to add them now"), width)...)
+			lines = append(lines, wrapItem("  ", styles.muted.Render("or press ")+v.keys.Label(Projects, "hooks-install")+styles.muted.Render(" to add them now"), width)...)
 		}
 	}
 	return lines
@@ -701,14 +712,14 @@ func (v *ProjectsView) configErrorLines(width int) []string {
 		lines = append(lines, wrapItem(styles.failure.Render("✗")+" ", v.cfgErr.Error(), width)...)
 	}
 	lines = append(lines, "")
-	lines = append(lines, wrapItem("", "Press e to fix it in your editor ("+v.editorName()+"). Focus reads it again when you quit the editor.", width)...)
+	lines = append(lines, wrapItem("", v.text("Press {edit-config} to fix it in your editor (%s). Focus reads it again when you quit the editor.", v.editorName()), width)...)
 	return lines
 }
 
 func (v *ProjectsView) noProjectLines(width int) []string {
 	if v.list.Len() > 0 {
 		// Leave the room to the sessions of the projects taken out.
-		return wrapItem("", "No projects in "+v.ConfigFile()+". Press e to add one in your editor ("+v.editorName()+").", width)
+		return wrapItem("", v.text("No projects in %s. Press {edit-config} to add one in your editor (%s).", v.ConfigFile(), v.editorName()), width)
 	}
 	lines := wrapItem("", "No projects yet. Add one to "+v.ConfigFile()+", such as:", width)
 	lines = append(lines, "")
@@ -716,7 +727,7 @@ func (v *ProjectsView) noProjectLines(width int) []string {
 		lines = append(lines, "  "+l)
 	}
 	lines = append(lines, "")
-	lines = append(lines, wrapItem("", "Press e to open it in your editor ("+v.editorName()+"). Once you save and quit, the project shows here with its counts.", width)...)
+	lines = append(lines, wrapItem("", v.text("Press {edit-config} to open it in your editor (%s). Once you save and quit, the project shows here with its counts.", v.editorName()), width)...)
 	return lines
 }
 

@@ -27,10 +27,10 @@ const (
 	StartInNewWorktreeQuestion = "%s never got a worktree. Make one and start the agent in it with its first prompt? [y/N] "
 )
 
-// The panel's texts about resuming.
+// The panel's texts about resuming; Keys.Text fills in the keys.
 const (
 	// ResumeText is under what a Stopped or Failed session shows.
-	ResumeText = "u resumes it, with a prompt if you type one."
+	ResumeText = "{resume} resumes it, with a prompt if you type one."
 	// ResumingText is all the panel shows while a resume runs, since the old
 	// agent's output no longer counts.
 	ResumingText = "Resuming it…"
@@ -48,7 +48,7 @@ type resumeDone struct {
 // any, and Esc resumes nothing.
 func (v *ProjectView) resume(m *Model) tea.Cmd {
 	r, ok := v.target(m, "resume")
-	if !ok || refuse(m, "resume", r) || !v.canSteer(m) {
+	if !ok || v.refuse(m, "resume", r) || !v.canSteer(m) {
 		return nil
 	}
 	id, name := r.sd.session.ID, label(r.sd.session)
@@ -117,12 +117,12 @@ func (v *ProjectView) receiveResume(m *Model, msg resumeDone) tea.Cmd {
 		m.Inform("Resumed " + msg.name)
 	case errors.Is(msg.err, core.ErrNoConversation) && !msg.opts.StartOver:
 		if !v.stillOn(m, msg.id) {
-			m.Inform(fmt.Sprintf("Nothing resumed: Focus can't continue %s's conversation. u on it asks to start over.", msg.name))
+			m.Inform(v.text("Nothing resumed: Focus can't continue %s's conversation. {resume} on it asks to start over.", msg.name))
 			break
 		}
 		cmds = append(cmds, v.askStartOver(m, msg))
 	case errors.Is(msg.err, core.ErrPromptNotSent):
-		m.Fail(fmt.Sprintf("Resumed %s without your text, which its agent doesn't take when it resumes: r replies to it", msg.name))
+		m.Fail(v.text("Resumed %s without your text, which its agent doesn't take when it resumes: {reply} replies to it", msg.name))
 	default:
 		m.Fail(fmt.Sprintf("Couldn't resume %s: %v", msg.name, msg.err))
 	}
