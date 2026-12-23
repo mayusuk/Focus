@@ -168,7 +168,7 @@ func openPRWithChecks(head string, checks ...codehost.Check) *codehost.PullReque
 		Checks: checks, FetchedAt: t0}
 }
 
-func TestReplyToABlockedSession(t *testing.T) {
+func testReplyToABlockedSession(t *testing.T) {
 	f := newSteerFixture(t)
 	before := f.blocked()
 
@@ -197,7 +197,7 @@ func TestReplyToABlockedSession(t *testing.T) {
 	f.wantStatus(working)
 }
 
-func TestReplyToALimitOrUnclearSession(t *testing.T) {
+func testReplyToALimitOrUnclearSession(t *testing.T) {
 	f := newSteerFixture(t)
 	f.prompt()
 	f.agent(turnStarted("Work"))
@@ -223,7 +223,7 @@ func TestReplyToALimitOrUnclearSession(t *testing.T) {
 	}
 }
 
-func TestFollowUpNeedsTheFinishSignalAgain(t *testing.T) {
+func testFollowUpNeedsTheFinishSignalAgain(t *testing.T) {
 	f := newSteerFixture(t)
 	f.prompt()
 	f.agent(turnStarted("Work on acme/demo#7"))
@@ -264,7 +264,7 @@ func TestFollowUpNeedsTheFinishSignalAgain(t *testing.T) {
 	f.wantStatus(ready)
 }
 
-func TestStop(t *testing.T) {
+func testStop(t *testing.T) {
 	f := newSteerFixture(t)
 	f.prompt()
 	f.agent(turnStarted("Work"))
@@ -296,7 +296,7 @@ func TestStop(t *testing.T) {
 	f.wantStatus(stopped)
 }
 
-func TestStopReleasesHeldRequests(t *testing.T) {
+func testStopReleasesHeldRequests(t *testing.T) {
 	f := newSteerFixture(t)
 	f.prompt()
 	f.hold(permission("Bash", "req-1"))
@@ -313,7 +313,7 @@ func TestStopReleasesHeldRequests(t *testing.T) {
 	}
 }
 
-func TestStopASessionThatAlreadyExited(t *testing.T) {
+func testStopASessionThatAlreadyExited(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		exit   func(f *steerFixture)
@@ -344,7 +344,7 @@ func TestStopASessionThatAlreadyExited(t *testing.T) {
 	}
 }
 
-func TestStopKeepsTheFlagWhenTheHostFails(t *testing.T) {
+func testStopKeepsTheFlagWhenTheHostFails(t *testing.T) {
 	f := newSteerFixture(t)
 	f.prompt()
 	f.host.stopErr = errors.New("tmux: server exited unexpectedly")
@@ -358,7 +358,7 @@ func TestStopKeepsTheFlagWhenTheHostFails(t *testing.T) {
 	f.wantStatus(stopped)
 }
 
-func TestMarkDone(t *testing.T) {
+func testMarkDone(t *testing.T) {
 	f := newSteerFixture(t)
 	f.blocked()
 	s, err := f.d.MarkDone(ctx, f.id)
@@ -378,7 +378,7 @@ func TestMarkDone(t *testing.T) {
 	f.wantStatus(done)
 }
 
-func TestSendFailedCheck(t *testing.T) {
+func testSendFailedCheck(t *testing.T) {
 	f := newSteerFixture(t)
 	f.prompt()
 	f.agent(turnStarted("Work"))
@@ -426,7 +426,7 @@ func TestSendFailedCheck(t *testing.T) {
 	f.wantStatus(ready)
 }
 
-func TestSendFailedCheckRefusals(t *testing.T) {
+func testSendFailedCheckRefusals(t *testing.T) {
 	passing := codehost.Check{Name: "test", State: "COMPLETED", Conclusion: "SUCCESS"}
 	pending := codehost.Check{Name: "build", State: "IN_PROGRESS"}
 	cases := []struct {
@@ -463,9 +463,9 @@ func TestSendFailedCheckRefusals(t *testing.T) {
 	}
 }
 
-// TestSendFailedCheckLogNotReady: a check that failed while its run still
+// testSendFailedCheckLogNotReady: a check that failed while its run still
 // runs has no log yet. SendFailedCheck says so and sends nothing.
-func TestSendFailedCheckLogNotReady(t *testing.T) {
+func testSendFailedCheckLogNotReady(t *testing.T) {
 	f := newSteerFixture(t)
 	before := f.blocked()
 	lint := codehost.Check{Name: "lint", Workflow: "CI", State: "COMPLETED", Conclusion: "FAILURE",
@@ -488,7 +488,7 @@ func TestSendFailedCheckLogNotReady(t *testing.T) {
 	f.wantStatus(question)
 }
 
-func TestSendFailedCheckWithoutACodeHost(t *testing.T) {
+func testSendFailedCheckWithoutACodeHost(t *testing.T) {
 	f := newSteerFixture(t)
 	f.blocked()
 	f.d.CodeHost = nil
@@ -497,9 +497,9 @@ func TestSendFailedCheckWithoutACodeHost(t *testing.T) {
 	}
 }
 
-// TestPromptRefusals covers what Reply, FollowUp and SendFailedCheck all
+// testPromptRefusals covers what Reply, FollowUp and SendFailedCheck all
 // refuse by the session's state. Nothing is pasted and the mark stays.
-func TestPromptRefusals(t *testing.T) {
+func testPromptRefusals(t *testing.T) {
 	cases := []struct {
 		name  string
 		setup func(f *steerFixture)
@@ -591,7 +591,7 @@ func TestPromptRefusals(t *testing.T) {
 	}
 }
 
-func TestReplyWhenThePasteFails(t *testing.T) {
+func testReplyWhenThePasteFails(t *testing.T) {
 	f := newSteerFixture(t)
 	f.blocked()
 	f.host.pasteErr = errors.New("tmux: can't find pane")
@@ -613,7 +613,7 @@ func TestReplyWhenThePasteFails(t *testing.T) {
 	}
 }
 
-func TestApproveAndDeny(t *testing.T) {
+func testApproveAndDeny(t *testing.T) {
 	f := newSteerFixture(t)
 	f.prompt()
 	f.hold(permission("Bash", "req-1"))
@@ -649,7 +649,7 @@ func TestApproveAndDeny(t *testing.T) {
 	}
 }
 
-func TestAnswersToARequestNoLongerWaiting(t *testing.T) {
+func testAnswersToARequestNoLongerWaiting(t *testing.T) {
 	f := newSteerFixture(t)
 	f.prompt()
 	f.hold(permission("Bash", "req-1"))

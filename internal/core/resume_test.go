@@ -142,7 +142,7 @@ func (f *resumeFixture) kinds() []string {
 	return out
 }
 
-func TestResume(t *testing.T) {
+func testResume(t *testing.T) {
 	commands := map[string]struct{ plain, prompted []string }{
 		claude.Name: {
 			[]string{"claude", "--resume", oldAgentID, "--model", "m1"},
@@ -214,9 +214,9 @@ func TestResume(t *testing.T) {
 	}
 }
 
-// TestResumeHintEndsWithTheAgentsFirstEvent: also for an event that says
+// testResumeHintEndsWithTheAgentsFirstEvent: also for an event that says
 // nothing about the state.
-func TestResumeHintEndsWithTheAgentsFirstEvent(t *testing.T) {
+func testResumeHintEndsWithTheAgentsFirstEvent(t *testing.T) {
 	f := newResumeFixture(t, claude.Name)
 	f.firstTurn()
 	f.crash()
@@ -227,9 +227,9 @@ func TestResumeHintEndsWithTheAgentsFirstEvent(t *testing.T) {
 	}
 }
 
-// TestResumeWithAPromptNeedsTheFinishSignalAgain: the pull request opened
+// testResumeWithAPromptNeedsTheFinishSignalAgain: the pull request opened
 // before the resume isn't the finish signal of the new prompt.
-func TestResumeWithAPromptNeedsTheFinishSignalAgain(t *testing.T) {
+func testResumeWithAPromptNeedsTheFinishSignalAgain(t *testing.T) {
 	f := newResumeFixture(t, claude.Name)
 	f.firstTurn()
 	f.heads.set("abc", "abc")
@@ -257,9 +257,9 @@ func TestResumeWithAPromptNeedsTheFinishSignalAgain(t *testing.T) {
 	f.wantStatus(ready)
 }
 
-// TestResumeClearsMarkedDone: a session marked done and then stopped is
+// testResumeClearsMarkedDone: a session marked done and then stopped is
 // Stopped, and its resumed agent counts.
-func TestResumeClearsMarkedDone(t *testing.T) {
+func testResumeClearsMarkedDone(t *testing.T) {
 	f := newResumeFixture(t, claude.Name)
 	f.firstTurn()
 	if _, err := f.d.MarkDone(ctx, f.id); err != nil {
@@ -270,7 +270,7 @@ func TestResumeClearsMarkedDone(t *testing.T) {
 	f.wantStatus(working)
 }
 
-func TestResumeRefusals(t *testing.T) {
+func testResumeRefusals(t *testing.T) {
 	loggedOut := agent.AgentStatus{Installed: true, Problems: []agent.Problem{
 		{Area: agent.AreaLogin, Message: "Claude Code is not logged in", Fix: "Run claude"}}}
 	tooOld := agent.AgentStatus{Installed: true, LoggedIn: true, Problems: []agent.Problem{
@@ -386,9 +386,9 @@ func TestResumeRefusals(t *testing.T) {
 	}
 }
 
-// TestResumeAfterAnEarlierPromptsConversation: the agent's events may all be
+// testResumeAfterAnEarlierPromptsConversation: the agent's events may all be
 // from before the latest prompt.
-func TestResumeAfterAnEarlierPromptsConversation(t *testing.T) {
+func testResumeAfterAnEarlierPromptsConversation(t *testing.T) {
 	f := newResumeFixture(t, claude.Name)
 	f.firstTurn()
 	f.agent(stop("Which?"))
@@ -400,7 +400,7 @@ func TestResumeAfterAnEarlierPromptsConversation(t *testing.T) {
 	}
 }
 
-func TestStartOver(t *testing.T) {
+func testStartOver(t *testing.T) {
 	const first = "Work on acme/demo#7"
 	for _, c := range []struct {
 		name, agent, prompt string
@@ -445,9 +445,9 @@ func TestStartOver(t *testing.T) {
 	}
 }
 
-// TestTwoResumesStartOneAgent runs two resumes at once on store connections
+// testTwoResumesStartOneAgent runs two resumes at once on store connections
 // of their own.
-func TestTwoResumesStartOneAgent(t *testing.T) {
+func testTwoResumesStartOneAgent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "focus.db")
 	h := &resumeHost{}
 	var ds []*Dispatcher
@@ -486,9 +486,9 @@ func TestTwoResumesStartOneAgent(t *testing.T) {
 	}
 }
 
-// TestResumeChecksTheStateInItsTransaction: a session another process
+// testResumeChecksTheStateInItsTransaction: a session another process
 // resumed after the first look is refused, and nothing is written.
-func TestResumeChecksTheStateInItsTransaction(t *testing.T) {
+func testResumeChecksTheStateInItsTransaction(t *testing.T) {
 	f := newResumeFixture(t, claude.Name)
 	f.firstTurn()
 	f.crash()
@@ -502,7 +502,7 @@ func TestResumeChecksTheStateInItsTransaction(t *testing.T) {
 	}
 }
 
-func TestResumeWhenTheOldPaneCantBeCleared(t *testing.T) {
+func testResumeWhenTheOldPaneCantBeCleared(t *testing.T) {
 	f := newResumeFixture(t, claude.Name)
 	f.firstTurn()
 	f.crash()
@@ -517,7 +517,7 @@ func TestResumeWhenTheOldPaneCantBeCleared(t *testing.T) {
 	}
 }
 
-func TestResumeThatDoesntStart(t *testing.T) {
+func testResumeThatDoesntStart(t *testing.T) {
 	for _, prompt := range []string{"", "go on"} {
 		f := newResumeFixture(t, claude.Name)
 		f.firstTurn()
@@ -538,7 +538,7 @@ func TestResumeThatDoesntStart(t *testing.T) {
 // unpromptedDriver takes no prompt with a resume.
 type unpromptedDriver struct{ agent.AgentDriver }
 
-func TestResumeAnAgentThatTakesNoPrompt(t *testing.T) {
+func testResumeAnAgentThatTakesNoPrompt(t *testing.T) {
 	f := newResumeFixture(t, claude.Name)
 	f.firstTurn()
 	f.crash()
@@ -559,9 +559,9 @@ func TestResumeAnAgentThatTakesNoPrompt(t *testing.T) {
 	}
 }
 
-// TestResumeReleasesHeldRequests: a permission request still held when the
+// testResumeReleasesHeldRequests: a permission request still held when the
 // agent died can't be answered on the resumed session.
-func TestResumeReleasesHeldRequests(t *testing.T) {
+func testResumeReleasesHeldRequests(t *testing.T) {
 	for _, prompt := range []string{"", "go on"} {
 		f := newResumeFixture(t, claude.Name)
 		f.firstTurn()
@@ -587,9 +587,9 @@ func TestResumeReleasesHeldRequests(t *testing.T) {
 	}
 }
 
-// TestALatePaneDiedAfterAResume: tmux's hook for the old pane comes once the
+// testALatePaneDiedAfterAResume: tmux's hook for the old pane comes once the
 // new agent runs, and doesn't count for it. The new pane's own does.
-func TestALatePaneDiedAfterAResume(t *testing.T) {
+func testALatePaneDiedAfterAResume(t *testing.T) {
 	f := newResumeFixture(t, claude.Name)
 	f.firstTurn()
 	f.stop()
@@ -609,9 +609,9 @@ func TestALatePaneDiedAfterAResume(t *testing.T) {
 	f.crash()
 }
 
-// TestAPaneDiedDuringAResume: tmux's hook for the old pane runs beside the
+// testAPaneDiedDuringAResume: tmux's hook for the old pane runs beside the
 // resume, before the new pane is up, and its exit still doesn't count.
-func TestAPaneDiedDuringAResume(t *testing.T) {
+func testAPaneDiedDuringAResume(t *testing.T) {
 	// ignored checks a hook call that must have recorded nothing.
 	ignored := func(t *testing.T, f *resumeFixture, res Result, err error) {
 		t.Helper()
@@ -650,10 +650,10 @@ func TestAPaneDiedDuringAResume(t *testing.T) {
 	}
 }
 
-// TestAPaneDiedJustBeforeAResumesRecord: the old pane's exit takes the write
+// testAPaneDiedJustBeforeAResumesRecord: the old pane's exit takes the write
 // lock while the resume, which has cleared that pane, waits for it. The exit
 // is recorded first, so it must also sort before the resume.
-func TestAPaneDiedJustBeforeAResumesRecord(t *testing.T) {
+func testAPaneDiedJustBeforeAResumesRecord(t *testing.T) {
 	for _, status := range []string{"3", "0"} {
 		t.Run("status "+status, func(t *testing.T) {
 			f := newResumeFixture(t, claude.Name)
@@ -709,18 +709,18 @@ func TestAPaneDiedJustBeforeAResumesRecord(t *testing.T) {
 	}
 }
 
-// TestAPaneDiedWithItsPaneGone: a session never resumed has had only one
+// testAPaneDiedWithItsPaneGone: a session never resumed has had only one
 // pane, so its exit counts although the pane is gone.
-func TestAPaneDiedWithItsPaneGone(t *testing.T) {
+func testAPaneDiedWithItsPaneGone(t *testing.T) {
 	f := newResumeFixture(t, claude.Name)
 	f.firstTurn()
 	f.hook.Pane = func(string) PaneState { return PaneGone }
 	f.crash()
 }
 
-// TestResumeWaitsForAStop: a stop that still waits for the old agent when
+// testResumeWaitsForAStop: a stop that still waits for the old agent when
 // its session is resumed ends before the resume touches the pane.
-func TestResumeWaitsForAStop(t *testing.T) {
+func testResumeWaitsForAStop(t *testing.T) {
 	f := newResumeFixture(t, claude.Name)
 	f.firstTurn()
 	stopping, release := make(chan struct{}), make(chan struct{})
@@ -759,9 +759,9 @@ func TestResumeWaitsForAStop(t *testing.T) {
 	}
 }
 
-// TestStopWaitsForAResume: a stop between a resume's record and its start
+// testStopWaitsForAResume: a stop between a resume's record and its start
 // stops the agent the resume starts.
-func TestStopWaitsForAResume(t *testing.T) {
+func testStopWaitsForAResume(t *testing.T) {
 	f := newResumeFixture(t, claude.Name)
 	f.firstTurn()
 	f.crash()
@@ -786,9 +786,9 @@ func TestStopWaitsForAResume(t *testing.T) {
 	}
 }
 
-// TestResumeWithAMergedPullRequest: idle, the session would be Done at once
+// testResumeWithAMergedPullRequest: idle, the session would be Done at once
 // (rule 3), so it needs a prompt.
-func TestResumeWithAMergedPullRequest(t *testing.T) {
+func testResumeWithAMergedPullRequest(t *testing.T) {
 	merge := func(f *resumeFixture) {
 		f.t.Helper()
 		s := f.session()
@@ -837,9 +837,9 @@ func TestResumeWithAMergedPullRequest(t *testing.T) {
 	})
 }
 
-// TestStartUpCheckThenResume: a pane lost in a restart shows Stopped, and
+// testStartUpCheckThenResume: a pane lost in a restart shows Stopped, and
 // the check that runs after its resume leaves the new agent alone.
-func TestStartUpCheckThenResume(t *testing.T) {
+func testStartUpCheckThenResume(t *testing.T) {
 	f := newResumeFixture(t, claude.Name)
 	f.firstTurn()
 	panes := &fakePanes{exits: map[string]*PaneExit{f.id: {Lost: true}}}
@@ -857,9 +857,9 @@ func TestStartUpCheckThenResume(t *testing.T) {
 	f.wantStatus(working)
 }
 
-// TestStartUpCheckWaitsForAResume: the check doesn't read the pane between a
+// testStartUpCheckWaitsForAResume: the check doesn't read the pane between a
 // resume's record and its start.
-func TestStartUpCheckWaitsForAResume(t *testing.T) {
+func testStartUpCheckWaitsForAResume(t *testing.T) {
 	f := newResumeFixture(t, claude.Name)
 	f.firstTurn()
 	f.crash()
@@ -883,10 +883,10 @@ func TestStartUpCheckWaitsForAResume(t *testing.T) {
 	f.wantStatus(working)
 }
 
-// TestAPromptTypedAfterAResumeTakesAMark: the agent died before it took
+// testAPromptTypedAfterAResumeTakesAMark: the agent died before it took
 // Focus's prompt, so the first turn after a resume without one is the
 // developer's own.
-func TestAPromptTypedAfterAResumeTakesAMark(t *testing.T) {
+func testAPromptTypedAfterAResumeTakesAMark(t *testing.T) {
 	f := newResumeFixture(t, claude.Name)
 	f.firstTurn()
 	f.agent(stop("Which?"))

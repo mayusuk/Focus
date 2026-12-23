@@ -21,12 +21,12 @@ import (
 	"github.com/mayusuk/focus/internal/tracker"
 )
 
-// The Project view's empty states (FR-045).
+// The Project view's empty states (FR-045); Keys.Text fills in the keys.
 const (
-	NoSessionsText     = "No sessions yet. Pick a ticket and press d to dispatch."
+	NoSessionsText     = "No sessions yet. Pick a ticket and press {dispatch} to dispatch."
 	EmptyBacklogText   = "The backlog is empty"
 	LoadingBacklogText = "Loading the backlog…"
-	NoMatchText        = "No tickets match the filter. Esc clears it."
+	NoMatchText        = "No tickets match the filter. {back} clears it."
 	// These two are for a project that isn't in the config.
 	NoBacklogText      = "This project isn't in the config, so it has no backlog here. Its sessions work as usual."
 	NoSessionsLeftText = "No sessions left."
@@ -80,6 +80,8 @@ type ProjectView struct {
 	list     *List
 	archived *List
 	panes    []*Pane
+	// keys names the keys in the view's texts.
+	keys Keys
 
 	// mu guards project, which Load reads off the UI goroutine.
 	mu      sync.Mutex
@@ -97,6 +99,9 @@ type ProjectView struct {
 	// dispatch, as the Projects view last read it.
 	cfg    *config.Config
 	cfgErr error
+	// attached are the [attached] settings of the config last read without an
+	// error, which is the one an attach uses.
+	attached config.Attached
 	// picker is the dispatch picker while it is open, and pickers counts
 	// those opened, so a late agent check finds its own.
 	picker  *picker
@@ -164,6 +169,15 @@ func NewProjectView(opts ProjectOptions) *ProjectView {
 	return v
 }
 
+// SetKeys implements KeyNamer.
+func (v *ProjectView) SetKeys(k Keys) { v.keys = k }
+
+// text is a text of the view's, with the keys of the actions it names
+// (Keys.Text).
+func (v *ProjectView) text(format string, args ...any) string {
+	return v.keys.Text(Project, format, args...)
+}
+
 func (v *ProjectView) ID() ViewID     { return Project }
 func (v *ProjectView) Panes() []*Pane { return v.panes }
 
@@ -222,10 +236,12 @@ func (v *ProjectView) ShowProject(name string) {
 // Actions are the view's own: dispatch a ticket, or a finished session's
 // ticket again; close a ticket group; filter and refresh the backlog; the
 // peek panel's; archive, remove and clean up; attach; and b, which jumps to
-// the next blocked session from any view.
+// the next blocked session from any view. The dispatch picker's come with
+// them, in its own scope.
 func (v *ProjectView) Actions() []Action {
 	in := []ViewID{Project}
 	actions := append(append(v.peekActions(), v.lifecycleActions()...), v.attachActions()...)
+	actions = append(actions, v.pickerActions()...)
 	return append(actions,
 		Action{Name: "dispatch", Views: in, Keys: []string{"d"}, Hint: "dispatch", Run: v.dispatch},
 		Action{Name: "dispatch-again", Views: in, Keys: []string{"ctrl+d"}, Hint: "dispatch again", Run: v.dispatchAgain},
@@ -235,32 +251,43 @@ func (v *ProjectView) Actions() []Action {
 	)
 }
 
-// Hints puts the view's own actions first: on a session's row, clean up when
-// it is Done and has a worktree, the peek panel's and attach when they apply
-// to its state, dispatch once the session is Stopped or Done, diff, and
-// archive and remove, which come early once the agent has ended; on a ticket group's row, Enter, and
-// dispatch once every session is Stopped or Done; on a ticket, dispatch. The
-// jump to the next blocked session follows. The Archived page's hints leave
-// out what works only on the Sessions page.
+// Hints puts first what a first-time user needs next, so that it shows at 80
+// columns (SC-008): on a session's row, clean up when it is Done and has a
+// worktree, the peek panel's answers and attach when they apply to its state;
+// on a ticket group's row, Enter, and dispatch once every session is Stopped
+// or Done; on a ticket, dispatch. The jump to the next blocked session follows
+// on every row, and then what else applies: diff, dispatch once the session is
+// Stopped or Done, mark done and stop, and archive and remove, which come
+// early once the agent has ended. The Archived page's hints leave out what
+// works only on the Sessions page.
 func (v *ProjectView) Hints() []string {
 	out := v.peekHints()
 	r, isSession := v.selectedSession()
 	if v.onArchived() {
 		if isSession {
-			out = append(out, "archive", "remove", "diff")
+			out = append(out, "archive", "remove")
 		}
-		return append(out, "next-page", "jump-next-blocked", "down", "up", "search", "zoom", "back", "command-line")
+		out = append(out, "jump-next-blocked", "next-page")
+		if isSession {
+			out = append(out, "diff")
+		}
+		return append(out, "down", "up", "search", "zoom", "back", "command-line")
 	}
-	tail := []string{"jump-next-blocked", "filter", "refresh"}
-	if g, isGroup := v.selectedGroup(); isGroup {
-		if g.g.finished() {
-			out = append(out, "dispatch")
-		}
-	} else if !isSession || refusal("stop", r) != "" {
+	tail := []string{"filter", "refresh"}
+	if g, isGroup := v.selectedGroup(); (isGroup && g.g.finished()) || (!isGroup && !isSession) {
 		out = append(out, "dispatch")
 	}
+	out = append(out, "jump-next-blocked")
 	if isSession {
 		out = append(out, "diff")
+		if v.refusal("stop", r) != "" {
+			out = append(out, "dispatch")
+		}
+		for _, name := range []string{"mark-done", "stop"} {
+			if v.refusal(name, r) == "" {
+				out = append(out, name)
+			}
+		}
 		if r.member != "" {
 			out = append(out, "close-group")
 		}
@@ -276,6 +303,15 @@ func (v *ProjectView) Hints() []string {
 		out = slices.DeleteFunc(out, func(name string) bool { return name == "dispatch" || name == "filter" || name == "refresh" })
 	}
 	return out
+}
+
+// AttachedKeys implements AttachedKeyer: the [attached] settings an attach
+// uses, which are the defaults until the config loads.
+func (v *ProjectView) AttachedKeys() config.Attached {
+	if v.attached.DetachKey == "" {
+		return config.Attached{DetachWindowMS: config.DefaultDetachWindowMS, DetachKey: config.DefaultDetachKey}
+	}
+	return v.attached
 }
 
 // notInConfig reports whether the config loaded without the project shown,
@@ -408,7 +444,7 @@ func (v *ProjectView) openFilter(m *Model) tea.Cmd {
 		return nil
 	}
 	if v.onArchived() {
-		m.Inform("The filter narrows the backlog, on the Sessions page: Tab goes there")
+		m.Inform(v.text("The filter narrows the backlog, on the Sessions page: {next-page} goes there"))
 		return nil
 	}
 	before := v.filter
@@ -659,7 +695,7 @@ func (v *ProjectView) setRows() {
 		if v.notInConfig() {
 			text = NoSessionsLeftText
 		}
-		rows = append(rows, NoteRow{ID: "note:sessions", Label: text})
+		rows = append(rows, NoteRow{ID: "note:sessions", Label: v.text(text)})
 	}
 	cols := &sessionColumns{}
 	inPlace := map[group]int{}
@@ -744,7 +780,7 @@ func (v *ProjectView) setArchived() {
 		rows = append(rows, r)
 	}
 	if len(rows) == 0 {
-		rows = append(rows, NoteRow{ID: "note:archived", Label: NoArchivedText})
+		rows = append(rows, NoteRow{ID: "note:archived", Label: v.text(NoArchivedText)})
 	}
 	v.archived.SetRows(rows)
 }
@@ -783,18 +819,18 @@ func (v *ProjectView) backlogRows() []Row {
 		return []Row{NoteRow{ID: "heading:backlog", Label: "Backlog"}, NoteRow{ID: "note:backlog", Label: LoadingBacklogText}}
 	case len(all) == 0 && b.FetchedAt.IsZero():
 		return []Row{NoteRow{ID: "heading:backlog", Label: "Backlog"},
-			NoteRow{ID: "note:backlog", Label: "Focus couldn't read the backlog: " + b.Error + ". R tries again."}}
+			NoteRow{ID: "note:backlog", Label: v.text("Focus couldn't read the backlog: %s. {refresh} tries again.", b.Error)}}
 	}
 	if b.Error != "" {
 		// The header says so too, but a narrow one cuts the error short.
-		rows = append(rows, NoteRow{ID: "note:stale", Label: fmt.Sprintf(
-			"This list is from %s ago; the last refresh failed: %s. R tries again.", age(v.opts.Now().Sub(b.FetchedAt)), b.Error)})
+		rows = append(rows, NoteRow{ID: "note:stale", Label: v.text(
+			"This list is from %s ago; the last refresh failed: %s. {refresh} tries again.", age(v.opts.Now().Sub(b.FetchedAt)), b.Error)})
 	}
 	switch {
 	case len(all) == 0:
 		return append(rows, NoteRow{ID: "note:backlog", Label: EmptyBacklogText})
 	case len(shown) == 0:
-		return append(rows, NoteRow{ID: "note:backlog", Label: NoMatchText})
+		return append(rows, NoteRow{ID: "note:backlog", Label: v.text(NoMatchText)})
 	}
 	for _, t := range shown {
 		key := dispatchTicket{id: tracker.TicketID{Repo: t.Repo, Number: t.Number}}.key()

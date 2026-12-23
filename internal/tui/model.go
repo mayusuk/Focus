@@ -68,8 +68,9 @@ type Options struct {
 	// defaults.
 	WatchEvery, MessageFor time.Duration
 	// KeyAction, when set, is told the name of each action a key runs, as
-	// it runs: the end-to-end suite checks that every action is reached by
-	// its key (SC-004). Actions run from the command line are not told.
+	// it runs, an overlay's too: the end-to-end suite checks that every action
+	// is reached by its key (SC-004). Actions run from the command line are not
+	// told.
 	KeyAction func(name string)
 	// PID is the TUI's pid, whose ui row the model keeps the front state
 	// and focus reporting in. Run sets it; zero keeps neither, for tests
@@ -77,6 +78,9 @@ type Options struct {
 	PID int
 	// FocusReportWait overrides FocusReportWait; zero takes the default.
 	FocusReportWait time.Duration
+	// rebind, when set, changes an action's default keys before they are
+	// bound.
+	rebind func(a *Action)
 }
 
 // Model is the TUI's Bubble Tea model.
@@ -192,11 +196,21 @@ func New(opts Options) (*Model, error) {
 		m.order = append(m.order, v.ID())
 		actions = append(actions, v.Actions()...)
 	}
+	if opts.rebind != nil {
+		for i := range actions {
+			opts.rebind(&actions[i])
+		}
+	}
 	reg, err := NewRegistry(actions...)
 	if err != nil {
 		return nil, err
 	}
 	m.reg = reg
+	for _, v := range views {
+		if n, ok := v.(KeyNamer); ok {
+			n.SetKeys(m.keys())
+		}
+	}
 	m.stack = []ViewID{views[0].ID()}
 	return m, nil
 }
@@ -288,8 +302,15 @@ func (m *Model) FocusedPane() *Pane {
 }
 
 // FocusedList returns the list on the focused pane's page, nil when that
-// page has none.
+// page has none. While an overlay is open it is the overlay's, if it is a
+// list.
 func (m *Model) FocusedList() *List {
+	if m.overlay != nil {
+		if o, ok := m.overlay.(Lister); ok {
+			return o.List()
+		}
+		return nil
+	}
 	if pg := m.FocusedPane().Page(); pg != nil {
 		return pg.List
 	}
@@ -473,21 +494,18 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.mode == Insert {
 		return m.typeKey(msg)
 	}
-	if m.overlay != nil {
-		return m.overlay.Key(m, msg)
-	}
 	k := msg.String()
 	switch {
-	case k == "ctrl+c":
+	case k == "ctrl+c" && m.overlay == nil:
 		m.pending = nil
-		m.Inform("Type :quit and Enter to leave Focus. Sessions keep running.")
+		m.Inform(m.quitText())
 		return nil
 	case k == "esc" && len(m.pending) > 0:
 		m.pending = nil
 		return nil
 	}
 	seq := strings.Join(append(append([]string(nil), m.pending...), k), " ")
-	a, more := m.reg.Lookup(m.Current().ID(), seq)
+	a, more := m.reg.Lookup(m.scope(), seq)
 	switch {
 	case a != nil:
 		m.pending = nil
@@ -777,29 +795,20 @@ func (m *Model) renderLine() string {
 	return m.hintLine()
 }
 
-// hintLine draws the current view's key hints, as many as fit (FR-028).
+// hintLine draws the current view's key hints, as many as fit before the key
+// of help (FR-028).
 func (m *Model) hintLine() string {
 	v := m.Current()
-	var out []string
-	used := 0
+	var items []string
 	for _, name := range v.Hints() {
 		key, ok := m.reg.Key(v.ID(), name)
 		if !ok {
 			continue
 		}
 		a, _ := m.reg.Action(name)
-		item := styles.hintKey.Render(KeyLabel(key)) + " " + styles.hintText.Render(a.hintNow())
-		w := lipgloss.Width(item)
-		if len(out) > 0 {
-			w += 2
-		}
-		if used+w > m.width {
-			break
-		}
-		out = append(out, item)
-		used += w
+		items = append(items, hintItem(KeyLabel(key), a.hintNow()))
 	}
-	return strings.Join(out, "  ")
+	return m.fitHints(items)
 }
 
 // renderStatus draws the status line: the mode, where the developer is, a

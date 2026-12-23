@@ -351,7 +351,7 @@ func TestDiffWorktree(t *testing.T) {
 	if got := f.refreshes(); len(got) != 1 || got[0] != "acme/api pr-#18" {
 		t.Errorf("refreshes %q, want one fetch of acme/api pr-#18 on open", got)
 	}
-	if screen := f.p.screen(); !strings.Contains(screen, OpenFileText) || !strings.Contains(screen, "3 files · +6 −6") {
+	if screen := f.p.screen(); !strings.Contains(screen, byDefault(Diff, OpenFileText)) || !strings.Contains(screen, "3 files · +6 −6") {
 		t.Errorf("screen before a file is opened:\n%s", screen)
 	}
 
@@ -624,7 +624,7 @@ func TestDiffOutdatedPR(t *testing.T) {
 			f.start(f.options())
 			f.open(3)
 			f.waitIdle()
-			if screen := f.p.screen(); strings.Contains(screen, "Out of date") || !strings.Contains(screen, AheadText) {
+			if screen := f.p.screen(); strings.Contains(screen, "Out of date") || !strings.Contains(screen, byDefault(Diff, AheadText)) {
 				t.Fatalf("a fresh diff is marked out of date, or not ahead:\n%s", screen)
 			}
 			pr := reviewPR()

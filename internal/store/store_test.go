@@ -73,7 +73,7 @@ func TestOpenAppliesMigrations(t *testing.T) {
 	}
 	for _, table := range []string{
 		"changes", "sessions", "events", "tickets", "ticket_refreshes", "pull_requests",
-		"requests", "ui", "outside_sessions",
+		"requests", "ui", "outside_sessions", "taken_tickets",
 	} {
 		var n int
 		if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, table).Scan(&n); err != nil || n != 1 {

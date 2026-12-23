@@ -1,0 +1,24 @@
+╭─╭──────────────────────────────────────────────────────────────────────────╮─╮
+│ │ Help                                                                1/12 │ │
+│ │   Dispatch picker                                                        │ │
+│ │ › Enter            picker-start        start                             │ │
+│ │   j  ↓  Tab        picker-next-field   next field                        │ │
+│ │   k  ↑  Shift-Tab  picker-prev-field   previous field                    │ │
+│ │   h  ←             picker-prev-choice  previous choice                   │ │
+│ │   l  →             picker-next-choice  next choice                       │ │
+│ │   Space            picker-toggle-repo  choose or drop a repo             │ │
+│ │   i  a             picker-type         type a model or a note            │ │
+│ │   Esc  Ctrl-C      picker-cancel       cancel                            │ │
+│ │                                                                          │ │
+│ │   Here and in every view                                                 │ │
+│ │   ?                help                help                              │ │
+│ │                                                                          │ │
+│ │   While attached to a session                                            │ │
+│ │   Ctrl-C                               interrupt the agent               │ │
+│ │   Ctrl-C twice                         back to Focus                     │ │
+│ │   Ctrl-]                               back to Focus                     │ │
+│ ╰──────────────────────────────────────────────────────────────────────────╯ │
+│   ✓ Done                         #21 Bump Go ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+q close  j/k move  / search  gg/G top/bottom  : command  b next blocked  ? help
+ NORMAL  Projects › api                          Blocked 5 (1 failed) · Review 1

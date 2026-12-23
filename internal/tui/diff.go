@@ -33,16 +33,16 @@ const (
 	SendCheckTimeout = time.Minute
 )
 
-// The Diff view's texts.
+// The Diff view's texts; Keys.Text fills in the keys.
 const (
 	// AheadText flags a worktree with work its pull request doesn't have
 	// (US4.8).
-	AheadText = "Worktree is ahead of the PR · w shows the worktree diff"
+	AheadText = "Worktree is ahead of the PR · {switch-diff} shows the worktree diff"
 	// LogNotReadyText is what S says when GitHub has no log for the failed
 	// check yet, because its workflow run is still going.
-	LogNotReadyText = "Check %s's log isn't ready until its workflow run finishes; S again then"
+	LogNotReadyText = "Check %s's log isn't ready until its workflow run finishes; {send-check} again then"
 	// OpenFileText is the hunk pane's before a file is opened.
-	OpenFileText = "Enter opens the selected file's changes."
+	OpenFileText = "{open-file} opens the selected file's changes."
 )
 
 // DiffSource is what the Diff view reads from a session's worktree:
@@ -120,6 +120,8 @@ type DiffView struct {
 	hunks  *List
 	checks *List
 	panes  []*Pane
+	// keys names the keys in the view's texts.
+	keys Keys
 	// hunksOf parses a file's hunks: File.Hunks, which tests count.
 	hunksOf func(*diff.File) ([]diff.Hunk, error)
 
@@ -185,6 +187,15 @@ func NewDiffView(opts DiffOptions) *DiffView {
 		}},
 	}
 	return v
+}
+
+// SetKeys implements KeyNamer.
+func (v *DiffView) SetKeys(k Keys) { v.keys = k }
+
+// text is a text of the view's, with the keys of the actions it names
+// (Keys.Text).
+func (v *DiffView) text(format string, args ...any) string {
+	return v.keys.Text(Diff, format, args...)
 }
 
 func (v *DiffView) ID() ViewID     { return Diff }
@@ -574,7 +585,7 @@ func (v *DiffView) switchDiff(m *Model) tea.Cmd {
 		next = worktreeMode
 	}
 	if next == prMode && v.prd.d == nil && v.prd.err != nil {
-		m.Fail(fmt.Sprintf("PR #%d's diff didn't load: %v. R tries again.", n, v.prd.err))
+		m.Fail(v.text("PR #%d's diff didn't load: %v. {refresh-diff} tries again.", n, v.prd.err))
 		return nil
 	}
 	v.chose, v.mode = true, next
@@ -586,7 +597,7 @@ func (v *DiffView) switchDiff(m *Model) tea.Cmd {
 // hunks and moves to them.
 func (v *DiffView) openSelectedFile(m *Model) tea.Cmd {
 	if m.FocusedPane() != v.panes[filesPane] {
-		m.Inform("Enter opens a file from the file list")
+		m.Inform(v.text("{open-file} opens a file from the file list"))
 		return nil
 	}
 	if !v.openSelectedRow() {
@@ -685,7 +696,7 @@ func (v *DiffView) jumpHunk(m *Model, step int) tea.Cmd {
 // view. A check that didn't fail is refused.
 func (v *DiffView) sendCheck(m *Model) tea.Cmd {
 	if v.showing() != prMode || m.FocusedPane() != v.panes[hunksPane] || v.panes[hunksPane].page != checkPage {
-		m.Inform("S sends a failed check from the PR's checks page: Tab to it and select one")
+		m.Inform(v.text("{send-check} sends a failed check from the PR's checks page: {diff-next-page} to it and select one"))
 		return nil
 	}
 	r, _ := v.checks.Selected()
@@ -733,7 +744,7 @@ func (v *DiffView) checkSent(m *Model, msg checkSent) tea.Cmd {
 	if errors.Is(msg.err, codehost.ErrLogNotReady) {
 		// The whole error repeats its prefix before the advice, so the
 		// status line would cut the advice off.
-		m.Fail(fmt.Sprintf(LogNotReadyText, msg.check))
+		m.Fail(v.text(LogNotReadyText, msg.check))
 		return nil
 	}
 	if msg.err != nil {
@@ -794,7 +805,7 @@ func (v *DiffView) setFileRows(mode diffMode, ds *diffState) {
 	var rows []Row
 	switch {
 	case ds.d == nil && ds.err != nil:
-		rows = []Row{NoteRow{ID: "note:files", Label: fmt.Sprintf("Couldn't read the %s: %v. R tries again.", what, ds.err)}}
+		rows = []Row{NoteRow{ID: "note:files", Label: v.text("Couldn't read the %s: %v. {refresh-diff} tries again.", what, ds.err)}}
 	case ds.d == nil:
 		v.files.Empty = "Loading…"
 	case len(ds.d.Files) == 0 && mode == prMode:
@@ -828,7 +839,7 @@ func (v *DiffView) setHunkRows() {
 		var rows []Row
 		if len(v.files.Rows()) > 0 {
 			if _, ok := v.files.Selected(); ok {
-				rows = []Row{NoteRow{ID: "note:open", Label: OpenFileText}}
+				rows = []Row{NoteRow{ID: "note:open", Label: v.text(OpenFileText)}}
 			}
 		}
 		v.hunks.SetRows(rows)
@@ -951,9 +962,9 @@ func (v *DiffView) header(width, _ int) string {
 	n := v.prNumber()
 	switch {
 	case mode == prMode:
-		label += styles.muted.Render(" · w: worktree")
+		label += styles.muted.Render(v.text(" · {switch-diff}: worktree"))
 	case n > 0:
-		label += styles.muted.Render(fmt.Sprintf(" · w: PR #%d", n))
+		label += styles.muted.Render(v.text(" · {switch-diff}: PR #%d", n))
 	}
 	lines := wrapItem("", label, width)
 	add := func(style lipgloss.Style, text string) {
@@ -964,17 +975,17 @@ func (v *DiffView) header(width, _ int) string {
 	case mode == prMode && v.prd.loading && v.prd.d != nil:
 		add(styles.muted, "Fetching the latest…")
 	case mode == prMode && v.outdated():
-		add(styles.blocked, outdatedText(v.prd, n))
+		add(styles.blocked, v.outdatedText(n))
 	case mode == prMode && v.prd.err != nil && v.prd.d != nil:
-		add(styles.blocked, fmt.Sprintf("Stale: this diff is from %s ago, and fetching it again failed: %v. R tries again.",
+		add(styles.blocked, v.text("Stale: this diff is from %s ago, and fetching it again failed: %v. {refresh-diff} tries again.",
 			age(now.Sub(v.prd.at)), v.prd.err))
 	case mode == worktreeMode && n > 0 && !v.chose && v.prd.err != nil:
-		add(styles.failure, fmt.Sprintf("Couldn't load PR #%d's diff: %v. This is the worktree diff; R tries again.", n, v.prd.err))
+		add(styles.failure, v.text("Couldn't load PR #%d's diff: %v. This is the worktree diff; {refresh-diff} tries again.", n, v.prd.err))
 	case mode == worktreeMode && n == 0 && v.prd.err != nil:
 		add(styles.blocked, fmt.Sprintf("Couldn't check for a pull request: %v", v.prd.err))
 	}
 	if v.Ahead() {
-		add(styles.blocked, AheadText)
+		add(styles.blocked, v.text(AheadText))
 	}
 	if mode == prMode && v.pr.Error != "" {
 		add(styles.blocked, fmt.Sprintf("PR details stale %s: %s", age(now.Sub(v.pr.FetchedAt)), v.pr.Error))
@@ -984,20 +995,21 @@ func (v *DiffView) header(width, _ int) string {
 
 // outdatedText says which pull request, or head, the diff shown is of,
 // when the store has moved on to another (outdated).
-func outdatedText(d diffState, n int) string {
+func (v *DiffView) outdatedText(n int) string {
+	d := v.prd
 	if d.number != n {
-		return fmt.Sprintf("Out of date: these files are PR #%d's, and the branch's pull request is now #%d. R fetches its diff.", d.number, n)
+		return v.text("Out of date: these files are PR #%d's, and the branch's pull request is now #%d. {refresh-diff} fetches its diff.", d.number, n)
 	}
-	return fmt.Sprintf("Out of date: these files are from the PR's head %s, and it has new commits since. R fetches its diff.", shortSHA(d.head))
+	return v.text("Out of date: these files are from the PR's head %s, and it has new commits since. {refresh-diff} fetches its diff.", shortSHA(d.head))
 }
 
-// checksHeader is the header, and what S does.
+// checksHeader is the header, and what sends a check.
 func (v *DiffView) checksHeader(width, height int) string {
 	h := v.header(width, height)
 	if v.showing() != prMode {
 		return h
 	}
-	return h + strings.Join(wrapItem("", styles.muted.Render("S sends the selected failed check to "+agentName(v.session)+"."), width), "\n") + "\n"
+	return h + strings.Join(wrapItem("", styles.muted.Render(v.text("{send-check} sends the selected failed check to %s.", agentName(v.session))), width), "\n") + "\n"
 }
 
 // prState is a pull request's state in words.

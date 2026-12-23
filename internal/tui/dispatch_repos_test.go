@@ -143,11 +143,12 @@ func TestDispatchKeepsChosenRepos(t *testing.T) {
 }
 
 // TestDispatchRepoHints: the hints show Space only on the Repo field of a
-// project with several repos, and at 80 columns every key fits (SC-004,
-// SC-008). With one repo, Space does nothing.
+// project with several repos (SC-004, SC-008). There, at 80 columns, Esc
+// cancel gives way to ? help, which lists it (Phase 4 plan, decision 19);
+// elsewhere every key fits. With one repo, Space does nothing.
 func TestDispatchRepoHints(t *testing.T) {
-	const several = "Enter start  Space choose or drop  h/l move  j/k field  i type  Esc cancel"
-	const usual = "Enter start  j/k field  h/l change  i type  Esc cancel"
+	const several = "Enter start  Space choose or drop  h/l move  j/k field  i type  ? help"
+	const usual = "Enter start  j/k field  h/l change  i type  Esc cancel  ? help"
 	for _, tc := range []struct {
 		cfg        *config.Config
 		agent, rep string

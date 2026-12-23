@@ -26,5 +26,5 @@
 │                                              ││                              │
 │                                              ││                              │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────╯
-d dispatch  b next blocked  f filter backlog  R refresh backlog  Tab next page
+d dispatch  b next blocked  f filter backlog  R refresh backlog  ? help
  NORMAL  api                                                Blocked 0 · Review 0

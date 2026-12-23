@@ -8,30 +8,34 @@ import (
 )
 
 // ShellActions returns the shell's own actions: the motions and search on
-// any list, the command line, pages, panes and zoom, going back, and
+// any list, the command line, help, pages, panes and zoom, going back, and
 // quitting. The views add theirs.
 func ShellActions() []Action {
+	inHelp := []ViewID{Help}
 	return []Action{
-		{Name: "down", Keys: []string{"j", "down"}, Hint: "down", Run: func(m *Model) tea.Cmd {
+		{Name: "down", Overlays: inHelp, Keys: []string{"j", "down"}, Hint: "down", Run: func(m *Model) tea.Cmd {
 			return m.moveList(func(l *List) { l.Move(1) })
 		}},
-		{Name: "up", Keys: []string{"k", "up"}, Hint: "up", Run: func(m *Model) tea.Cmd {
+		{Name: "up", Overlays: inHelp, Keys: []string{"k", "up"}, Hint: "up", Run: func(m *Model) tea.Cmd {
 			return m.moveList(func(l *List) { l.Move(-1) })
 		}},
-		{Name: "top", Keys: []string{"g g", "home"}, Hint: "top", Run: func(m *Model) tea.Cmd {
+		{Name: "top", Overlays: inHelp, Keys: []string{"g g", "home"}, Hint: "top", Run: func(m *Model) tea.Cmd {
 			return m.moveList(func(l *List) { l.Select(0) })
 		}},
-		{Name: "bottom", Keys: []string{"G", "end"}, Hint: "bottom", Run: func(m *Model) tea.Cmd {
+		{Name: "bottom", Overlays: inHelp, Keys: []string{"G", "end"}, Hint: "bottom", Run: func(m *Model) tea.Cmd {
 			return m.moveList(func(l *List) { l.Select(l.Len() - 1) })
 		}},
-		{Name: "search", Keys: []string{"/"}, Hint: "search", Run: (*Model).openSearch},
-		{Name: "search-next", Keys: []string{"n"}, Hint: "next match", Run: func(m *Model) tea.Cmd {
+		{Name: "search", Overlays: inHelp, Keys: []string{"/"}, Hint: "search", Run: (*Model).openSearch},
+		{Name: "search-next", Overlays: inHelp, Keys: []string{"n"}, Hint: "next match", Run: func(m *Model) tea.Cmd {
 			return m.findNext(true)
 		}},
-		{Name: "search-prev", Keys: []string{"N"}, Hint: "previous match", Run: func(m *Model) tea.Cmd {
+		{Name: "search-prev", Overlays: inHelp, Keys: []string{"N"}, Hint: "previous match", Run: func(m *Model) tea.Cmd {
 			return m.findNext(false)
 		}},
-		{Name: "command-line", Keys: []string{":"}, Hint: "command", Run: (*Model).openCommandLine},
+		{Name: "command-line", Overlays: inHelp, Keys: []string{":"}, Hint: "command", Run: (*Model).openCommandLine},
+		// The key that opens help closes it too.
+		{Name: "help", Overlays: []ViewID{Picker, Help}, Keys: []string{"?"}, Hint: "help", Run: (*Model).toggleHelp},
+		{Name: "close-help", Views: inHelp, Keys: []string{"q", "esc", "ctrl+c"}, Hint: "close help", Run: (*Model).closeHelp},
 		{Name: "next-page", Keys: []string{"tab"}, Hint: "next page", Run: func(m *Model) tea.Cmd {
 			return m.turnPage(1)
 		}},
@@ -84,7 +88,7 @@ func (m *Model) openSearch() tea.Cmd {
 // before.
 func (m *Model) findNext(forward bool) tea.Cmd {
 	if m.query == "" {
-		m.Inform("Nothing searched yet: press / to search")
+		m.Inform(m.keys().Text(m.scope(), "Nothing searched yet: press {search} to search"))
 		return nil
 	}
 	l := m.FocusedList()
@@ -107,7 +111,17 @@ func (m *Model) openCommandLine() tea.Cmd {
 	return m.StartInput(Prompt{Label: ":", OnSubmit: (*Model).runCommand, Complete: (*Model).completeCommand})
 }
 
-// runCommand runs the action named on the command line.
+// commandScope is where the command line runs actions: the current view, or
+// from help, what help was opened over.
+func (m *Model) commandScope() ViewID {
+	if h, ok := m.overlay.(*help); ok {
+		return h.of
+	}
+	return m.Current().ID()
+}
+
+// runCommand runs the action named on the command line. From help it closes
+// help first, so the action finds the view, or the picker, as it was.
 func (m *Model) runCommand(text string) tea.Cmd {
 	name := strings.TrimSpace(text)
 	if name == "" {
@@ -118,11 +132,15 @@ func (m *Model) runCommand(text string) tea.Cmd {
 		m.Fail(fmt.Sprintf("No action called “%s”", name))
 		return nil
 	}
-	v := m.Current()
-	if !a.WorksIn(v.ID()) {
-		m.Fail(fmt.Sprintf("“%s” doesn't work in the %s view", name, v.Title()))
+	if scope := m.commandScope(); !a.WorksIn(scope) {
+		where := "the " + m.Current().Title() + " view"
+		if scope.isOverlay() {
+			where = scope.where()
+		}
+		m.Fail(fmt.Sprintf("“%s” doesn't work in %s", name, where))
 		return nil
 	}
+	m.closeHelp()
 	return a.Run(m)
 }
 
@@ -132,7 +150,7 @@ func (m *Model) runCommand(text string) tea.Cmd {
 func (m *Model) completeCommand(text string) string {
 	prefix := strings.TrimSpace(text)
 	var names []string
-	for _, n := range m.reg.Names(m.Current().ID()) {
+	for _, n := range m.reg.Names(m.commandScope()) {
 		if strings.HasPrefix(n, prefix) {
 			names = append(names, n)
 		}

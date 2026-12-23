@@ -75,6 +75,9 @@ type (
 // dispatches in; the Projects view's reads of the config reach it too.
 func (v *ProjectView) SetConfig(cfg *config.Config, err error) {
 	v.cfg, v.cfgErr = cfg, err
+	if cfg != nil && err == nil {
+		v.attached = cfg.Attached
+	}
 	if v.loaded {
 		// A ticket group's sessions go by the config's repo order, and a
 		// project that left the config has no backlog.
@@ -114,7 +117,7 @@ func (v *ProjectView) configProject() (config.Project, error) {
 	name := v.Project()
 	switch {
 	case v.cfgErr != nil:
-		return config.Project{}, errors.New("Focus can't dispatch while the config has problems: the Projects view shows them, and e fixes them")
+		return config.Project{}, errors.New(v.keys.Text(Projects, "Focus can't dispatch while the config has problems: the Projects view shows them, and {edit-config} fixes them"))
 	case v.cfg == nil:
 		return config.Project{}, errors.New("Focus is still reading the config; try again in a moment")
 	}
@@ -159,7 +162,7 @@ func (v *ProjectView) dispatchAgain(m *Model) tea.Cmd {
 		return nil
 	}
 	s := row.sd.session
-	if refuse(m, "dispatch", row) {
+	if v.refuse(m, "dispatch", row) {
 		return nil
 	}
 	if st, ok := row.status(); s.TicketNumber != 0 && (!ok || (st.State != rules.Stopped && st.State != rules.Done)) {
@@ -574,34 +577,51 @@ func (pk *picker) refusal(name string) error {
 	return nil
 }
 
-// Key handles the picker's keys.
-func (pk *picker) Key(m *Model, msg tea.KeyPressMsg) tea.Cmd {
-	switch msg.String() {
-	case "esc", "ctrl+c":
-		m.CloseOverlay()
-		pk.v.picker = nil
-		m.Inform("Dispatch cancelled")
-	case "enter":
-		return pk.submit(m)
-	case "j", "down", "tab":
-		pk.field = min(pk.field+1, numFields-1)
-	case "k", "up", "shift+tab":
-		pk.field = max(pk.field-1, 0)
-	case "h", "left":
-		pk.change(m, -1)
-	case "l", "right":
-		pk.change(m, 1)
-	case "space":
-		if pk.choosesRepos() {
-			pk.toggleRepo(m)
-		}
-	case "i", "a":
-		if pk.field == fieldModel {
-			return pk.typeModel(m)
-		}
-		return pk.typeNote(m)
+// pickerActions are the dispatch picker's, in its own scope. They run only
+// while it is open.
+func (v *ProjectView) pickerActions() []Action {
+	action := func(name, hint string, run func(pk *picker, m *Model) tea.Cmd, keys ...string) Action {
+		return Action{Name: name, Views: []ViewID{Picker}, Keys: keys, Hint: hint, Run: func(m *Model) tea.Cmd {
+			if v.picker == nil {
+				return nil
+			}
+			return run(v.picker, m)
+		}}
 	}
-	return nil
+	do := func(fn func(pk *picker, m *Model)) func(pk *picker, m *Model) tea.Cmd {
+		return func(pk *picker, m *Model) tea.Cmd {
+			fn(pk, m)
+			return nil
+		}
+	}
+	return []Action{
+		action("picker-start", "start", (*picker).submit, "enter"),
+		action("picker-next-field", "next field", do(func(pk *picker, m *Model) { pk.field = min(pk.field+1, numFields-1) }), "j", "down", "tab"),
+		action("picker-prev-field", "previous field", do(func(pk *picker, m *Model) { pk.field = max(pk.field-1, 0) }), "k", "up", "shift+tab"),
+		action("picker-prev-choice", "previous choice", do(func(pk *picker, m *Model) { pk.change(m, -1) }), "h", "left"),
+		action("picker-next-choice", "next choice", do(func(pk *picker, m *Model) { pk.change(m, 1) }), "l", "right"),
+		action("picker-toggle-repo", "choose or drop a repo", do((*picker).toggleRepo), "space"),
+		action("picker-type", "type a model or a note", (*picker).typeText, "i", "a"),
+		action("picker-cancel", "cancel", do((*picker).Cancel), "esc", "ctrl+c"),
+	}
+}
+
+// Scope implements Overlay.
+func (pk *picker) Scope() ViewID { return Picker }
+
+// Cancel closes the picker and dispatches nothing.
+func (pk *picker) Cancel(m *Model) {
+	m.CloseOverlay()
+	pk.v.picker = nil
+	m.Inform("Dispatch cancelled")
+}
+
+// typeText types the model on its field, and the note on any other.
+func (pk *picker) typeText(m *Model) tea.Cmd {
+	if pk.field == fieldModel {
+		return pk.typeModel(m)
+	}
+	return pk.typeNote(m)
 }
 
 // choosesRepos reports whether the Repo field is focused and has more than
@@ -620,8 +640,11 @@ func (pk *picker) chosenRepos() []config.Repo {
 }
 
 // toggleRepo chooses the repo under the cursor, or drops it unless it is the
-// last one chosen.
+// last one chosen. On another field, or with one repo, it does nothing.
 func (pk *picker) toggleRepo(m *Model) {
+	if !pk.choosesRepos() {
+		return
+	}
 	if pk.chosen[pk.repo] && len(pk.chosenRepos()) == 1 {
 		m.Fail(fmt.Sprintf("At least one repo is needed: choose another before you drop %s", repoName(pk.repos[pk.repo])))
 		return
@@ -725,12 +748,17 @@ func (pk *picker) submit(m *Model) tea.Cmd {
 	return pk.v.startDispatch(m, req, pk.ticket)
 }
 
-// Hints are the picker's keys.
+// Hints implements Overlay.
 func (pk *picker) Hints() []KeyHint {
+	field := KeyHint{[]string{"picker-next-field", "picker-prev-field"}, "field"}
+	choice := []string{"picker-prev-choice", "picker-next-choice"}
+	hints := []KeyHint{{[]string{"picker-start"}, "start"}}
 	if pk.choosesRepos() {
-		return []KeyHint{{"Enter", "start"}, {"Space", "choose or drop"}, {"h/l", "move"}, {"j/k", "field"}, {"i", "type"}, {"Esc", "cancel"}}
+		hints = append(hints, KeyHint{[]string{"picker-toggle-repo"}, "choose or drop"}, KeyHint{choice, "move"}, field)
+	} else {
+		hints = append(hints, field, KeyHint{choice, "change"})
 	}
-	return []KeyHint{{"Enter", "start"}, {"j/k", "field"}, {"h/l", "change"}, {"i", "type"}, {"Esc", "cancel"}}
+	return append(hints, KeyHint{[]string{"picker-type"}, "type"}, KeyHint{[]string{"picker-cancel"}, "cancel"})
 }
 
 // Render draws the picker: the ticket, each field with its choice, every
@@ -771,7 +799,7 @@ func (pk *picker) Render(width, height int) string {
 	}
 	field(fieldModel, "Model", choice(model, max(len(pk.models()), 2)))
 	field(fieldRepo, "Repo", pk.reposLine(inner-len(underAgent)))
-	note := styles.muted.Render("none · i to type one")
+	note := styles.muted.Render(pk.v.keys.Text(Picker, "none · {picker-type} to type one"))
 	if pk.note != "" {
 		note = oneLine(pk.note)
 	}
@@ -875,7 +903,8 @@ const underAgent = "         "
 func (pk *picker) agentProblems(width int) []string {
 	name := pk.agentName()
 	if pk.v.opts.Drivers[name] == nil {
-		return wrapItem(underAgent, styles.failure.Render("This build of Focus can't start "+core.AgentLabel(name)+". Press h or l for another agent."), width)
+		return wrapItem(underAgent, styles.failure.Render(pk.v.keys.Text(Picker,
+			"This build of Focus can't start %s. Press {picker-prev-choice} or {picker-next-choice} for another agent.", core.AgentLabel(name))), width)
 	}
 	if c := pk.checks[name]; c != nil && c.err != nil {
 		return wrapItem(underAgent, styles.blocked.Render(c.err.Error()), width)

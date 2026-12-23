@@ -33,8 +33,12 @@ type Session struct {
 	Model   string
 	// AgentSessionID is the agent's own ID for the session.
 	AgentSessionID string
-	// Origin is who started the session: "focus" in Phase 1.
-	Origin     string
+	// Origin is who started the session: the developer (OriginFocus) or a
+	// workflow (OriginWorkflow). Ours tests for either.
+	Origin string
+	// Workflow is the name of the workflow that started the session, whose
+	// limit it counts toward. Empty for any other origin.
+	Workflow   string
 	Host       string
 	TmuxTarget string
 	// WorktreePath is empty once the session was cleaned up. Branch then still
@@ -99,14 +103,26 @@ func (ss Session) TicketRepoName() string {
 	return ss.Repo
 }
 
-// OriginFocus is the origin of a session Focus started.
-const OriginFocus = "focus"
+// The origins of the sessions Focus runs.
+const (
+	// OriginFocus is a session the developer dispatched.
+	OriginFocus = "focus"
+	// OriginWorkflow is a session a project's workflow started (FR-035).
+	OriginWorkflow = "workflow"
+)
+
+// Ours reports whether Focus started the session, for the developer or for a
+// workflow, and not someone outside Focus. Both kinds are steered, resumed,
+// archived, removed and notified about alike (US14.1).
+func (ss Session) Ours() bool {
+	return ss.Origin == OriginFocus || ss.Origin == OriginWorkflow
+}
 
 const sessionColumns = `id, project, repo_path, repo, ticket_number, ticket_title, group_id,
 	agent, model, agent_session_id, origin, host, tmux_target, worktree_path, branch, base_branch,
 	state, reason, waiting, last_output, summary, finish, prompt_at, prompt_pushed_head, prompt_local_head,
 	pr_number, pr_url, stopped, done, archived, created, updated, state_since, ticket_repo,
-	wait_key, notified_key, notified_at`
+	wait_key, notified_key, notified_at, workflow`
 
 // values returns the session's fields in sessionColumns order.
 func (ss *Session) values() []any {
@@ -115,7 +131,7 @@ func (ss *Session) values() []any {
 		ss.Agent, ss.Model, ss.AgentSessionID, ss.Origin, ss.Host, ss.TmuxTarget, ss.WorktreePath, ss.Branch, ss.BaseBranch,
 		ss.State, ss.Reason, string(ss.Waiting), ss.LastOutput, ss.Summary, ss.Finish, stamp(ss.PromptMark.At), ss.PromptMark.PushedHead, ss.PromptMark.LocalHead,
 		ss.PRNumber, ss.PRURL, ss.Stopped, ss.Done, ss.Archived, stamp(ss.Created), stamp(ss.Updated), stamp(ss.StateSince),
-		ss.TicketRepo, ss.WaitKey, ss.NotifiedKey, stamp(ss.NotifiedAt),
+		ss.TicketRepo, ss.WaitKey, ss.NotifiedKey, stamp(ss.NotifiedAt), ss.Workflow,
 	}
 }
 
@@ -134,7 +150,7 @@ func scanSession(row scanner) (Session, error) {
 		&ss.Agent, &ss.Model, &ss.AgentSessionID, &ss.Origin, &ss.Host, &ss.TmuxTarget, &ss.WorktreePath, &ss.Branch, &ss.BaseBranch,
 		&ss.State, &ss.Reason, &waiting, &ss.LastOutput, &ss.Summary, &ss.Finish, &promptAt, &ss.PromptMark.PushedHead, &ss.PromptMark.LocalHead,
 		&ss.PRNumber, &ss.PRURL, &ss.Stopped, &ss.Done, &ss.Archived, &created, &updat, &since,
-		&ss.TicketRepo, &ss.WaitKey, &ss.NotifiedKey, &notified,
+		&ss.TicketRepo, &ss.WaitKey, &ss.NotifiedKey, &notified, &ss.Workflow,
 	)
 	if err != nil {
 		return Session{}, err
@@ -173,7 +189,7 @@ func (s *Store) InsertSession(ctx context.Context, ss Session) (Session, error) 
 	}
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			`INSERT INTO sessions (`+sessionColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO sessions (`+sessionColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			ss.values()...)
 		return err
 	})
@@ -230,7 +246,7 @@ func updateRow(ctx context.Context, tx *sql.Tx, ss Session) error {
 		agent = ?, model = ?, agent_session_id = ?, origin = ?, host = ?, tmux_target = ?, worktree_path = ?, branch = ?, base_branch = ?,
 		state = ?, reason = ?, waiting = ?, last_output = ?, summary = ?, finish = ?, prompt_at = ?, prompt_pushed_head = ?, prompt_local_head = ?,
 		pr_number = ?, pr_url = ?, stopped = ?, done = ?, archived = ?, created = ?, updated = ?, state_since = ?,
-		ticket_repo = ?, wait_key = ?, notified_key = ?, notified_at = ?
+		ticket_repo = ?, wait_key = ?, notified_key = ?, notified_at = ?, workflow = ?
 		WHERE id = ?`, append(vals[1:], ss.ID)...)
 	return err
 }

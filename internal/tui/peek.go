@@ -36,17 +36,17 @@ const (
 	SteerTimeout = 30 * time.Second
 )
 
-// The panel's fixed texts.
+// The panel's fixed texts; Keys.Text fills in the keys.
 const (
 	// PeekClosedText is what the panel's pane says while it is closed.
-	PeekClosedText = "Enter peeks at the selected session: its latest output, or the question or permission it waits on."
+	PeekClosedText = "{peek} peeks at the selected session: its latest output, or the question or permission it waits on."
 	// UnclearText heads a Blocked: unclear session's panel (plan.md, rule 11).
 	UnclearText = "Focus can't tell what the agent is doing."
 	// DoctorText is the hint under it.
 	DoctorText = "If this keeps happening, run focus doctor to check the agent's hooks."
 	// MoreChoicesText is under a permission request whose dialog offers
 	// more than approve and deny (US3.3).
-	MoreChoicesText = "More choices: attach with a"
+	MoreChoicesText = "More choices: attach with {attach}"
 )
 
 // Steer is what the peek panel steers sessions with: core.Dispatcher's
@@ -126,8 +126,8 @@ func (v *ProjectView) peekActions() []Action {
 	}
 }
 
-// peekHints are the panel's actions that apply to the selected row, so an
-// action that would be refused never shows in the hints.
+// peekHints are the actions that open, answer and attach to the selected row,
+// where they apply: an action that would be refused never shows in the hints.
 func (v *ProjectView) peekHints() []string {
 	if _, ok := v.selectedGroup(); ok {
 		return []string{"peek"} // Enter, which opens and closes the group
@@ -137,12 +137,12 @@ func (v *ProjectView) peekHints() []string {
 		return nil
 	}
 	var out []string
-	if refusal("clean-up", r) == "" {
+	if v.refusal("clean-up", r) == "" {
 		out = append(out, "clean-up")
 	}
 	out = append(out, "peek")
-	for _, name := range []string{"resume", "reply", "approve", "deny", "attach", "stop", "mark-done"} {
-		if refusal(name, r) == "" {
+	for _, name := range []string{"resume", "reply", "approve", "deny", "attach"} {
+		if v.refusal(name, r) == "" {
 			out = append(out, name)
 		}
 	}
@@ -199,7 +199,7 @@ func agentName(s store.Session) string {
 
 // refusal says why action doesn't apply to session r in its state, and is
 // empty when it does. The hints leave out what is refused.
-func refusal(action string, r sessionRow) string {
+func (v *ProjectView) refusal(action string, r sessionRow) string {
 	name := label(r.sd.session)
 	st, known := r.status()
 	state := "Starting"
@@ -211,14 +211,14 @@ func refusal(action string, r sessionRow) string {
 	if r.sd.session.Archived {
 		switch action {
 		case "resume", "reply", "approve", "deny", "stop", "mark-done", "attach", "dispatch":
-			return archivedRefusal(name)
+			return v.text("%s is archived: {archive} brings it back first", name)
 		}
 	}
 	switch action {
 	case "clean-up":
 		switch {
 		case known && st.State == rules.Stopped:
-			return fmt.Sprintf("Clean up works on a Done session; %s is Stopped: X removes it", name)
+			return v.text("Clean up works on a Done session; %s is Stopped: {remove} removes it", name)
 		case !known || st.State != rules.Done:
 			return fmt.Sprintf("Clean up works on a Done session; %s is %s", name, state)
 		case r.sd.session.WorktreePath == "":
@@ -235,13 +235,13 @@ func refusal(action string, r sessionRow) string {
 		case !known:
 			return fmt.Sprintf("%s is still starting; reply once it shows a state", name)
 		case permission && len(r.sd.held) == 0:
-			return fmt.Sprintf("%s waits on a permission prompt that Focus isn't holding: attach with a to answer it", name)
+			return v.text("%s waits on a permission prompt that Focus isn't holding: attach with {attach} to answer it", name)
 		case permission:
-			return fmt.Sprintf("%s waits on a permission prompt: y approves it, n denies it, or attach with a to answer it", name)
+			return v.text("%s waits on a permission prompt: {approve} approves it, {deny} denies it, or attach with {attach} to answer it", name)
 		case st.State == rules.Blocked || st.State == rules.ReadyForReview:
 			return ""
 		case resumable:
-			return fmt.Sprintf("Reply works on a Blocked or Ready for review session; %s is %s: u resumes it", name, state)
+			return v.text("Reply works on a Blocked or Ready for review session; %s is %s: {resume} resumes it", name, state)
 		}
 		return fmt.Sprintf("Reply works on a Blocked or Ready for review session; %s is %s", name, state)
 	case "approve", "deny":
@@ -249,7 +249,7 @@ func refusal(action string, r sessionRow) string {
 		case !permission:
 			return fmt.Sprintf("%s has no permission prompt to %s; it is %s", name, action, state)
 		case len(r.sd.held) == 0:
-			return fmt.Sprintf("Focus isn't holding %s's permission request, so it can't %s it here: attach with a to answer it", name, action)
+			return v.text("Focus isn't holding %s's permission request, so it can't %s it here: attach with {attach} to answer it", name, action)
 		}
 		return ""
 	case "stop":
@@ -268,7 +268,7 @@ func refusal(action string, r sessionRow) string {
 	case "attach":
 		switch {
 		case resumable:
-			return fmt.Sprintf("%s is %s: its agent has ended, so there is nothing to attach to; u resumes it", name, state)
+			return v.text("%s is %s: its agent has ended, so there is nothing to attach to; {resume} resumes it", name, state)
 		case r.sd.session.TmuxTarget == "":
 			return fmt.Sprintf("%s has no tmux pane, so there is nothing to attach to", name)
 		case known && st.State == rules.Done:
@@ -281,8 +281,8 @@ func refusal(action string, r sessionRow) string {
 
 // refuse tells the developer why action doesn't apply to the selected
 // session, and reports whether it refused.
-func refuse(m *Model, action string, r sessionRow) bool {
-	if why := refusal(action, r); why != "" {
+func (v *ProjectView) refuse(m *Model, action string, r sessionRow) bool {
+	if why := v.refusal(action, r); why != "" {
 		m.Inform(why)
 		return true
 	}
@@ -423,7 +423,7 @@ func (v *ProjectView) canSteer(m *Model) bool {
 // Enter sends it and Esc cancels.
 func (v *ProjectView) reply(m *Model) tea.Cmd {
 	r, ok := v.target(m, "reply to")
-	if !ok || refuse(m, "reply", r) || !v.canSteer(m) {
+	if !ok || v.refuse(m, "reply", r) || !v.canSteer(m) {
 		return nil
 	}
 	s := r.sd.session
@@ -467,7 +467,7 @@ func (v *ProjectView) request(r sessionRow) core.HeldPermission {
 // approve approves the selected permission request (US3.1, FR-017).
 func (v *ProjectView) approve(m *Model) tea.Cmd {
 	r, ok := v.target(m, "approve a request of")
-	if !ok || refuse(m, "approve", r) || !v.canSteer(m) {
+	if !ok || v.refuse(m, "approve", r) || !v.canSteer(m) {
 		return nil
 	}
 	h := v.request(r)
@@ -481,7 +481,7 @@ func (v *ProjectView) approve(m *Model) tea.Cmd {
 // which may be empty; Esc denies nothing.
 func (v *ProjectView) deny(m *Model) tea.Cmd {
 	r, ok := v.target(m, "deny a request of")
-	if !ok || refuse(m, "deny", r) || !v.canSteer(m) {
+	if !ok || v.refuse(m, "deny", r) || !v.canSteer(m) {
 		return nil
 	}
 	h := v.request(r)
@@ -504,7 +504,7 @@ const StopQuestion = "Stop %s? Its worktree and branch stay. [y/N] "
 // Only y or yes is a yes.
 func (v *ProjectView) stop(m *Model) tea.Cmd {
 	r, ok := v.target(m, "stop")
-	if !ok || refuse(m, "stop", r) || !v.canSteer(m) {
+	if !ok || v.refuse(m, "stop", r) || !v.canSteer(m) {
 		return nil
 	}
 	id, name := r.sd.session.ID, label(r.sd.session)
@@ -527,7 +527,7 @@ func (v *ProjectView) stop(m *Model) tea.Cmd {
 // follows once it is Done (US4.5); a stopped one stays Stopped.
 func (v *ProjectView) markDone(m *Model) tea.Cmd {
 	r, ok := v.target(m, "mark")
-	if !ok || refuse(m, "mark-done", r) || !v.canSteer(m) {
+	if !ok || v.refuse(m, "mark-done", r) || !v.canSteer(m) {
 		return nil
 	}
 	id, name := r.sd.session.ID, label(r.sd.session)
@@ -555,7 +555,7 @@ func (v *ProjectView) syncRequests() {
 		id = r.sd.session.ID
 		if st, ok := r.status(); ok && st.State == rules.Blocked && st.Reason == rules.Permission {
 			for _, h := range r.sd.held {
-				rows = append(rows, requestRow{h: h})
+				rows = append(rows, requestRow{h: h, keys: v.keys})
 			}
 		}
 	}
@@ -578,18 +578,18 @@ func (v *ProjectView) peekAbove(width, height int) string {
 		return ""
 	}
 	if g, ok := v.selectedGroup(); ok {
-		lines := groupPeek(g, width)
+		lines := groupPeek(v.keys, g, width)
 		return strings.Join(lines[:min(len(lines), height)], "\n")
 	}
 	if !v.peek.open {
-		return strings.Join(wrapItem("", styles.muted.Render(PeekClosedText), width), "\n")
+		return strings.Join(wrapItem("", styles.muted.Render(v.text(PeekClosedText)), width), "\n")
 	}
 	r, ok := v.selectedSession()
 	if !ok {
 		text := "Select a session to peek at it."
 		if t, isTicket := v.shown().Selected(); isTicket {
 			if t, isTicket := t.(ticketRow); isTicket {
-				text = fmt.Sprintf("#%d is in the backlog, with no session yet: d dispatches it.", t.t.Number)
+				text = v.text("#%d is in the backlog, with no session yet: {dispatch} dispatches it.", t.t.Number)
 			}
 		}
 		return strings.Join(wrapItem("", styles.muted.Render(text), width), "\n")
@@ -630,9 +630,9 @@ func peekHeader(r sessionRow, width int) []string {
 func (v *ProjectView) peekBody(r sessionRow, width int) (lines []string, tail bool) {
 	s, w := r.sd.session, r.sd.waiting
 	st, known := r.status()
-	next := ResumeText
+	next := v.text(ResumeText)
 	if s.Archived {
-		next = ArchivedText
+		next = v.text(ArchivedText)
 	}
 	text := func(t string) { lines = append(lines, wrapText(t, width)...) }
 	muted := func(t string) {
@@ -648,14 +648,14 @@ func (v *ProjectView) peekBody(r sessionRow, width int) (lines []string, tail bo
 		muted("Asks:")
 		text(visible(orDefault(strings.TrimSpace(w.Question), strings.TrimSpace(s.Summary))))
 		lines = append(lines, "")
-		muted("r replies; attach with a to answer in its own screen.")
+		muted(v.text("{reply} replies; attach with {attach} to answer in its own screen."))
 		return lines, false
 	case known && st.State == rules.Blocked && st.Reason == rules.Permission:
 		if n := len(r.sd.held); n > 0 {
 			if n == 1 {
-				muted("A permission request waits: y approves it, n denies it.")
+				muted(v.text("A permission request waits: {approve} approves it, {deny} denies it."))
 			} else {
-				muted(fmt.Sprintf("%d permission requests wait: y approves the selected one, n denies it. Ctrl-W, then j and k, choose another.", n))
+				muted(v.text("%d permission requests wait: {approve} approves the selected one, {deny} denies it. {next-pane}, then {down} and {up}, choose another.", n))
 			}
 			return lines, false
 		}
@@ -666,7 +666,7 @@ func (v *ProjectView) peekBody(r sessionRow, width int) (lines []string, tail bo
 			text("  " + l)
 		}
 		lines = append(lines, "")
-		muted("Focus isn't holding this request, so the panel can't answer it: attach with a to answer it in the agent's own dialog.")
+		muted(v.text("Focus isn't holding this request, so the panel can't answer it: attach with {attach} to answer it in the agent's own dialog."))
 		return lines, false
 	case known && st.State == rules.Blocked && st.Reason == rules.LimitOrLogin:
 		text(limitTitle(w.Limit))
@@ -674,7 +674,7 @@ func (v *ProjectView) peekBody(r sessionRow, width int) (lines []string, tail bo
 			text(visible(strings.TrimSpace(w.Message)))
 		}
 		lines = append(lines, "")
-		muted(limitFix(s.Agent, w.Limit))
+		muted(v.text(limitFix(s.Agent, w.Limit)))
 		return lines, false
 	case known && st.State == rules.Blocked:
 		text(UnclearText)
@@ -686,7 +686,7 @@ func (v *ProjectView) peekBody(r sessionRow, width int) (lines []string, tail bo
 		if !strings.Contains(w.Hint, "focus doctor") {
 			muted(DoctorText)
 		}
-		muted("r replies; attach with a to see its screen.")
+		muted(v.text("{reply} replies; attach with {attach} to see its screen."))
 		return lines, false
 	case known && st.State == rules.Failed:
 		exit := "Exited"
@@ -715,21 +715,21 @@ func (v *ProjectView) peekBody(r sessionRow, width int) (lines []string, tail bo
 	case cleanedUp(r):
 		text(CleanedUpText)
 		if pr := r.sd.pr; pr != nil && pr.Number != 0 {
-			muted(fmt.Sprintf("D still shows the diff of PR #%d.", pr.Number))
+			muted(v.text("{diff} still shows the diff of PR #%d.", pr.Number))
 		}
 		if s.Archived {
-			muted(ArchivedText)
+			muted(v.text(ArchivedText))
 		}
 		return lines, false
 	}
 	lines = v.outputLines(s, width)
-	if refusal("clean-up", r) == "" {
+	if v.refusal("clean-up", r) == "" {
 		lines = append(lines, "")
-		muted(CleanUpText)
+		muted(v.text(CleanUpText))
 	}
 	if s.Archived {
 		lines = append(lines, "")
-		muted(ArchivedText)
+		muted(v.text(ArchivedText))
 	}
 	return lines, true
 }
@@ -796,20 +796,20 @@ func limitTitle(kind string) string {
 
 // limitFix says what to do about it. Logging in again depends on the
 // session's agent: Claude Code does it on its own screen, Codex with a
-// command in a terminal.
+// command in a terminal. Keys.Text fills in the keys.
 func limitFix(agent, kind string) string {
 	switch kind {
 	case rules.UsageLimit.String():
-		return "Wait for the limit to reset, then press r to tell the agent to carry on."
+		return "Wait for the limit to reset, then press {reply} to tell the agent to carry on."
 	case rules.LoginExpired.String():
 		if agent == "codex" {
-			return "Log in again: run `codex login` in a terminal, then press r to tell the agent to carry on."
+			return "Log in again: run `codex login` in a terminal, then press {reply} to tell the agent to carry on."
 		}
-		return "Log in again: attach with a and run /login, then press r to tell the agent to carry on."
+		return "Log in again: attach with {attach} and run /login, then press {reply} to tell the agent to carry on."
 	case rules.Billing.String():
-		return "Check the account's billing, then press r to tell the agent to carry on."
+		return "Check the account's billing, then press {reply} to tell the agent to carry on."
 	}
-	return "Attach with a to see what the agent needs, then press r to tell it to carry on."
+	return "Attach with {attach} to see what the agent needs, then press {reply} to tell it to carry on."
 }
 
 // wrapText wraps each line of text to width columns.
@@ -842,7 +842,10 @@ func inputLines(raw json.RawMessage) []string {
 // requestRow is one held permission request in the panel: the tool, its
 // input in full, the attach hint when its dialog offers more choices
 // (US3.3), and the keys that answer it.
-type requestRow struct{ h core.HeldPermission }
+type requestRow struct {
+	h    core.HeldPermission
+	keys Keys
+}
 
 func (r requestRow) Key() string { return "request:" + r.h.RequestID }
 
@@ -859,7 +862,12 @@ func (r requestRow) Render(width int, selected bool) string {
 		lines = append(lines, wrapItem("  ", l, width)...)
 	}
 	if r.h.OtherChoices {
-		lines = append(lines, styles.blocked.Render(MoreChoicesText))
+		for _, l := range wrapText(r.keys.Text(Project, MoreChoicesText), width) {
+			lines = append(lines, styles.blocked.Render(l))
+		}
 	}
-	return strings.Join(append(lines, styles.muted.Render("y approve · n deny")), "\n")
+	for _, l := range wrapText(r.keys.Text(Project, "{approve} approve · {deny} deny"), width) {
+		lines = append(lines, styles.muted.Render(l))
+	}
+	return strings.Join(lines, "\n")
 }

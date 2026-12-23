@@ -15,7 +15,7 @@ func noop(*Model) tea.Cmd { return nil }
 // the mouse (SC-004).
 func TestEveryActionHasADefaultKey(t *testing.T) {
 	m := newModel(t, Options{})
-	views := []ViewID{Projects, Project, Diff}
+	views := []ViewID{Projects, Project, Diff, Help}
 	actions := m.Registry().Actions()
 	if len(actions) == 0 {
 		t.Fatal("no actions registered")
@@ -70,6 +70,19 @@ func TestNewRegistryRejects(t *testing.T) {
 			"keys where it doesn't work",
 			[]Action{{Name: "a", Views: []ViewID{Project}, KeyViews: []ViewID{Diff}, Keys: []string{"x"}, Hint: "h", Run: noop}},
 			"where it doesn't work",
+		},
+		{
+			"an overlay that is a view",
+			[]Action{{Name: "a", Overlays: []ViewID{Diff}, Keys: []string{"x"}, Hint: "h", Run: noop}},
+			"which it isn't",
+		},
+		{
+			"one key twice in an overlay",
+			[]Action{
+				{Name: "a", Overlays: []ViewID{Help}, Keys: []string{"x"}, Hint: "h", Run: noop},
+				{Name: "b", Views: []ViewID{Help}, Keys: []string{"x"}, Hint: "h", Run: noop},
+			},
+			"in the help",
 		},
 		{
 			"one key twice in a view",

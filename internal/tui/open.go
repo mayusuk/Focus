@@ -102,12 +102,7 @@ func (m *Model) openSession(s store.Session) tea.Cmd {
 		return nil
 	}
 	m.cancelInput()
-	var cmd tea.Cmd
-	if m.overlay != nil {
-		// Esc lets the overlay's owner know it closed.
-		cmd = m.overlay.Key(m, tea.KeyPressMsg{Code: tea.KeyEscape})
-		m.CloseOverlay()
-	}
+	m.closeOverlays()
 	m.pending = nil
-	return tea.Batch(cmd, o.OpenSession(m, s))
+	return o.OpenSession(m, s)
 }

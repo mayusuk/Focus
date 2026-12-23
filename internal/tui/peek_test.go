@@ -416,15 +416,15 @@ func TestPeekShows(t *testing.T) {
 		id   string
 		want []string
 	}{
-		{"perm", []string{"Wants to use Bash", "npm test -- --watch=false", MoreChoicesText, "Wants to use Edit",
+		{"perm", []string{"Wants to use Bash", "npm test -- --watch=false", byDefault(Project, MoreChoicesText), "Wants to use Edit",
 			`"file_path": "internal/tui/peek.go"`, "y approve · n deny", "2 permission requests wait"}},
 		{"ask", []string{"Asks:", "Should I keep the old key as an alias?", "r replies"}},
 		{"limit", []string{"Stopped by a usage limit.", "Limit resets at 3pm", "Wait for the limit to reset"}},
 		{"unclear", []string{UnclearText, "No hook call from the agent since the prompt; run focus doctor to check its"}},
-		{"failed", []string{"Exited (exit status 3)", "running tests", "panic: nil map", ResumeText}},
+		{"failed", []string{"Exited (exit status 3)", "running tests", "panic: nil map", byDefault(Project, ResumeText)}},
 		{"working", []string{"$ go test ./...", "read 1 of focus-working"}},
 		{"review", []string{"read 1 of focus-review"}},
-		{"stopped", []string{"read 1 of focus-stopped", ResumeText}},
+		{"stopped", []string{"read 1 of focus-stopped", byDefault(Project, ResumeText)}},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			p, v, _, _ := startPeek(t, peekSetup{size: []int{200, 40}})
@@ -437,7 +437,7 @@ func TestPeekShows(t *testing.T) {
 					t.Errorf("the panel doesn't say %q:\n%s", w, text)
 				}
 			}
-			if tc.id == "perm" && strings.Count(text, MoreChoicesText) != 1 {
+			if tc.id == "perm" && strings.Count(text, byDefault(Project, MoreChoicesText)) != 1 {
 				t.Errorf("want the attach hint under Bash alone:\n%s", text)
 			}
 		})
@@ -783,16 +783,16 @@ func TestReplyRefusalWhenNotHeld(t *testing.T) {
 		if !ok || len(r.sd.held) == 0 {
 			t.Fatal("perm isn't a session holding requests")
 		}
-		if got := refusal("reply", r); !strings.Contains(got, "y approves it") {
+		if got := v.refusal("reply", r); !strings.Contains(got, "y approves it") {
 			t.Errorf("held: reply refusal %q doesn't name y and n", got)
 		}
 		r.sd.held = nil
-		got := refusal("reply", r)
+		got := v.refusal("reply", r)
 		if want := "#12 waits on a permission prompt that Focus isn't holding: attach with a to answer it"; got != want {
 			t.Errorf("not held: reply refusal %q, want %q", got, want)
 		}
-		if strings.Contains(got, "y approves") || !strings.Contains(refusal("approve", r), "attach with a") {
-			t.Errorf("not held: reply %q / approve %q disagree on what to press", got, refusal("approve", r))
+		if strings.Contains(got, "y approves") || !strings.Contains(v.refusal("approve", r), "attach with a") {
+			t.Errorf("not held: reply %q / approve %q disagree on what to press", got, v.refusal("approve", r))
 		}
 	})
 }
@@ -805,13 +805,13 @@ func TestPeekHints(t *testing.T) {
 		want []string
 	}{
 		// perm and ask have no tmux target in these tests, so no attach.
-		{"perm", []string{"peek", "approve", "deny", "stop", "mark-done", "diff", "jump-next-blocked", "filter"}},
-		{"ask", []string{"peek", "reply", "stop", "mark-done", "diff", "jump-next-blocked", "filter"}},
-		{"review", []string{"peek", "reply", "attach", "stop", "mark-done", "diff", "jump-next-blocked", "filter"}},
-		{"working", []string{"peek", "attach", "stop", "mark-done", "diff", "jump-next-blocked", "filter"}},
-		{"failed", []string{"peek", "resume", "stop", "mark-done", "diff", "archive", "remove", "jump-next-blocked", "filter"}},
-		{"stopped", []string{"peek", "resume", "mark-done", "dispatch", "diff", "archive", "remove", "jump-next-blocked", "filter"}},
-		{"done", []string{"clean-up", "peek", "dispatch", "diff", "archive", "remove", "jump-next-blocked", "filter"}},
+		{"perm", []string{"peek", "approve", "deny", "jump-next-blocked", "diff", "mark-done", "stop", "filter"}},
+		{"ask", []string{"peek", "reply", "jump-next-blocked", "diff", "mark-done", "stop", "filter"}},
+		{"review", []string{"peek", "reply", "attach", "jump-next-blocked", "diff", "mark-done", "stop", "filter"}},
+		{"working", []string{"peek", "attach", "jump-next-blocked", "diff", "mark-done", "stop", "filter"}},
+		{"failed", []string{"peek", "resume", "jump-next-blocked", "diff", "mark-done", "stop", "archive", "remove", "filter"}},
+		{"stopped", []string{"peek", "resume", "jump-next-blocked", "diff", "dispatch", "mark-done", "archive", "remove", "filter"}},
+		{"done", []string{"clean-up", "peek", "jump-next-blocked", "diff", "dispatch", "archive", "remove", "filter"}},
 	} {
 		selectRow(p, v, "session:"+tc.row)
 		p.look(func(m *Model) {

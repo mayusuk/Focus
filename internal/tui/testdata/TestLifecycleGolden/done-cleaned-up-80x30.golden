@@ -26,5 +26,5 @@
 │   ○ #4 Dark mode for the settings…  acme/web ││                              │
 │                                              ││                              │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────╯
-Enter peek  d dispatch  A archive  X remove  b next blocked  f filter backlog
+Enter peek  b next blocked  d dispatch  A archive  X remove  ? help
  NORMAL  api                                     Blocked 5 (1 failed) · Review 1

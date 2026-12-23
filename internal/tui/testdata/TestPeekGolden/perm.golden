@@ -26,5 +26,5 @@
 │   ○ #4 Dark mode for the settings page                      acme/web ││                                              │
 │                                                                      ││                                              │
 ╰──────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯
-Enter peek  y approve  n deny  s stop  m mark done  b next blocked  f filter backlog  R refresh backlog  A archive
+Enter peek  y approve  n deny  b next blocked  m mark done  s stop  f filter backlog  R refresh backlog  ? help
  NORMAL  api                                                                             Blocked 5 (1 failed) · Review 1

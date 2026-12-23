@@ -62,9 +62,10 @@ func (m *Model) announceMerged() {
 			names[i] = oneLine(s.Project) + " " + names[i]
 		}
 	}
+	key := m.keys().Tight(Project, "clean-up")
 	if len(ss) == 1 {
-		m.Inform(names[0] + " Done: c cleans up. Its pull request merged")
+		m.Inform(fmt.Sprintf("%s Done: %s cleans up. Its pull request merged", names[0], key))
 		return
 	}
-	m.Inform(fmt.Sprintf("%d Done: c cleans up each: %s. Their pull requests merged", len(ss), strings.Join(names, ", ")))
+	m.Inform(fmt.Sprintf("%d Done: %s cleans up each: %s. Their pull requests merged", len(ss), key, strings.Join(names, ", ")))
 }

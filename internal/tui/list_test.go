@@ -118,7 +118,7 @@ func TestListScrollShowsTheHeading(t *testing.T) {
 // TestNoteRowWraps: a note longer than the width wraps rather than losing
 // its end.
 func TestNoteRowWraps(t *testing.T) {
-	out := ansi.Strip(NoteRow{Label: NoSessionsText}.Render(30, false))
+	out := ansi.Strip(NoteRow{Label: byDefault(Project, NoSessionsText)}.Render(30, false))
 	if !strings.Contains(strings.ReplaceAll(out, "\n", " "), "press d to dispatch.") {
 		t.Errorf("the note lost its end:\n%s", out)
 	}

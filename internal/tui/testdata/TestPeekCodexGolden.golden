@@ -26,5 +26,5 @@
 │   ○ #1 Fix the login redirect                 acme/web · bug · @dev2 ││                                              │
 │   ○ #2 Handle a closed board        acme/api · bug, good first issue ││                                              │
 ╰──────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯
-Enter peek  r reply  s stop  m mark done  b next blocked  f filter backlog  R refresh backlog  A archive  X remove
+Enter peek  r reply  b next blocked  m mark done  s stop  f filter backlog  R refresh backlog  A archive  ? help
  NORMAL  api                                                                             Blocked 6 (1 failed) · Review 1
