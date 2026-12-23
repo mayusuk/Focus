@@ -17,8 +17,8 @@ import (
 // FR-019, FR-038, SC-003). a attaches the terminal to the selected session
 // in place: Bubble Tea steps aside while tmux runs in the same window, and
 // Focus comes back on the same view, on the same session, once the client
-// detaches. b moves to the next Blocked or Failed session, in any project,
-// and opens its peek panel.
+// detaches. b moves to the next Blocked or Failed session, in any project or in
+// none, and opens its peek panel.
 
 // NothingBlockedText is what b says when no session is Blocked or Failed, one
 // started outside Focus included.
@@ -73,7 +73,7 @@ func (v *ProjectView) attachActions() []Action {
 // goroutine; receiveAttach attaches once it can. While a check runs, a
 // second a is ignored, so a double tap attaches once.
 func (v *ProjectView) attach(m *Model) tea.Cmd {
-	r, ok := v.target(m, "attach to")
+	r, ok := v.target(m, "attach", "attach to")
 	if !ok || v.refuse(m, "attach", r) {
 		return nil
 	}
@@ -168,19 +168,27 @@ func (v *ProjectView) jump(m *Model) tea.Cmd {
 	}
 }
 
-// jumpedFrom is the session b moves on from: the one the Project view
-// shows selected, or is about to, as after a b whose view hasn't loaded
-// yet. It is empty in the other views, where b starts from the longest
-// waiting.
+// jumpedFrom is the key of the row b moves on from: the session the Project
+// view shows selected, or is about to, as after a b whose view hasn't loaded
+// yet, or one of the Projects view's Other sessions. It is empty elsewhere,
+// where b starts from the longest waiting.
 func (v *ProjectView) jumpedFrom(m *Model) string {
-	if m.Current().ID() != Project {
-		return ""
-	}
-	if id, pending := strings.CutPrefix(v.selectKey, "session:"); pending && id != "" {
-		return id
-	}
-	if r, ok := v.selectedSession(); ok {
-		return r.sd.session.ID
+	switch cur := m.Current().(type) {
+	case *ProjectView:
+		if strings.HasPrefix(v.selectKey, sessionKey("")) {
+			return v.selectKey
+		}
+		switch r, _ := v.shown().Selected(); r.(type) {
+		case sessionRow, outsideRow:
+			return r.Key()
+		}
+	case *ProjectsView:
+		if cur.selectKey != "" {
+			return cur.selectKey
+		}
+		if r, ok := cur.selectedOther(); ok {
+			return r.Key()
+		}
 	}
 	return ""
 }
@@ -200,20 +208,25 @@ func blockedSessions(ctx context.Context, st *store.Store) ([]store.Session, []s
 }
 
 // receiveJump moves to the session after the one b moved on from, or the
-// longest waiting, in its project's view with the peek panel open. No view
-// lists the outside sessions yet, so when only those wait, b says where the
-// longest waiting one runs.
+// longest waiting, with the peek panel open. The outside sessions come last,
+// since Focus can only say where they run (Phase 4 plan decision 12).
 func (v *ProjectView) receiveJump(m *Model, msg jumpFound) tea.Cmd {
 	if msg.err != nil {
 		m.Fail("Couldn't look for blocked sessions: " + msg.err.Error())
 		return nil
 	}
-	if len(msg.sessions) == 0 && len(msg.outside) > 0 {
-		o := msg.outside[0]
-		m.Inform(fmt.Sprintf("%s waits for you %s", core.AgentLabel(o.Agent), core.OutsideWhere(o)))
-		return nil
+	type stop struct {
+		key  string
+		open func() tea.Cmd
 	}
-	if len(msg.sessions) == 0 {
+	var stops []stop
+	for _, s := range msg.sessions {
+		stops = append(stops, stop{sessionKey(s.ID), func() tea.Cmd { return v.OpenSession(m, s) }})
+	}
+	for _, o := range msg.outside {
+		stops = append(stops, stop{outsideKey(o), func() tea.Cmd { return v.OpenOutside(m, o) }})
+	}
+	if len(stops) == 0 {
 		m.Inform(NothingBlockedText)
 		return nil
 	}
@@ -227,23 +240,29 @@ func (v *ProjectView) receiveJump(m *Model, msg jumpFound) tea.Cmd {
 	// The session to move on from is read now, not when b was pressed, so
 	// a second b before the first one's list came moves on from the first.
 	after := v.jumpedFrom(m)
-	next := msg.sessions[0]
-	for i, s := range msg.sessions {
-		if s.ID == after {
-			next = msg.sessions[(i+1)%len(msg.sessions)]
+	next := stops[0]
+	for i, s := range stops {
+		if s.key == after {
+			next = stops[(i+1)%len(stops)]
 			break
 		}
 	}
-	return v.OpenSession(m, next)
+	return next.open()
 }
 
 // OpenSession moves to session s: its project's view, with s selected and
 // the peek panel open; a session in a ticket group opens its group. b and
 // focus open both land on a session this way.
 func (v *ProjectView) OpenSession(m *Model, s store.Session) tea.Cmd {
-	v.ShowProject(s.Project)
+	return v.openRow(m, s.Project, sessionKey(s.ID))
+}
+
+// openRow shows project with the row called key selected, now or once it is
+// read, and the peek panel open.
+func (v *ProjectView) openRow(m *Model, project, key string) tea.Cmd {
+	v.ShowProject(project)
 	v.panes[0].ShowPage(sessionsPage)
-	v.selectKey = sessionKey(s.ID)
+	v.selectKey = key
 	if v.loaded {
 		v.setRows()
 	}

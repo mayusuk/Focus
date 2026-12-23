@@ -12,14 +12,15 @@ import (
 // pane of the Project view, so its keys live there (Phase 4, decision 3).
 var sectionScopes = map[string]ViewID{
 	"global": global, "projects": Projects, "project": Project, "peek": Project,
-	"diff": Diff, "picker": Picker, "help": Help,
+	"diff": Diff, "picker": Picker, "link": Link, "help": Help,
 }
 
 // keepsKey are the actions that must have a key in every view and overlay they
 // work in (Phase 4, decisions 4 and 23). From the first two the developer finds
 // all the others. An overlay takes every key, so each also needs one that
-// closes it: picker-cancel in the picker, and help itself in help.
-var keepsKey = []string{"command-line", "help", "picker-cancel"}
+// closes it: picker-cancel in the picker, link-cancel in the list of tickets, and
+// help itself in help.
+var keepsKey = []string{"command-line", "help", "picker-cancel", "link-cancel"}
 
 // KeymapShower is a view that shows what is wrong with keymap.toml.
 type KeymapShower interface {
@@ -246,7 +247,7 @@ func clashes(file string, own, inherited map[ViewID][]binding, views []ViewID) c
 // of keepsKey with no key, and names the line that did it.
 func (r *Registry) leftWithoutKey(def *Registry, views []ViewID, lines []*keyLine, file string) config.Problems {
 	var out config.Problems
-	scopes := slices.Concat(views, []ViewID{Picker, Help})
+	scopes := slices.Concat(views, []ViewID{Picker, Link, Help})
 	for _, name := range keepsKey {
 		var order []*keyLine
 		in := map[*keyLine][]string{}

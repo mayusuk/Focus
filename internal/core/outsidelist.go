@@ -228,13 +228,13 @@ func OutsideWhere(o store.OutsideSession) string {
 		out += " (" + text.OneLine(strings.TrimPrefix(o.TTY, "/dev/")) + ")"
 	}
 	if o.Folder != "" {
-		out += ", in " + text.OneLine(shortPath(o.Folder))
+		out += ", in " + text.OneLine(ShortPath(o.Folder))
 	}
 	return out
 }
 
-// shortPath is path with the home folder as ~.
-func shortPath(path string) string {
+// ShortPath is path with the home folder as ~.
+func ShortPath(path string) string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return path

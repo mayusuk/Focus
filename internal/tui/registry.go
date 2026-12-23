@@ -23,10 +23,12 @@ const (
 	Diff     ViewID = "diff"
 )
 
-// The scopes of the overlays' keys: the dispatch picker's and the help
-// overlay's. They are not views of the router.
+// The scopes of the overlays' keys: the dispatch picker's, those of the list of
+// tickets to link a session to, and the help overlay's. They are not views of
+// the router.
 const (
 	Picker ViewID = "picker"
+	Link   ViewID = "link"
 	Help   ViewID = "help"
 )
 
@@ -36,13 +38,15 @@ const global ViewID = ""
 // isOverlay reports whether v is the scope of an overlay. An overlay takes
 // every key while it is open, so only the actions that name its scope work
 // there: those of every view don't.
-func (v ViewID) isOverlay() bool { return v == Picker || v == Help }
+func (v ViewID) isOverlay() bool { return v == Picker || v == Link || v == Help }
 
 // where names scope v in an error.
 func (v ViewID) where() string {
 	switch {
 	case v == global:
 		return "every view"
+	case v == Link:
+		return "the link list"
 	case v.isOverlay():
 		return "the " + string(v)
 	}

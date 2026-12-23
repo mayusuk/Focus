@@ -418,6 +418,9 @@ func TestMotionsInEveryList(t *testing.T) {
 	for _, id := range m.order {
 		m.GoTo(id)
 		for i, p := range m.views[id].Panes() {
+			if p.hidden() {
+				continue // the Projects view's panel, which has no list to move in
+			}
 			for j, pg := range p.Pages {
 				if pg.List == nil {
 					t.Errorf("the %s page has no list", pg.Title)

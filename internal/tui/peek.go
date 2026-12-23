@@ -132,6 +132,9 @@ func (v *ProjectView) peekHints() []string {
 	if _, ok := v.selectedGroup(); ok {
 		return []string{"peek"} // Enter, which opens and closes the group
 	}
+	if _, ok := v.selectedOutside(); ok {
+		return []string{"peek", "link"}
+	}
 	r, ok := v.selectedSession()
 	if !ok {
 		return nil
@@ -159,10 +162,13 @@ func (v *ProjectView) selectedSession() (sessionRow, bool) {
 	return s, ok
 }
 
-// target is the selected session for one of the panel's actions; when the
-// row is not a session, it says so, and on a ticket group's row how to
-// reach the group's sessions.
-func (v *ProjectView) target(m *Model, verb string) (sessionRow, bool) {
+// target is the selected session for action, which verb names in a sentence;
+// when the row is not a session, it says so, on a ticket group's row how to
+// reach the group's sessions, and on an outside session's where that runs.
+func (v *ProjectView) target(m *Model, action, verb string) (sessionRow, bool) {
+	if v.refuseOutside(m, action) {
+		return sessionRow{}, false
+	}
 	r, ok := v.selectedSession()
 	if advice, isGroup := v.SelectedGroup(); isGroup {
 		m.Inform(advice)
@@ -422,7 +428,7 @@ func (v *ProjectView) canSteer(m *Model) bool {
 // Blocked session (US3.1) and FollowUp for one Ready for review (US4.6).
 // Enter sends it and Esc cancels.
 func (v *ProjectView) reply(m *Model) tea.Cmd {
-	r, ok := v.target(m, "reply to")
+	r, ok := v.target(m, "reply", "reply to")
 	if !ok || v.refuse(m, "reply", r) || !v.canSteer(m) {
 		return nil
 	}
@@ -466,7 +472,7 @@ func (v *ProjectView) request(r sessionRow) core.HeldPermission {
 
 // approve approves the selected permission request (US3.1, FR-017).
 func (v *ProjectView) approve(m *Model) tea.Cmd {
-	r, ok := v.target(m, "approve a request of")
+	r, ok := v.target(m, "approve", "approve a request of")
 	if !ok || v.refuse(m, "approve", r) || !v.canSteer(m) {
 		return nil
 	}
@@ -480,7 +486,7 @@ func (v *ProjectView) approve(m *Model) tea.Cmd {
 // deny denies the selected permission request, with a note typed first,
 // which may be empty; Esc denies nothing.
 func (v *ProjectView) deny(m *Model) tea.Cmd {
-	r, ok := v.target(m, "deny a request of")
+	r, ok := v.target(m, "deny", "deny a request of")
 	if !ok || v.refuse(m, "deny", r) || !v.canSteer(m) {
 		return nil
 	}
@@ -503,7 +509,7 @@ const StopQuestion = "Stop %s? Its worktree and branch stay. [y/N] "
 // stop stops the selected session after the question (US3.6, FR-020).
 // Only y or yes is a yes.
 func (v *ProjectView) stop(m *Model) tea.Cmd {
-	r, ok := v.target(m, "stop")
+	r, ok := v.target(m, "stop", "stop")
 	if !ok || v.refuse(m, "stop", r) || !v.canSteer(m) {
 		return nil
 	}
@@ -526,7 +532,7 @@ func (v *ProjectView) stop(m *Model) tea.Cmd {
 // markDone marks the selected session done (FR-050). The offer to clean it up
 // follows once it is Done (US4.5); a stopped one stays Stopped.
 func (v *ProjectView) markDone(m *Model) tea.Cmd {
-	r, ok := v.target(m, "mark")
+	r, ok := v.target(m, "mark-done", "mark")
 	if !ok || v.refuse(m, "mark-done", r) || !v.canSteer(m) {
 		return nil
 	}
@@ -583,6 +589,9 @@ func (v *ProjectView) peekAbove(width, height int) string {
 	}
 	if !v.peek.open {
 		return strings.Join(wrapItem("", styles.muted.Render(v.text(PeekClosedText)), width), "\n")
+	}
+	if r, ok := v.selectedOutside(); ok {
+		return outsidePeek(r, width, height)
 	}
 	r, ok := v.selectedSession()
 	if !ok {

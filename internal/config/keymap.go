@@ -15,7 +15,7 @@ import (
 // KeymapSections are the sections of keymap.toml that hold keys, as the
 // developer writes them; [attached] holds settings instead. [peek] means the
 // same as [project], where the peek panel's keys live (Phase 4, decision 3).
-var KeymapSections = []string{"global", "projects", "project", "peek", "diff", "picker", "help"}
+var KeymapSections = []string{"global", "projects", "project", "peek", "diff", "picker", "link", "help"}
 
 // AttachedSection is keymap.toml's section for leaving an attached session.
 const AttachedSection = "attached"

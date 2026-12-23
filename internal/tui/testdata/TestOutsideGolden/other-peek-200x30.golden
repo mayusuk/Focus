@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
+│ Projects                                                                                                             ││ Peek                                                                         │
+│   api  2 repos                                                          Working 2 · Blocked 2 · Review 0 · Backlog 6 ││ ◆ Blocked: question <1m · Claude Code                                        │
+│   Other sessions: Working 1 · Blocked 1                                                                              ││                                                                              │
+│ › ◆ Blocked: question <1m  ! ~/site  Restyles the site  Claude Code  outside                                         ││ It runs in iTerm2 (ttys005), in ~/site: answer it there.                     │
+│     Asks: Which colour?                                                                                              ││ ! Not isolated: it works in your own checkout, beside your own changes.      │
+│   ◐ Working                ~/notes   Sorts the notes    Codex        outside                                         ││   Focus never moves it.                                                      │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││ Asks:                                                                        │
+│                                                                                                                      ││ Which colour?                                                                │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││ Summary:                                                                     │
+│                                                                                                                      ││ Restyles the site                                                            │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
+Enter peek  b next blocked  j down  k up  Ctrl-W next pane  z zoom  e edit config  D check again  / search  : command  q quit  ? help
+ NORMAL  Projects                                                                                                                                                                   Blocked 3 · Review 0

@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
+│ Sessions │ Archived (0)                                                                                              ││ Peek                                                                         │
+│   Working (1)                                                                                                        ││ ◐ Working · Claude Code                                                      │
+│   ◐ Working                  #3 Show the board's order    acme/api  Reads the board  board   Claude Code  outside    ││                                                                              │
+│   Unlinked (3)                                                                                                       ││ It runs in iTerm2 (ttys003), in /src/api-docs.                               │
+│   ◆ Blocked: question <1m    ! Speeds up the board query  acme/api                   main    Claude Code  outside    ││                                                                              │
+│     Asks: Shall I drop the old index?                                                                                ││ Summary:                                                                     │
+│   ◆ Blocked: permission <1m  Tries another parser         acme/api                   try-it  Codex        outside    ││ Writes the docs                                                              │
+│     Wants to use Bash: make test                                                                                     ││                                                                              │
+│ › ◐ Working                  Writes the docs              acme/api                   docs    Claude Code  outside    ││ Its latest message:                                                          │
+│   Backlog (6)                                                                                                        ││ Now the last page.                                                           │
+│   ○ #12 Add the dispatch picker                                                                             acme/api ││                                                                              │
+│   ○ #1 Fix the login redirect                                                                 acme/web · bug · @dev2 ││                                                                              │
+│   ○ #14 Rename the config key                                                                               acme/api ││                                                                              │
+│   ○ #2 Handle a closed board                                                        acme/api · bug, good first issue ││                                                                              │
+│   ○ #4 Dark mode for the settings page                                                                      acme/web ││                                                                              │
+│   ○ #21 Bump Go                                                                                             acme/api ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
+Enter peek  L link to a ticket  b next blocked  f filter backlog  R refresh backlog  Tab next page  j down  k up  / search  z zoom  Esc back  : command  ? help
+ NORMAL  Projects › api                                                                                                                                                             Blocked 3 · Review 0

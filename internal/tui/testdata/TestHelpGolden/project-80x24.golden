@@ -1,5 +1,5 @@
 ╭─╭──────────────────────────────────────────────────────────────────────────╮─╮
-│ │ Help                                                                1/36 │ │
+│ │ Help                                                                1/37 │ │
 │ │   Project view                                                           │ │
 │ │ › Esc           back               back                                  │ │
 │ │   Enter         peek               peek                                  │ │
@@ -13,10 +13,10 @@
 │ │   X             remove             remove                                │ │
 │ │   c             clean-up           clean up                              │ │
 │ │   a             attach             attach                                │ │
+│ │   L             link               link to a ticket                      │ │
 │ │   d             dispatch           dispatch                              │ │
 │ │   Ctrl-D        dispatch-again     dispatch again                        │ │
 │ │   h  ←          close-group        close group                           │ │
-│ │   f             filter             filter backlog                        │ │
 │ ╰──────────────────────────────────────────────────────────────────────────╯ │
 │   ✓ Done                         #21 Bump Go ││                              │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────╯

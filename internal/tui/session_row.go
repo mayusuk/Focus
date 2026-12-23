@@ -131,6 +131,8 @@ type sessionRow struct {
 	// row is indented, and its ticket column starts with the repo, which
 	// tells the group's sessions apart where the repo column doesn't fit.
 	member string
+	// mark goes in front of the ticket, such as checkoutMark.
+	mark string
 }
 
 func newSessionRow(sd sessionData, cols *sessionColumns, now func() time.Time) sessionRow {
@@ -196,12 +198,13 @@ func (r sessionRow) wait() time.Duration {
 	return max(r.now().Sub(core.StateSince(r.sd.session)), 0)
 }
 
-// nameText is the ticket, after the repo for a row under its ticket group's.
+// nameText is the ticket, after the repo for a row under its ticket group's, or
+// after its mark.
 func (r sessionRow) nameText() string {
 	if r.member != "" {
 		return strings.TrimSpace(r.member + " " + r.ticketText())
 	}
-	return r.ticketText()
+	return r.mark + r.ticketText()
 }
 
 // ticketText is "#42 Title", with "closed" after the number once the
