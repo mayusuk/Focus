@@ -106,6 +106,18 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
 
 20. **A formula that builds from source** (check first), in `mayusuk/homebrew-tap`: `brew install mayusuk/tap/focus`. It depends on Go to build, and on tmux, terminal-notifier and, beyond plan.md, gh, without which Focus has no backlog to show. A cask with ready-made binaries would install faster, but macOS blocks one that isn't signed and notarised, which needs a paid Apple developer account. Pushing a tag `v*` makes the release; you choose the first version, and this plan suggests `v0.9.0` for the fresh-Mac check and `v1.0.0` once it passes.
 
+### While building
+
+21. **The workflow scheduler (`workflow-starts-core`).** These came up while building `internal/core/scheduler.go`. The owner decided the first four on issue #197.
+    - **After a start that fails, the workflow waits a minute, and a start that got no worktree leaves a Failed session.** The wait alone would still use up the backlog at one ticket a minute while a fault lasts, such as a full disk or a base branch that doesn't exist. The Failed session holds the slot, says why, and Resume can try again. A dispatch by hand into one repo that gets no worktree still leaves nothing. A failure before that point, such as a ticket that can't be read, leaves no session, but the ticket counts as taken.
+    - **A backlog older than 5 minutes counts as not refreshed,** so opening Focus doesn't start a ticket from last week's list. Tickets are listed every minute, which allows for a few lists missed. A last refresh that failed stops starts at once, whatever its age.
+    - **A ticket taken in one project counts as taken in all,** since two projects can share a repository. The match is on the repository, without letter case, and the number together, never on the number alone.
+    - **A login that can't be read is tried again after a minute.** Once read, it is kept until Focus closes.
+    - **A dispatch by hand counts as taking the ticket once it is past the agent's check,** even when it then fails and leaves no session.
+    - **An agent that can't run holds up only the projects that use it.** After the minute, one start tries it again, and the others wait for what it finds. A project on another agent goes on.
+    - **At most one start per workflow and pass,** so a limit of 2 fills over two passes. Projects that share a workflow go in the config's order.
+    - **When Focus closes, a start under way has 4 seconds to finish,** and is then cancelled. `Stop` returns within 5 seconds, whatever happens. A start cancelled before it had a worktree is a Failed session too.
+
 ## Left out
 
 Not in version 1: answering or attaching to outside sessions, and raising their window; workflow starts across several repos; reloading the keymap while Focus runs; and everything in spec.md's Out of scope, such as Linux and Windows builds.
