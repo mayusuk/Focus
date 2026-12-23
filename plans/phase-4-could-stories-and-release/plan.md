@@ -155,8 +155,9 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **A linked ticket counts as taken for good,** so no workflow starts on it, even after the link ends and the ticket is back in the backlog: someone has already worked on it. A ticket linked by mistake has to be dispatched by hand.
     - **Until `tui-outside`, no view lists the outside sessions.** They are in the counts, so when only outside sessions are Blocked, `b` says where the longest waiting one runs.
     - **Focus looks for a new or moved session every second** while it is open, and at once when its config changes. With nothing new, that reads one number. A config that doesn't load moves nothing.
-    - **A project whose repo path is itself a linked worktree** has the sessions in that worktree, beside those whose main checkout it names.
+    - **A project whose repo path is itself a linked worktree** has the sessions in that worktree, beside those whose main checkout it names. That worktree is then the developer's checkout too, so a session in it shows as not isolated.
     - **A link ends when its session leaves the project,** also for a moment, as when the agent changes to a folder of another repository, or the project is renamed in the config. Linking again takes one step.
+    - **A git look-up that fails moves nothing and ends no link.** The session's row says that git couldn't be read in its folder, and the session stays in its project, while the config has one of that name, until a look-up works: at the end of the turn, or when the agent changes folder again.
     - **After `/clear` the new session takes over the old one's project with its link,** so it doesn't pass through Other sessions.
     - **Only a ticket Focus has cached can be linked,** which is every ticket in the project's list. The link itself writes nothing to the tracker.
     - **A worktree of a bare repository counts as the developer's checkout,** since there is no other, so it shows as not isolated.

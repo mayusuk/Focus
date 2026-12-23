@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,8 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mayusuk/focus/internal/agent"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/process"
+	"github.com/mayusuk/focus/internal/rules"
 	"github.com/mayusuk/focus/internal/store"
 	"github.com/mayusuk/focus/internal/tracker"
 	"github.com/mayusuk/focus/internal/workspace"
@@ -99,17 +102,17 @@ func TestOutsideProject(t *testing.T) {
 	places := workspace.New(path("worktrees"))
 	for _, c := range []struct {
 		name, dir, want string
-		isolation       store.Isolation
+		isolation       Isolation
 	}{
-		{"the checkout", path("shop"), "shop", store.InCheckout},
-		{"a subfolder", path("shop", "a", "b"), "shop", store.InCheckout},
-		{"a worktree elsewhere on disk", path("elsewhere", "side"), "shop", store.InWorktree},
-		{"a subfolder of that", path("elsewhere", "side", "c"), "shop", store.InWorktree},
-		{"through a link", path("link"), "shop", store.InCheckout},
-		{"a repo in two projects, one through a link", path("shared"), "first", store.InCheckout},
-		{"a repo in no project", path("stray"), "", store.InCheckout},
-		{"a worktree the config names itself", path("named"), "worktree", store.InWorktree},
-		{"outside git", path("plain"), "", store.NotInGit},
+		{"the checkout", path("shop"), "shop", InCheckout},
+		{"a subfolder", path("shop", "a", "b"), "shop", InCheckout},
+		{"a worktree elsewhere on disk", path("elsewhere", "side"), "shop", InWorktree},
+		{"a subfolder of that", path("elsewhere", "side", "c"), "shop", InWorktree},
+		{"through a link", path("link"), "shop", InCheckout},
+		{"a repo in two projects, one through a link", path("shared"), "first", InCheckout},
+		{"a repo in no project", path("stray"), "", InCheckout},
+		{"a worktree the config names itself", path("named"), "worktree", InCheckout},
+		{"outside git", path("plain"), "", NotInGit},
 	} {
 		p, err := places.Place(c.dir)
 		if err != nil {
@@ -119,7 +122,7 @@ func TestOutsideProject(t *testing.T) {
 		if got := OutsideProject(projects, o); got != c.want {
 			t.Errorf("%s: in %q, want %q (%+v)", c.name, got, c.want, p)
 		}
-		if got := o.Isolation(); got != c.isolation {
+		if got := OutsideIsolation(projects, o); got != c.isolation {
 			t.Errorf("%s: isolation %v, want %v", c.name, got, c.isolation)
 		}
 	}
@@ -127,6 +130,26 @@ func TestOutsideProject(t *testing.T) {
 	if upper := path("SHOP"); config.SamePath(upper, path("shop")) {
 		if got := OutsideProject([]config.Project{onRepos("shop", upper)}, store.OutsideSession{CheckoutPath: path("shop")}); got != "shop" {
 			t.Errorf("in another letter case: in %q, want shop", got)
+		}
+	}
+}
+
+// TestOutsideIsolation covers what TestOutsideProject's real checkouts don't.
+func TestOutsideIsolation(t *testing.T) {
+	projects := []config.Project{onRepos("none", ""), onRepos("shop", "/other", "/w")}
+	for _, c := range []struct {
+		name     string
+		projects []config.Project
+		o        store.OutsideSession
+		want     Isolation
+	}{
+		{"git couldn't be read", projects, store.OutsideSession{PlaceUnread: true}, IsolationUnknown},
+		{"a worktree that is a project's second repo", projects, store.OutsideSession{WorktreePath: "/w", CheckoutPath: "/r"}, InCheckout},
+		{"another worktree of that repository", projects, store.OutsideSession{WorktreePath: "/x", CheckoutPath: "/r"}, InWorktree},
+		{"a worktree, with no projects", nil, store.OutsideSession{WorktreePath: "/w", CheckoutPath: "/r"}, InWorktree},
+	} {
+		if got := OutsideIsolation(c.projects, c.o); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
 }
@@ -447,5 +470,127 @@ func TestSchedulerLeavesALinkedTicket(t *testing.T) {
 	rows, err := f.st.ProjectOutsideSessions(ctx, "demo")
 	if err != nil || len(rows) != 1 || rows[0].TicketNumber != 1 {
 		t.Errorf("outside sessions %+v, %v; want the one linked to ticket 1", rows, err)
+	}
+}
+
+// gitPlaces answers Place from a map by folder; one that isn't in it can't be
+// read.
+type gitPlaces map[string]workspace.Place
+
+func (g gitPlaces) Place(dir string) (workspace.Place, error) {
+	p, ok := g[dir]
+	if !ok {
+		return workspace.Place{}, errors.New("git rev-parse: timed out")
+	}
+	return p, nil
+}
+
+// TestFailedPlaceKeepsProjectAndLink: a git look-up that fails says nothing
+// about where a session works, so it moves nothing and ends no link. One that
+// works does, also when it finds the folder outside git.
+func TestFailedPlaceKeepsProjectAndLink(t *testing.T) {
+	const api, sub, plain = "/code/api", "/code/api/sub", "/plain"
+	inAPI := workspace.Place{Worktree: api, Checkout: api, Branch: "main"}
+	answers := gitPlaces{api: inAPI, sub: inAPI, plain: {}}
+	// A step is a hook call of a session, with git readable in its folder or
+	// not, and what the row says after Focus's next pass.
+	type step struct {
+		session  string
+		kind     rules.Kind
+		folder   string
+		readable bool
+		project  string
+		linked   bool
+		unread   bool
+	}
+	const start, tool, end = rules.KindTurnStarted, rules.KindToolStarted, rules.KindTurnEnded
+	for _, tc := range []struct {
+		name  string
+		steps []step
+		// then are the projects of the config after the steps, unless it is
+		// nil, and thenIn the one the session is in with them.
+		then   []config.Project
+		thenIn string
+	}{
+		{name: "a subfolder, read again as the turn ends", steps: []step{
+			{"a", tool, sub, false, "api", true, true},
+			{"a", end, sub, true, "api", true, false},
+		}},
+		{name: "still unreadable as the turn ends", steps: []step{
+			{"a", tool, sub, false, "api", true, true},
+			{"a", end, sub, false, "api", true, true},
+		}},
+		{name: "unreadable where it already was", steps: []step{
+			{"a", end, api, false, "api", true, false},
+		}},
+		{name: "outside git after all", steps: []step{
+			{"a", tool, plain, false, "api", true, true},
+			{"a", end, plain, true, "", false, false},
+		}},
+		{name: "outside git at once", steps: []step{
+			{"a", tool, plain, true, "", false, false},
+		}},
+		{name: "a new conversation in the same process", steps: []step{
+			{"b", start, sub, false, "api", true, true},
+			{"b", end, sub, true, "api", true, false},
+		}},
+		{name: "its project gets another repo meanwhile", steps: []step{{"a", tool, sub, false, "api", true, true}},
+			then: []config.Project{onRepos("api", api, "/code/web")}, thenIn: "api"},
+		{name: "its project leaves the config meanwhile", steps: []step{{"a", tool, sub, false, "api", true, true}},
+			then: []config.Project{onRepos("web", "/code/web")}, thenIn: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := newStore(t)
+			places := gitPlaces{}
+			hook := &Outside{Store: st, Places: places,
+				Agent:    func() (process.Process, error) { return process.Process{PID: 1, TTY: 1, Started: t0}, nil },
+				Terminal: func(process.Process) (OutsideTerminal, error) { return OutsideTerminal{}, nil }}
+			p := &Poller{Store: st}
+			p.SetProjects([]config.Project{onRepos("api", api)})
+			record := func(s step) {
+				t.Helper()
+				delete(places, s.folder)
+				if s.readable {
+					places[s.folder] = answers[s.folder]
+				}
+				if _, err := hook.Record(ctx, "claude", agent.Event{Kind: s.kind, AgentSessionID: s.session, Cwd: s.folder}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			check := func(when string, want step) {
+				t.Helper()
+				if err := p.assignOutside(ctx); err != nil {
+					t.Fatal(err)
+				}
+				o, err := st.GetOutside(ctx, "claude", want.session)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if o.Project != want.project || (o.TicketNumber == 1) != want.linked || o.PlaceUnread != want.unread {
+					t.Errorf("%s: in %q, ticket %d, unread %v; want in %q, linked %v, unread %v",
+						when, o.Project, o.TicketNumber, o.PlaceUnread, want.project, want.linked, want.unread)
+				}
+			}
+
+			first := step{"a", start, api, true, "api", false, false}
+			record(first)
+			check("at first", first)
+			if err := st.ReplaceTickets(ctx, "api", mine("api", 1), t0); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.LinkOutside(ctx, "claude", "a", "acme/api", 1); err != nil {
+				t.Fatal(err)
+			}
+			for i, s := range tc.steps {
+				record(s)
+				check(fmt.Sprintf("after step %d", i+1), s)
+			}
+			if tc.then != nil {
+				p.SetProjects(tc.then)
+				last := tc.steps[len(tc.steps)-1]
+				last.project, last.linked = tc.thenIn, tc.thenIn != ""
+				check("with the new config", last)
+			}
+		})
 	}
 }

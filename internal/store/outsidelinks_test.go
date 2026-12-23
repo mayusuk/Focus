@@ -303,21 +303,6 @@ func TestTalliesOutside(t *testing.T) {
 	}
 }
 
-func TestOutsideIsolation(t *testing.T) {
-	for _, c := range []struct {
-		worktree, checkout string
-		want               Isolation
-	}{
-		{"", "", NotInGit},
-		{"/r", "/r", InCheckout},
-		{"/w", "/r", InWorktree},
-	} {
-		if got := (OutsideSession{WorktreePath: c.worktree, CheckoutPath: c.checkout}).Isolation(); got != c.want {
-			t.Errorf("worktree %q of %q: %v, want %v", c.worktree, c.checkout, got, c.want)
-		}
-	}
-}
-
 // TestAssignOutsideKeepsTheState: assigning is no change of state.
 func TestAssignOutsideKeepsTheState(t *testing.T) {
 	s := newStore(t)

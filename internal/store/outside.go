@@ -34,6 +34,9 @@ type OutsideSession struct {
 	WorktreePath string
 	CheckoutPath string
 	Branch       string
+	// PlaceUnread says that git couldn't be read in Folder, so the three are
+	// empty because nobody knows them.
+	PlaceUnread bool
 	// Project is the project whose repository the session works in; empty for
 	// none, which the views list under Other sessions, and for a new session
 	// until Focus has looked (AssignOutside).
@@ -61,14 +64,14 @@ type OutsideSession struct {
 
 const outsideColumns = `agent, agent_session_id, pid, pid_started, terminal, term_bundle_id, tty, iterm_session,
 	folder, worktree_path, checkout_path, branch, state, reason, waiting, summary, last_output, events,
-	ticket_project, ticket_repo, ticket_number, created, updated, state_since, project`
+	ticket_project, ticket_repo, ticket_number, created, updated, state_since, project, place_unread`
 
 // values returns the session's fields in outsideColumns order.
 func (o *OutsideSession) values() []any {
 	return []any{
 		o.Agent, o.AgentSessionID, o.PID, stamp(o.PIDStarted), o.Terminal, o.TerminalBundle, o.TTY, o.ITermSession,
 		o.Folder, o.WorktreePath, o.CheckoutPath, o.Branch, o.State, o.Reason, string(o.Waiting), o.Summary, o.LastOutput, string(o.Events),
-		o.TicketProject, o.TicketRepo, o.TicketNumber, stamp(o.Created), stamp(o.Updated), stamp(o.StateSince), o.Project,
+		o.TicketProject, o.TicketRepo, o.TicketNumber, stamp(o.Created), stamp(o.Updated), stamp(o.StateSince), o.Project, o.PlaceUnread,
 	}
 }
 
@@ -81,7 +84,7 @@ func scanOutside(row scanner) (OutsideSession, error) {
 	err := row.Scan(
 		&o.Agent, &o.AgentSessionID, &o.PID, &started, &o.Terminal, &o.TerminalBundle, &o.TTY, &o.ITermSession,
 		&o.Folder, &o.WorktreePath, &o.CheckoutPath, &o.Branch, &o.State, &o.Reason, &waiting, &o.Summary, &o.LastOutput, &events,
-		&o.TicketProject, &o.TicketRepo, &o.TicketNumber, &created, &updated, &since, &o.Project,
+		&o.TicketProject, &o.TicketRepo, &o.TicketNumber, &created, &updated, &since, &o.Project, &o.PlaceUnread,
 	)
 	if err != nil {
 		return OutsideSession{}, err
@@ -101,31 +104,6 @@ func scanOutside(row scanner) (OutsideSession, error) {
 func (o OutsideSession) seen() OutsideSession {
 	o.PID, o.PIDStarted, o.Events, o.Updated = 0, time.Time{}, nil, time.Time{}
 	return o
-}
-
-// Isolation is where an outside session works: whether in the developer's own
-// checkout, which an agent can disturb.
-type Isolation int
-
-const (
-	// NotInGit: the folder isn't in a git worktree.
-	NotInGit Isolation = iota
-	// InCheckout: in the developer's checkout.
-	InCheckout
-	// InWorktree: in a worktree of its own, beside the checkout.
-	InWorktree
-)
-
-// Isolation tells where the session works. A worktree of a bare repository
-// counts as a checkout, as there is no other.
-func (o OutsideSession) Isolation() Isolation {
-	switch o.WorktreePath {
-	case "":
-		return NotInGit
-	case o.CheckoutPath:
-		return InCheckout
-	}
-	return InWorktree
 }
 
 // GetOutside returns the outside session of agent with the agent's own session
@@ -275,7 +253,7 @@ func (s *Store) UpsertOutside(ctx context.Context, agent, agentSessionID string,
 		changed = !found || len(others) > 0 || !reflect.DeepEqual(o.seen(), before.seen())
 		out = o
 		_, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO outside_sessions (`+outsideColumns+`)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, o.values()...)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, o.values()...)
 		return changed, err
 	})
 	switch {

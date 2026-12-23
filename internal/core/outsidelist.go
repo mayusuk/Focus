@@ -32,7 +32,17 @@ type ProcessReader interface {
 // first of projects with a repository at the session's main checkout, or at
 // the very worktree it works in, compared as folders on disk. It is empty for
 // none.
+//
+// A session whose place in git couldn't be read stays in the project it is in,
+// while there is one of that name: a look-up that fails says nothing about
+// where the session works, and leaving the project would end its link.
 func OutsideProject(projects []config.Project, o store.OutsideSession) string {
+	if o.PlaceUnread {
+		if slices.ContainsFunc(projects, func(p config.Project) bool { return p.Name == o.Project }) {
+			return o.Project
+		}
+		return ""
+	}
 	if o.CheckoutPath == "" {
 		return ""
 	}
@@ -48,6 +58,44 @@ func OutsideProject(projects []config.Project, o store.OutsideSession) string {
 		}
 	}
 	return ""
+}
+
+// Isolation is where an outside session works: whether in the developer's own
+// checkout, which an agent can disturb.
+type Isolation int
+
+const (
+	// IsolationUnknown: git couldn't be read in the folder.
+	IsolationUnknown Isolation = iota
+	// NotInGit: the folder isn't in a git worktree.
+	NotInGit
+	// InCheckout: in the developer's checkout.
+	InCheckout
+	// InWorktree: in a worktree of its own, beside the checkout.
+	InWorktree
+)
+
+// OutsideIsolation tells where the session works. The developer's checkouts
+// are the main ones and the repo paths of projects, which may be linked
+// worktrees themselves. A worktree of a bare repository counts as a checkout,
+// as there is no other.
+func OutsideIsolation(projects []config.Project, o store.OutsideSession) Isolation {
+	switch {
+	case o.PlaceUnread:
+		return IsolationUnknown
+	case o.WorktreePath == "":
+		return NotInGit
+	case o.WorktreePath == o.CheckoutPath:
+		return InCheckout
+	}
+	for _, p := range projects {
+		for _, r := range p.Repos {
+			if r.Path != "" && config.SamePath(r.Path, o.WorktreePath) {
+				return InCheckout
+			}
+		}
+	}
+	return InWorktree
 }
 
 // assignedFrom is what a pass over the outside sessions went by: the store at
