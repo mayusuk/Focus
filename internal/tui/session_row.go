@@ -305,7 +305,7 @@ func (r sessionRow) waitsOn() string {
 	case st.Reason == rules.Question:
 		return "Asks: " + orDefault(oneLine(w.Question), oneLine(r.sd.session.Summary))
 	case st.Reason == rules.LimitOrLogin:
-		text := orDefault(w.Limit, "A limit or a login")
+		text := orDefault(oneLine(w.Limit), "A limit or a login")
 		if w.Message != "" {
 			text += ": " + oneLine(w.Message)
 		}
