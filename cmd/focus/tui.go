@@ -10,6 +10,7 @@ import (
 
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
+	"github.com/mayusuk/focus/internal/editor"
 	"github.com/mayusuk/focus/internal/store"
 	"github.com/mayusuk/focus/internal/tui"
 	"github.com/mayusuk/focus/internal/workspace"
@@ -117,6 +118,13 @@ func (a *app) openTUI(session string) int {
 		CodeHost:        prs.Host,
 		RefreshPR:       prs.RefreshPR,
 		SendFailedCheck: a.tuiSendFailedCheck(paths, st, drivers, cfgs.get),
+		Editor: func() string {
+			configured := ""
+			if cfg := cfgs.get(); cfg != nil {
+				configured = cfg.Defaults.Editor
+			}
+			return editor.Resolve(configured, a.getenv)
+		},
 	})
 	err = a.runTUI(ctx, tui.RunOptions{
 		Options: tui.Options{Store: st, Views: tui.Views(projects, project, diffView),

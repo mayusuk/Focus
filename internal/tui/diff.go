@@ -71,6 +71,9 @@ type DiffOptions struct {
 	// SendFailedCheck sends a failed check to a session's agent
 	// (core.Dispatcher's SendFailedCheck); nil when this Focus can't.
 	SendFailedCheck func(ctx context.Context, id, check string) (store.Session, error)
+	// Editor is the developer's editor command, for e; $EDITOR's, or else
+	// Neovim, when it is nil or gives none.
+	Editor func() string
 	// Now is the clock, for a stale diff's age; time.Now when nil.
 	Now func() time.Time
 }
@@ -152,8 +155,14 @@ type DiffView struct {
 	openPath  string
 	openHunks []diff.Hunk
 	openErr   error
-	// sending is the check being sent, empty when none is.
-	sending string
+	// sending is the check being sent, empty when none is, and sendingID the
+	// session it goes to, which may not be the one shown.
+	sending, sendingID string
+	// editing is set from when e opens an editor until it has exited.
+	editing bool
+	// checking is the press of e that waits for git before its editor opens
+	// (editChecked); nil when none does.
+	checking *editRequest
 }
 
 // NewDiffView returns the Diff view, showing no session until D opens one.
@@ -223,6 +232,7 @@ func (v *DiffView) Actions() []Action {
 		{Name: "diff-next-page", Views: in, Keys: []string{"tab"}, Hint: "files, hunks, checks", Run: func(m *Model) tea.Cmd { return v.cycle(m, 1) }},
 		{Name: "diff-prev-page", Views: in, Keys: []string{"shift+tab"}, Hint: "back a page", Run: func(m *Model) tea.Cmd { return v.cycle(m, -1) }},
 		{Name: "switch-diff", Views: in, Keys: []string{"w"}, Hint: "PR or worktree", Run: v.switchDiff},
+		{Name: "edit-file", Views: in, Keys: []string{"e"}, Hint: "edit file", Run: v.editFile},
 		{Name: "refresh-diff", Views: in, Keys: []string{"R"}, Hint: "reload", Run: v.refresh},
 		{Name: "send-check", Views: in, Keys: []string{"S"}, Hint: "send failed check", Run: v.sendCheck},
 		{Name: "close-diff", Views: in, Keys: []string{"q"}, Hint: "back", Run: func(m *Model) tea.Cmd {
@@ -234,7 +244,7 @@ func (v *DiffView) Actions() []Action {
 
 // Hints put the view's own actions first.
 func (v *DiffView) Hints() []string {
-	return []string{"open-file", "down", "up", "next-hunk", "prev-hunk", "diff-next-page", "switch-diff", "send-check", "refresh-diff", "close-diff", "jump-next-blocked", "zoom", "search"}
+	return []string{"open-file", "down", "up", "next-hunk", "prev-hunk", "diff-next-page", "switch-diff", "edit-file", "send-check", "refresh-diff", "close-diff", "jump-next-blocked", "zoom", "search"}
 }
 
 // diffData is what Load reads: the session and its branch's cached pull
@@ -326,6 +336,10 @@ func (v *DiffView) Receive(m *Model, msg tea.Msg) tea.Cmd {
 		}
 	case checkSent:
 		return v.checkSent(m, msg)
+	case editChecked:
+		return v.checked(m, msg)
+	case fileEdited:
+		return v.edited(m, msg)
 	}
 	return nil
 }
@@ -387,6 +401,8 @@ func (v *DiffView) Open(m *Model, s store.Session) tea.Cmd {
 	v.mu.Unlock()
 	v.session, v.pr, v.chose, v.mode, v.ahead = s, nil, false, worktreeMode, false
 	v.wt, v.prd = diffState{}, diffState{}
+	// An editor asked for on the diff shown before doesn't open over this one.
+	v.checking = nil
 	v.shownMode, v.shownDiff, v.open, v.openPath, v.openHunks, v.openErr = noMode, nil, nil, "", nil, nil
 	for _, l := range []*List{v.files, v.hunks, v.checks} {
 		l.SetRows(nil)
@@ -707,7 +723,10 @@ func (v *DiffView) sendCheck(m *Model) tea.Cmd {
 		m.Inform(fmt.Sprintf("Check %s is being sent already", v.sending))
 		return nil
 	}
-	v.sending = name
+	v.sending, v.sendingID = name, v.session.ID
+	// An editor still to open would open writable: the session is Working
+	// only once the check's log is read and sent.
+	v.checking = nil
 	m.Inform(fmt.Sprintf("Sending check %s to %s…", name, to))
 	id, send := v.session.ID, v.opts.SendFailedCheck
 	return func() tea.Msg {
@@ -721,7 +740,7 @@ func (v *DiffView) sendCheck(m *Model) tea.Cmd {
 // checkSent takes in what sending a check did: on success, back to the
 // Project view, where the session shows Working.
 func (v *DiffView) checkSent(m *Model, msg checkSent) tea.Cmd {
-	v.sending = ""
+	v.sending, v.sendingID = "", ""
 	if errors.Is(msg.err, codehost.ErrLogNotReady) {
 		// The whole error repeats its prefix before the advice, so the
 		// status line would cut the advice off.
@@ -741,17 +760,24 @@ func (v *DiffView) checkSent(m *Model, msg checkSent) tea.Cmd {
 }
 
 // setRows rebuilds the lists from the diff shown. A new diff keeps the
-// opened file open when it is still there.
+// opened file open when it is still there, and the same diff read again
+// keeps the selection on the same line of it (sameLine).
 func (v *DiffView) setRows() {
 	mode := v.showing()
 	ds := v.state(mode)
 	if mode != v.shownMode || ds.d != v.shownDiff {
+		old, at := v.hunks.Rows(), v.hunks.Index()
+		_, keep := v.hunks.Selected()
+		keep = keep && mode == v.shownMode
 		v.shownMode, v.shownDiff = mode, ds.d
 		v.open, v.openHunks, v.openErr = nil, nil, nil
 		if ds.d != nil && v.openPath != "" {
 			for _, f := range ds.d.Files {
 				if f.Path() == v.openPath {
 					v.openFile(f, false)
+					if keep {
+						v.hunks.Select(sameLine(old, at, v.hunks.Rows()))
+					}
 					break
 				}
 			}
@@ -792,7 +818,17 @@ func (v *DiffView) setFileRows(mode diffMode, ds *diffState) {
 			rows = append(rows, fileRow{f: f, open: f == v.open})
 		}
 	}
+	was, _ := v.files.Selected()
 	v.files.SetRows(rows)
+	// A file's status is part of its row's key, and an edit can change it.
+	if was, ok := was.(fileRow); ok {
+		for i, r := range rows {
+			if r, ok := r.(fileRow); ok && r.f.Path() == was.f.Path() {
+				v.files.Select(i)
+				break
+			}
+		}
+	}
 }
 
 // setHunkRows lists the opened file's hunks, line by line, under what its
@@ -839,7 +875,7 @@ func (v *DiffView) setHunkRows() {
 	for i, h := range v.openHunks {
 		rows = append(rows, hunkRow{i: i, h: h})
 		for j, l := range h.Lines {
-			rows = append(rows, lineRow{key: fmt.Sprintf("line:%d:%d", i, j), l: l, numW: numW})
+			rows = append(rows, lineRow{key: fmt.Sprintf("line:%d:%d", i, j), hunk: i, line: j, l: l, numW: numW})
 		}
 	}
 	v.hunks.SetRows(rows)
@@ -1085,9 +1121,12 @@ func (r hunkRow) Render(width int, selected bool) string {
 
 // lineRow is one line of a hunk, with its numbers in the old and new file.
 type lineRow struct {
-	key  string
-	l    diff.Line
-	numW int
+	key string
+	// hunk and line are its places among the file's hunks and the hunk's
+	// lines.
+	hunk, line int
+	l          diff.Line
+	numW       int
 }
 
 func (r lineRow) Key() string  { return r.key }
