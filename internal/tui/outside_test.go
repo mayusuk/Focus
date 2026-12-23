@@ -226,9 +226,8 @@ func TestOutsideOrder(t *testing.T) {
 		got = append(got, row.Key())
 	}
 	want := []string{"Ready for review (1)", "session:review", "Working (1)", linkedKey, "Stopped (1)", "session:stopped",
-		"Unlinked (3)", permKey, askKey, workKey, "Backlog (5)", "ticket:acme/api#12", "ticket:acme/web#1", "ticket:acme/api#14",
+		"Unlinked (3)", permKey, askKey, workKey, "Backlog (6)", "ticket:acme/api#12", "ticket:acme/web#1", "ticket:acme/api#14",
 		"ticket:acme/api#2", "ticket:acme/web#4", "ticket:acme/api#21"}
-	want[slices.Index(want, "Backlog (5)")] = "Backlog (6)"
 	if !slices.Equal(got, want) {
 		t.Errorf("rows\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
@@ -333,7 +332,10 @@ func TestOutsidePeek(t *testing.T) {
 	limit := outsider{id: "limit", project: "api", pid: 7, status: blockedOn(rules.LimitOrLogin), folder: "/src/api",
 		waiting: core.Waiting{Limit: rules.UsageLimit.String(), Message: "Resets at 3pm"}, worktree: "/src/api-l", checkout: "/src/api"}
 	quiet := outsider{id: "quiet", project: "api", pid: 8, status: working, worktree: "/src/api-q", checkout: "/src/api"}
-	r, st := outsideRouter(t, nil, askOutside, permOutside, workOutside, linkedOutside, limit, quiet)
+	// Stopped in its first turn, so it has a summary and no message.
+	first := limit
+	first.id, first.pid, first.summary = "first", 9, "Tidies the tests"
+	r, st := outsideRouter(t, nil, askOutside, permOutside, workOutside, linkedOutside, limit, quiet, first)
 	r.project.peek.open = true
 	for key, want := range map[string][]string{
 		askKey: {"Blocked: question <1m · Claude Code", "It runs in iTerm2 (ttys001), in /src/api: answer it there.", CheckoutText,
@@ -343,6 +345,7 @@ func TestOutsidePeek(t *testing.T) {
 		linkedKey:                      {"#3 Show the board's order", "Reading the board."},
 		"session:outside:claude/limit": {"Stopped by a usage limit.", "Resets at 3pm", "answer it there"},
 		"session:outside:claude/quiet": {"No message from it yet."},
+		"session:outside:claude/first": {"Stopped by a usage limit.", "Resets at 3pm", "Summary:", "Tidies the tests", "No message from it yet."},
 	} {
 		r.on(key)
 		got := ansi.Strip(r.project.peekAbove(200, 40))
@@ -353,6 +356,9 @@ func TestOutsidePeek(t *testing.T) {
 		}
 		if key != askKey && strings.Contains(got, "Not isolated") {
 			t.Errorf("%s: the panel says it isn't isolated:\n%s", key, got)
+		}
+		if strings.HasSuffix(strings.TrimSpace(got), "Its latest message:") {
+			t.Errorf("%s: the panel heads a message that isn't there:\n%s", key, got)
 		}
 		if strings.Count(got, "Shall I drop") > 1 {
 			t.Errorf("the question shows twice:\n%s", got)
@@ -768,6 +774,74 @@ func TestOtherSessions(t *testing.T) {
 	r.press("j")
 	if r.selectedKey() != noGitKey {
 		t.Errorf("with the panel closed j went to %s: the list lost the focus", r.selectedKey())
+	}
+}
+
+// TestOtherPanelStartsAfresh: however the panel was left, Enter opens it beside
+// the list, which has the focus, and closing it leaves no zoom behind.
+func TestOtherPanelStartsAfresh(t *testing.T) {
+	for _, left := range [][]string{{"ctrl+w"}, {"z"}, {"ctrl+w", "z"}} {
+		r, _ := outsideRouter(t, nil, otherOutside, noGitOutside)
+		r.m.GoTo(Projects)
+		r.load()
+		r.on(otherKey)
+		r.press("enter")
+		r.press(left...)
+		r.press("enter")
+		if !r.projects.peekHidden() || r.m.Zoomed() {
+			t.Errorf("%v: after Enter the panel is closed: %v, the view zoomed: %v", left, r.projects.peekHidden(), r.m.Zoomed())
+		}
+		r.press("enter")
+		if s := stripped(r.m); !strings.Contains(s, "It runs in iTerm2") || !strings.Contains(s, OtherSessionsText) {
+			t.Errorf("%v: Enter again doesn't show the panel beside the list:\n%s", left, s)
+		}
+		r.press("j")
+		if r.selectedKey() != noGitKey {
+			t.Errorf("%v: with the panel open again j went to %q: the list lost the focus", left, r.selectedKey())
+		}
+	}
+}
+
+// TestOtherHints: the keys for panes show only while the panel is open, since
+// they are refused without it.
+func TestOtherHints(t *testing.T) {
+	r, _ := outsideRouter(t, nil, otherOutside)
+	r.m.GoTo(Projects)
+	r.load()
+	r.on(otherKey)
+	for _, open := range []bool{false, true, false} {
+		for _, name := range []string{"next-pane", "zoom"} {
+			if got := slices.Contains(r.projects.Hints(), name); got != open {
+				t.Errorf("the panel open: %v, the hints have %s: %v", open, name, got)
+			}
+		}
+		r.press("enter")
+	}
+}
+
+// TestFirstRunWithOtherSessions: a session outside any project doesn't take the
+// place of the example of how to add one, nor of the key for it (US12.3). A
+// project taken out of the config still shortens the text.
+func TestFirstRunWithOtherSessions(t *testing.T) {
+	r, st := outsideRouter(t, nil, otherOutside)
+	r.projects.Receive(r.m, configRead{cfg: &config.Config{}})
+	r.m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	r.m.GoTo(Projects)
+	r.load()
+	s := stripped(r.m)
+	for _, want := range []string{"No projects yet.", "[[project]]", `name    = "my-app"`, "Other sessions: Working 0 · Blocked 1", "~/site"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("the first run lacks %q:\n%s", want, s)
+		}
+	}
+	if got := ansi.Strip(r.m.hintLine()); !strings.HasPrefix(got, "e edit config  Enter peek") {
+		t.Errorf("the hints are %q", got)
+	}
+
+	seedSessions(t, st, everyState[0])
+	r.load()
+	if s := stripped(r.m); strings.Contains(s, "[[project]]") || !strings.Contains(s, NotInConfigText) {
+		t.Errorf("with a project taken out of the config:\n%s", s)
 	}
 }
 

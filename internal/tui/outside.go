@@ -224,20 +224,21 @@ func outsidePeek(r outsideRow, width, height int) string {
 		muted("Summary:")
 		text(summary)
 	}
-	if last == said || last == summary {
-		if last == "" {
-			lines = append(lines, "")
-			muted("No message from it yet.")
+	switch last {
+	case "":
+		lines = append(lines, "")
+		muted("No message from it yet.")
+	case said, summary:
+		// It shows above.
+	default:
+		lines = append(lines, "")
+		muted("Its latest message:")
+		message := wrapText(last, width)
+		if room := height - len(lines); len(message) > room {
+			message = message[len(message)-max(room, 0):]
 		}
-		return strings.Join(lines[:min(len(lines), height)], "\n")
+		lines = append(lines, message...)
 	}
-	lines = append(lines, "")
-	muted("Its latest message:")
-	message := wrapText(last, width)
-	if room := height - len(lines); len(message) > room {
-		message = message[len(message)-max(room, 0):]
-	}
-	lines = append(lines, message...)
 	return strings.Join(lines[:min(len(lines), height)], "\n")
 }
 
@@ -733,9 +734,14 @@ func (v *ProjectsView) Shown(m *Model) {
 func (v *ProjectsView) openOther(m *Model, o store.OutsideSession) tea.Cmd {
 	v.selectKey, v.peekOpen = outsideKey(o), true
 	v.selectWanted()
-	m.focus[Projects], m.zoom[Projects] = 0, false
+	resetPanes(m)
 	return m.GoTo(Projects)
 }
+
+// resetPanes gives the Projects view's list the focus and ends its zoom, as the
+// panel opens or closes. Both would otherwise outlive the panel's pane, and
+// take the keys or the room the next time it opens.
+func resetPanes(m *Model) { m.focus[Projects], m.zoom[Projects] = 0, false }
 
 // peekHidden reports whether the panel's pane is left out: it shows only while
 // it is open on one of the Other sessions, so the projects have the width.

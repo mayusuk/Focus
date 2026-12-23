@@ -165,7 +165,7 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **A session with no ticket shows its summary where the ticket would be,** and one under Other sessions its folder. At 80 columns there is no room for both an empty ticket column and the summary.
     - **The mark for the developer's own checkout is `!`,** in the row and before the panel's line that explains it.
     - **An outside row is a type of its own,** not a Focus session with a flag, so no command that steers a session or changes its life can take one. A test goes over the registry, and fails for an action added later that does nothing and says nothing.
-    - **The Projects view has a second pane only while it peeks at one of the Other sessions.** Enter opens and closes it. On a project there is nothing to peek at, so the pane goes.
+    - **The Projects view has a second pane only while it peeks at one of the Other sessions.** Enter opens and closes it. On a project there is nothing to peek at, so the pane goes. The panel always opens beside the list, which has the focus: a focus or zoom from the last time doesn't come back.
     - **The list of tickets is an overlay with a section of its own in the keymap, `[link]`.** `link-cancel` must keep a key there, as `picker-cancel` does in the picker.
     - **The list has every open ticket of the project, also one that has a session.** Two sessions can work on one ticket.
     - **`D` refuses on an outside row** and says where it runs, until `outside-diff`.

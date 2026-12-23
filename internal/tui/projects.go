@@ -173,23 +173,29 @@ func (v *ProjectsView) Actions() []Action {
 	}
 }
 
-// Hints puts first what the developer most likely needs next.
+// Hints puts first what the developer most likely needs next: the config
+// while it has no projects or doesn't load. The keys for panes show only while
+// the panel does, since they are refused without it.
 func (v *ProjectsView) Hints() []string {
 	var hints []string
 	if v.hooksMissing() {
 		hints = append(hints, "hooks-install")
 	}
-	_, isOther := v.selectedOther()
-	if isOther && v.cfgErr == nil {
-		return append(hints, "open-project", "jump-next-blocked", "down", "up", "next-pane", "zoom", "edit-config", "doctor", "search", "command-line", "quit")
+	move := []string{"down", "up"}
+	if !v.peekHidden() {
+		move = append(move, "next-pane", "zoom")
 	}
-	if isOther {
-		return append(hints, "edit-config", "open-project", "jump-next-blocked", "doctor", "command-line", "quit")
-	}
-	if v.cfgErr != nil || (v.cfgRead && v.list.Len() == 0) {
+	switch noProjects := v.cfgRead && len(v.projects()) == 0; {
+	case noProjects && v.list.Len() == 0:
 		return append(hints, "edit-config", "doctor", "command-line", "quit")
+	case noProjects:
+		hints = append(hints, "edit-config", "open-project", "jump-next-blocked", "doctor")
+		hints = append(hints, move...)
+	default:
+		hints = append(hints, "open-project", "jump-next-blocked")
+		hints = append(append(hints, move...), "edit-config", "doctor")
 	}
-	return append(hints, "open-project", "jump-next-blocked", "down", "up", "edit-config", "doctor", "search", "command-line", "quit")
+	return append(hints, "search", "command-line", "quit")
 }
 
 // Load reads the counts and every project's backlog freshness.
@@ -513,6 +519,7 @@ func (v *ProjectsView) openProject(m *Model) tea.Cmd {
 	}
 	if _, ok := r.(outsideRow); ok {
 		v.peekOpen = !v.peekOpen
+		resetPanes(m)
 		return nil
 	}
 	v.hookNotes, v.showWarnings = nil, false
@@ -783,8 +790,9 @@ func (v *ProjectsView) keymapLines(width int) []string {
 }
 
 func (v *ProjectsView) noProjectLines(width int) []string {
-	if v.list.Len() > 0 {
-		// Leave the room to the sessions of the projects taken out.
+	if slices.ContainsFunc(v.list.Rows(), func(r Row) bool { _, ok := r.(projectRow); return ok }) {
+		// Leave the room to the sessions of the projects taken out. The Other
+		// sessions don't count: on a first run the example matters more.
 		return wrapItem("", v.text("No projects in %s. Press {edit-config} to add one in your editor (%s).", v.ConfigFile(), v.editorName()), width)
 	}
 	lines := wrapItem("", "No projects yet. Add one to "+v.ConfigFile()+", such as:", width)
