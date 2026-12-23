@@ -1,0 +1,80 @@
+version: 1
+plan: phase-4-could-stories-and-release
+tasks:
+  - key: tui-edit-file
+    type: feature
+    title: Open the file under the cursor from the Diff view in the developer's editor, at its line and read-only while Working
+    body: tasks/tui-edit-file.md
+    depends_on: []
+  - key: registry-keys
+    type: feature
+    title: Put the dispatch picker's keys in the action registry, and take every key named in a text from it
+    body: tasks/registry-keys.md
+    depends_on: []
+  - key: help-overlay
+    type: feature
+    title: A help overlay that lists all keys of the current view, and a hint line that always names it
+    body: tasks/help-overlay.md
+    depends_on: [registry-keys]
+  - key: keymap-file
+    type: feature
+    title: Remap any key in keymap.toml, including the attached keys
+    body: tasks/keymap-file.md
+    depends_on: [registry-keys]
+  - key: workflow-starts-core
+    type: feature
+    title: A scheduler that takes the developer's next ticket for an auto-start workflow, within its limit
+    body: tasks/workflow-starts-core.md
+    depends_on: []
+  - key: workflow-starts-ui
+    type: feature
+    title: Run the workflow scheduler while Focus is open, and show what it starts and why it waits
+    body: tasks/workflow-starts-ui.md
+    depends_on: [workflow-starts-core]
+  - key: outside-hooks
+    type: feature
+    title: Record Claude Code and Codex sessions started outside Focus from their hooks, with state, output and terminal
+    body: tasks/outside-hooks.md
+    depends_on: []
+  - key: outside-lists
+    type: feature
+    title: Match outside sessions to projects, count them, link them to tickets, and drop those that ended
+    body: tasks/outside-lists.md
+    depends_on: [outside-hooks]
+  - key: outside-notify
+    type: feature
+    title: Notify when an outside session becomes Blocked, unless its own tab is in front
+    body: tasks/outside-notify.md
+    depends_on: [outside-lists]
+  - key: tui-outside
+    type: feature
+    title: "Show outside sessions in the TUI: Unlinked, Other sessions, peek, linking, the jump key and where each runs"
+    body: tasks/tui-outside.md
+    depends_on: [outside-lists, registry-keys]
+  - key: outside-diff
+    type: feature
+    title: Open the diff of an outside session, with a warning when it works in the developer's own checkout
+    body: tasks/outside-diff.md
+    depends_on: [tui-outside, tui-edit-file]
+  - key: homebrew-release
+    type: feature
+    title: Release Focus from a version tag, with a Homebrew formula that also installs tmux and terminal-notifier
+    body: tasks/homebrew-release.md
+    depends_on: []
+  - key: phase-4-acceptance
+    type: feature
+    title: Phase 4 end-to-end tests, and the owner's release check of SC-008 on a fresh Mac
+    body: tasks/phase-4-acceptance.md
+    depends_on:
+      - tui-edit-file
+      - registry-keys
+      - help-overlay
+      - keymap-file
+      - workflow-starts-core
+      - workflow-starts-ui
+      - outside-hooks
+      - outside-lists
+      - outside-notify
+      - tui-outside
+      - outside-diff
+      - homebrew-release
