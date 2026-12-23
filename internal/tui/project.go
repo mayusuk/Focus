@@ -103,11 +103,8 @@ type ProjectView struct {
 	// dispatch, as the Projects view last read it.
 	cfg    *config.Config
 	cfgErr error
-	// attached are the [attached] settings of the config last read without an
-	// error, which is the one an attach uses.
-	attached config.Attached
-	// lastCfg is the config last read without an error, by which workflows
-	// go on starting sessions.
+	// lastCfg is the config last read without an error, which is the one an
+	// attach uses, and by which workflows go on starting sessions.
 	lastCfg *config.Config
 	// picker is the dispatch picker while it is open, and pickers counts
 	// those opened, so a late agent check finds its own.
@@ -316,14 +313,8 @@ func (v *ProjectView) Hints() []string {
 	return out
 }
 
-// AttachedKeys implements AttachedKeyer: the [attached] settings an attach
-// uses, which are the defaults until the config loads.
-func (v *ProjectView) AttachedKeys() config.Attached {
-	if v.attached.DetachKey == "" {
-		return config.Attached{DetachWindowMS: config.DefaultDetachWindowMS, DetachKey: config.DefaultDetachKey}
-	}
-	return v.attached
-}
+// LastConfig implements ConfigKeeper.
+func (v *ProjectView) LastConfig() *config.Config { return v.lastCfg }
 
 // notInConfig reports whether the config loaded without the project shown,
 // as after it was renamed or taken out. Its sessions stay; its backlog, which

@@ -72,7 +72,7 @@ type testServer struct {
 
 var socketSeq atomic.Int64
 
-func newTestServer(t *testing.T) *testServer {
+func newTestServer(t *testing.T, edit ...func(*Settings)) *testServer {
 	t.Helper()
 	requireTmux(t)
 	dir := t.TempDir()
@@ -93,7 +93,11 @@ func newTestServer(t *testing.T) *testServer {
 		t.Fatal(err)
 	}
 	socket := fmt.Sprintf("focus-test-%d-%d", os.Getpid(), socketSeq.Add(1))
-	s, err := New(socket, filepath.Join(dir, "tmux.conf"), Settings{Focus: focus, DetachWindowMS: int(window / time.Millisecond), DetachKey: "ctrl-]"})
+	settings := Settings{Focus: focus, DetachWindowMS: int(window / time.Millisecond), DetachKey: "ctrl-]"}
+	for _, e := range edit {
+		e(&settings)
+	}
+	s, err := New(socket, filepath.Join(dir, "tmux.conf"), settings)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -467,6 +471,21 @@ func TestIntegrationAttachDetachKeyDetaches(t *testing.T) {
 	h.requireRunning()
 }
 
+// With another detach key, as from keymap.toml, that key detaches, and the
+// default one reaches the program like any other (US11.5, FR-019).
+func TestIntegrationAttachChangedDetachKey(t *testing.T) {
+	const ctrlO = 0x0f
+	h := newAttachHarness(t, func(s *Settings) { s.DetachKey = "ctrl-o" })
+	h.c.press(ctrlBracket)
+	h.waitState("Ctrl-] to reach the program", func(st programState) bool { return st.CtrlBracket == 1 })
+	h.requireAttached()
+	h.c.press(ctrlO)
+	h.c.requireDetached()
+	time.Sleep(200 * time.Millisecond)
+	h.requireState(programState{CtrlBracket: 1})
+	h.requireRunning()
+}
+
 // Another key typed inside the window reaches the program.
 func TestIntegrationAttachOtherKeyAfterCtrlCReachesProgram(t *testing.T) {
 	h := newAttachHarness(t)
@@ -488,9 +507,9 @@ type attachHarness struct {
 	c     *ptyClient
 }
 
-func newAttachHarness(t *testing.T) *attachHarness {
+func newAttachHarness(t *testing.T, edit ...func(*Settings)) *attachHarness {
 	t.Helper()
-	ts := newTestServer(t)
+	ts := newTestServer(t, edit...)
 	h := &attachHarness{t: t, ts: ts, state: filepath.Join(ts.dir, "sigint.state")}
 	h.tg = ts.start("agent", []string{testBinary(t)}, map[string]string{roleEnv: roleSIGINT, outEnv: h.state})
 	h.waitState("the program to start", func(programState) bool { return true })

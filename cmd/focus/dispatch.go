@@ -57,8 +57,8 @@ func (a *app) tuiDispatch(paths config.Paths, st *store.Store, drivers core.Driv
 
 // dispatcher makes the Dispatcher for the data directory: the tracker
 // through gh, worktrees under the data directory, and Focus's tmux server,
-// whose config takes cfg's [attached] settings, or the defaults when cfg
-// is nil. Its errors say what is missing and leave out what the caller
+// whose config takes the [attached] settings in force (tmuxSettings). Its
+// errors say what is missing and leave out what the caller
 // was doing: the TUI's dispatch, steering, pane reads and check sends all
 // make one.
 func (a *app) dispatcher(paths config.Paths, st *store.Store, drivers core.Drivers, cfg *config.Config) (*core.Dispatcher, error) {
@@ -66,13 +66,9 @@ func (a *app) dispatcher(paths config.Paths, st *store.Store, drivers core.Drive
 	if err != nil {
 		return nil, fmt.Errorf("Focus doesn't know its own path, which its tmux server and the agent's focus done need: %w", err)
 	}
-	settings := tmux.Settings{Focus: bin, DetachWindowMS: config.DefaultDetachWindowMS, DetachKey: config.DefaultDetachKey}
-	if cfg != nil {
-		settings.DetachWindowMS, settings.DetachKey = cfg.Attached.DetachWindowMS, cfg.Attached.DetachKey
-	}
 	server := a.host
 	if server == nil {
-		if server, err = tmux.ForDataDir(paths.Dir, settings); err != nil {
+		if server, err = tmux.ForDataDir(paths.Dir, a.tmuxSettings(bin, cfg)); err != nil {
 			return nil, fmt.Errorf("set up Focus's tmux server: %w", err)
 		}
 	}

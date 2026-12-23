@@ -104,7 +104,7 @@ func (f *fakeDispatch) requests() []core.DispatchRequest {
 // apiConfig is the config with project api: Claude Code on opus, in two
 // repos.
 func apiConfig() *config.Config {
-	return &config.Config{Projects: []config.Project{{
+	return &config.Config{Attached: config.MergeAttached(nil, nil), Projects: []config.Project{{
 		Name: "api", Agent: "claude", Model: "opus",
 		Repos: []config.Repo{
 			{Path: "/src/api", Base: "main", GitHub: config.GitHubRepo{Owner: "acme", Name: "api"}},

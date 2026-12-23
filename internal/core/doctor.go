@@ -128,6 +128,8 @@ type DoctorConfig struct {
 	// (config.Load's error); Config is nil then.
 	Config    *config.Config
 	ConfigErr error
+	// Keymap is how keymap.toml was read; nil leaves its row out.
+	Keymap *KeymapCheck
 	// Agents are the agent drivers to check.
 	Agents []agent.AgentDriver
 	// HooksSeen reports whether a session Focus started with the agent has
@@ -178,6 +180,19 @@ const checkTrustSuffix = " hook trust"
 // CheckConfig is the name of the config file's rows.
 const CheckConfig = "Config"
 
+// CheckKeymap is the name of keymap.toml's rows.
+const CheckKeymap = "Keymap"
+
+// KeymapCheck is keymap.toml as the TUI reads it: whether there is one, how
+// many actions it puts on other keys, and its problems, with which Focus runs
+// on the default keys.
+type KeymapCheck struct {
+	File     string
+	Found    bool
+	Changed  int
+	Problems config.Problems
+}
+
 // CheckAutoStart is the name of the row for the workflows with auto_start.
 const CheckAutoStart = "Workflow starts"
 
@@ -186,9 +201,9 @@ const CheckAutoStart = "Workflow starts"
 // the read:project scope when any project has a board; each agent CLI, its
 // login, Focus's hooks and whether they are trusted, through the driver's
 // Check; terminal-notifier, the terminal a notification's click opens Focus in,
-// and the Automation permission; and the config file, with each of its problems
-// as a row; and the workflows that start sessions. It never posts a
-// notification, and never starts a session.
+// and the Automation permission; the config file and the keymap, with each of
+// their problems as a row; and the workflows that start sessions. It never
+// posts a notification, and never starts a session.
 //
 // Everything wrong is a row with its fix. Doctor returns an error only when
 // ctx ends.
@@ -213,10 +228,30 @@ func Doctor(ctx context.Context, cfg DoctorConfig) ([]Check, error) {
 		}
 	}
 	d.config()
+	d.keymap()
 	if err := d.autoStart(ctx); err != nil {
 		return nil, err
 	}
 	return d.checks, nil
+}
+
+// keymap is a row for keymap.toml, or one for each of its problems. They are
+// warnings, since Focus works without the file.
+func (d *doctor) keymap() {
+	k := d.cfg.Keymap
+	switch {
+	case k == nil:
+	case len(k.Problems) > 0:
+		for _, p := range k.Problems {
+			d.add(CheckKeymap, CheckWarning, problemDetail(p), p.Fix)
+		}
+	case !k.Found:
+		d.add(CheckKeymap, CheckOK, "no "+k.File+", so every key is the default one", "")
+	case k.Changed == 1:
+		d.add(CheckKeymap, CheckOK, k.File+" loads, with the keys of 1 action changed", "")
+	default:
+		d.add(CheckKeymap, CheckOK, fmt.Sprintf("%s loads, with the keys of %d actions changed", k.File, k.Changed), "")
+	}
 }
 
 type doctor struct {

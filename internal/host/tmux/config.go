@@ -2,11 +2,12 @@ package tmux
 
 import (
 	_ "embed"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"text/template"
+
+	"github.com/mayusuk/focus/internal/config"
 )
 
 //go:embed tmux.conf.tmpl
@@ -84,53 +85,23 @@ func RenderConfig(s Settings) (string, error) {
 
 // TmuxKey translates a key from Focus's config form ("ctrl-]", "alt-x",
 // "f12") into tmux's ("C-]", "M-x", "F12"), quoted for a tmux config file
-// where it needs to be. A key Focus doesn't know is an error.
-//
-// Ctrl-C is refused: it is the double-Ctrl-C detach, and binding it again
-// would replace that. So are the Ctrl keys a terminal sends as the same
-// byte as another key (Ctrl-H Backspace, Ctrl-I Tab, Ctrl-J newline, Ctrl-M
-// Enter): the root-table binding would take that key from the agent too.
+// where it needs to be. A key that config.CheckDetachKey refuses is an error.
 func TmuxKey(key string) (string, error) {
+	if err := config.CheckDetachKey(key); err != nil {
+		return "", err
+	}
 	k := strings.ToLower(strings.TrimSpace(key))
-	unknown := fmt.Errorf("unknown detach key %q: use ctrl-<letter> (but not c, h, i, j or m), ctrl-], ctrl-\\, ctrl-^, ctrl-_, alt-<letter or digit> or f1 to f12", key)
-	switch {
-	case k == "ctrl-c":
-		return "", fmt.Errorf("detach key %q: Ctrl-C already detaches when pressed twice; choose another key", key)
-	case sameByteAs[k] != "":
-		return "", fmt.Errorf("detach key %q: a terminal sends it as the same byte as %s, which the agent needs; choose another key", key, sameByteAs[k])
-	case strings.HasPrefix(k, "ctrl-") && len(k) == len("ctrl-")+1:
-		c := k[len("ctrl-")]
-		switch {
-		case c >= 'a' && c <= 'z', c == ']', c == '^', c == '_':
-			return "C-" + string(c), nil
-		case c == '\\':
-			// Single quotes keep the backslash literal in a tmux config.
-			return `'C-\'`, nil
-		}
-	case strings.HasPrefix(k, "alt-") && len(k) == len("alt-")+1:
-		c := k[len("alt-")]
-		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
-			return "M-" + string(c), nil
-		}
-	case strings.HasPrefix(k, "f"):
-		for n := 1; n <= 12; n++ {
-			if k == fmt.Sprintf("f%d", n) {
-				return fmt.Sprintf("F%d", n), nil
-			}
-		}
+	if k == `ctrl-\` {
+		// Single quotes keep the backslash literal in a tmux config.
+		return `'C-\'`, nil
 	}
-	if k == "" {
-		return "", errors.New("the detach key is empty")
+	if c, ok := strings.CutPrefix(k, "ctrl-"); ok {
+		return "C-" + c, nil
 	}
-	return "", unknown
-}
-
-// sameByteAs names the key whose byte each refused Ctrl key shares.
-var sameByteAs = map[string]string{
-	"ctrl-h": "Backspace",
-	"ctrl-i": "Tab",
-	"ctrl-j": "a newline (LF)",
-	"ctrl-m": "Enter",
+	if c, ok := strings.CutPrefix(k, "alt-"); ok {
+		return "M-" + c, nil
+	}
+	return strings.ToUpper(k), nil // f1 to f12
 }
 
 // shellQuote quotes s as one word for sh.

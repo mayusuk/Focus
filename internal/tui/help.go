@@ -17,9 +17,10 @@ import (
 // the motions and search work in it. All but the attached keys come from the
 // registry, so none is missing or stale.
 
-// AttachedKeyer is a view that knows the config's keys while attached.
-type AttachedKeyer interface {
-	AttachedKeys() config.Attached
+// ConfigKeeper is a view that keeps the config last read without an error,
+// which is the one an attach uses; nil before the first.
+type ConfigKeeper interface {
+	LastConfig() *config.Config
 }
 
 // help is the open help overlay.
@@ -31,6 +32,8 @@ type help struct {
 	// when help closes.
 	under Overlay
 	list  *List
+	// closes is the action whose key the hints show for closing help.
+	closes string
 }
 
 // toggleHelp is ?: it opens help on the view or the picker shown, and closes
@@ -44,9 +47,13 @@ func (m *Model) toggleHelp() tea.Cmd {
 	if of.isOverlay() {
 		title = "dispatch " + string(of)
 	}
-	h := &help{of: of, title: strings.ToUpper(title[:1]) + title[1:], under: m.overlay, list: &List{}}
+	h := &help{of: of, title: strings.ToUpper(title[:1]) + title[1:], under: m.overlay, list: &List{}, closes: "close-help"}
 	h.list.SetRows(m.helpRows(h))
 	h.list.Select(0)
+	// close-help may lose every key, since the key of help closes it too.
+	if _, ok := m.reg.Key(Help, h.closes); !ok {
+		h.closes = "help"
+	}
 	m.OpenOverlay(h)
 	return nil
 }
@@ -110,18 +117,20 @@ func (m *Model) helpRows(h *help) []Row {
 	return out
 }
 
-// attachedKeys are the config's [attached] settings, or the defaults while no
-// view has read them.
+// attachedKeys are the [attached] settings in force, as an attach takes them:
+// keymap.toml's over the config's, over the defaults.
 func (m *Model) attachedKeys() config.Attached {
+	var cfg *config.Config
 	for _, id := range m.order {
-		if v, ok := m.views[id].(AttachedKeyer); ok {
-			return v.AttachedKeys()
+		if v, ok := m.views[id].(ConfigKeeper); ok {
+			cfg = v.LastConfig()
+			break
 		}
 	}
-	return config.Attached{DetachWindowMS: config.DefaultDetachWindowMS, DetachKey: config.DefaultDetachKey}
+	return config.MergeAttached(cfg, m.keymap)
 }
 
-// configKeyLabel is KeyLabel for a key as config.toml writes it, such as
+// configKeyLabel is KeyLabel for a key as [attached] writes it, such as
 // "ctrl-]".
 func configKeyLabel(key string) string {
 	key = strings.ToLower(strings.TrimSpace(key))
@@ -145,7 +154,7 @@ func (h *help) List() *List { return h.list }
 // Hints implements Overlay.
 func (h *help) Hints() []KeyHint {
 	return []KeyHint{
-		{[]string{"close-help"}, "close"},
+		{[]string{h.closes}, "close"},
 		{[]string{"down", "up"}, "move"},
 		{[]string{"search"}, "search"},
 		{[]string{"top", "bottom"}, "top/bottom"},
