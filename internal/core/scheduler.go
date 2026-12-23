@@ -77,9 +77,9 @@ type Scheduler struct {
 
 	// mu guards the rest.
 	mu sync.Mutex
-	// starting are the workflows with a start under way, and waiting those
-	// that wait after a failed one, with until when.
-	starting map[string]bool
+	// starting are the workflows with a start under way, each with its agent,
+	// and waiting those that wait after a failed one, with until when.
+	starting map[string]string
 	waiting  map[string]time.Time
 	// down are the agents that couldn't run, with when to try each again.
 	down map[string]time.Time
@@ -99,11 +99,11 @@ func (s *Scheduler) now() time.Time {
 	return s.Now()
 }
 
-// Pass starts what the projects' workflows may start now, at most one session
-// for each workflow, and returns without waiting for the starts. It reads the
-// developer's login when it has none yet, which can take as long as a call to
-// GitHub. Once ctx ends or Stop is called no start begins, and one under way
-// has StartGrace to finish.
+// Pass starts what the projects' workflows may start now, with at most one
+// start under way for each workflow and for each agent, and returns without
+// waiting for the starts. It reads the developer's login when it has none yet,
+// which can take as long as a call to GitHub. Once ctx ends or Stop is called
+// no start begins, and one under way has StartGrace to finish.
 //
 // Its error is why it couldn't decide, such as a login that can't be read.
 // Starts that fail go to Started.
@@ -181,7 +181,7 @@ func orDefault(d, def time.Duration) time.Duration {
 func (s *Scheduler) init() {
 	if s.quit == nil {
 		s.quit = make(chan struct{})
-		s.starting, s.waiting, s.down = map[string]bool{}, map[string]time.Time{}, map[string]time.Time{}
+		s.starting, s.waiting, s.down = map[string]string{}, map[string]time.Time{}, map[string]time.Time{}
 	}
 }
 
@@ -226,7 +226,10 @@ func (s *Scheduler) holds(now time.Time) (held, down map[string]bool) {
 	return held, down
 }
 
-// begin starts req in the background, unless the scheduler is to end.
+// begin starts req in the background, unless the scheduler is to end or
+// another start on the same agent is under way. That one may find that the
+// agent can't run, and several at once would each check it and each report it;
+// a later pass starts what waits here.
 func (s *Scheduler) begin(ctx context.Context, req DispatchRequest) {
 	workflow, agent := req.Project.Workflow.Name, projectAgent(req.Project)
 	s.mu.Lock()
@@ -235,14 +238,16 @@ func (s *Scheduler) begin(ctx context.Context, req DispatchRequest) {
 	if s.stopped || ctx.Err() != nil {
 		return
 	}
-	if until, ok := s.down[agent]; ok {
-		// This start tries the agent again. Any other waits for what it finds.
-		if s.now().Before(until) {
+	for _, busy := range s.starting {
+		if busy == agent {
 			return
 		}
-		s.down[agent] = s.now().Add(SchedulerRetry)
 	}
-	s.starting[workflow] = true
+	// The pass read this before it read the store; a start may have ended since.
+	if s.now().Before(s.down[agent]) {
+		return
+	}
+	s.starting[workflow] = agent
 	s.wg.Go(func() {
 		run, cancel := context.WithTimeout(context.WithoutCancel(ctx), WorkflowStartTimeout)
 		defer cancel()

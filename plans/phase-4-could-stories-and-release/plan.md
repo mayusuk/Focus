@@ -114,7 +114,8 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **A ticket taken in one project counts as taken in all,** since two projects can share a repository. The match is on the repository, without letter case, and the number together, never on the number alone.
     - **A login that can't be read is tried again after a minute.** Once read, it is kept until Focus closes.
     - **A dispatch by hand counts as taking the ticket once it is past the agent's check,** even when it then fails and leaves no session.
-    - **An agent that can't run holds up only the projects that use it.** After the minute, one start tries it again, and the others wait for what it finds. A project on another agent goes on.
+    - **An agent that can't run holds up only the projects that use it.** After the minute, one start tries it again. A project on another agent goes on.
+    - **At most one start per agent is under way,** so workflows that share an agent start one after another, in later passes. Otherwise each would check an agent that just became unavailable, and each would report it. The cost is that a slow start, of up to 2 minutes, holds up the other workflows on its agent.
     - **At most one start per workflow and pass,** so a limit of 2 fills over two passes. Projects that share a workflow go in the config's order.
     - **When Focus closes, a start under way has 4 seconds to finish,** and is then cancelled. `Stop` returns within 5 seconds, whatever happens. A start cancelled before it had a worktree is a Failed session too.
 

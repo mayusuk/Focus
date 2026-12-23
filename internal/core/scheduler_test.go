@@ -487,6 +487,74 @@ func TestSchedulerWithAnAgentThatCantRun(t *testing.T) {
 	}
 }
 
+// TestWorkflowsShareTheCheckOfAnAgentThatCantRun: two workflows with a free
+// slot from the first pass, on one agent not yet known to be down, check it
+// once a minute between them, and one refusal is told for each check.
+func TestWorkflowsShareTheCheckOfAnAgentThatCantRun(t *testing.T) {
+	f := newSchedFixture(t, 1)
+	side := f.project
+	side.Name, side.Workflow = "side", shipWorkflow(1)
+	side.Workflow.Name = "other"
+	f.projects = append(f.projects, side)
+	passes := func(n int) {
+		for range n {
+			f.refresh("side", mine("demo", 4, 5)...)
+			f.passes(1)
+		}
+	}
+	want := func(when string, n int) {
+		t.Helper()
+		if f.driver.checks != n || len(f.starts) != n {
+			t.Errorf("%s: %d checks and %d refusals told, want %d of each", when, f.driver.checks, len(f.starts), n)
+		}
+	}
+	f.driver.status = agent.AgentStatus{}
+	passes(1)
+	want("the first pass", 1)
+	passes(11)
+	want("within a minute", 1)
+	passes(12)
+	want("within two minutes", 2)
+	f.wantTaken(0)
+
+	f.driver.status = readyClaude
+	passes(14)
+	f.wantTickets("the agent can run", 1, 4)
+}
+
+// TestOneStartPerAgentAtATime: while a start on an agent is under way, no
+// other workflow starts on it, so a start that got past its check can't clear
+// what a later one found. A workflow on another agent goes on.
+func TestOneStartPerAgentAtATime(t *testing.T) {
+	goOn := make(chan struct{})
+	began := make(chan string, 3)
+	s := &Scheduler{Dispatch: func(_ context.Context, r DispatchRequest) (Dispatched, error) {
+		began <- r.Project.Name
+		<-goOn
+		return Dispatched{}, nil
+	}}
+	begin := func(name, agentName string) {
+		p := schedProject(name, shipWorkflow(1), name)
+		p.Workflow.Name, p.Agent = name, agentName
+		s.begin(ctx, DispatchRequest{Project: p})
+	}
+	begin("first", "claude")
+	begin("second", "claude")
+	begin("third", "codex")
+	got := []string{<-began, <-began}
+	slices.Sort(got)
+	close(goOn)
+	s.wg.Wait()
+	if len(began) != 0 || !slices.Equal(got, []string{"first", "third"}) {
+		t.Errorf("started %v and %d more, want only first and third", got, len(began))
+	}
+	begin("second", "claude")
+	s.wg.Wait()
+	if len(began) != 1 {
+		t.Error("the second didn't start once the first had ended")
+	}
+}
+
 func TestSchedulerReadsTheLoginOnce(t *testing.T) {
 	f := newSchedFixture(t, 1)
 	f.login.err = errors.New("gh is offline")
@@ -627,6 +695,7 @@ func TestNoStartOnceTheSchedulerEnds(t *testing.T) {
 		defer cancel()
 		f.s.begin(c, DispatchRequest{Project: f.project, Ticket: tracker.TicketID{Repo: "acme/demo", Number: 1}, Origin: store.OriginWorkflow})
 		cancel()
+		f.s.wg.Wait() // else the second would wait for the first anyway
 		f.s.begin(c, DispatchRequest{Project: f.project, Ticket: tracker.TicketID{Repo: "acme/demo", Number: 2}, Origin: store.OriginWorkflow})
 		f.s.wg.Wait()
 		f.wantTickets("only what was under way", 1)
