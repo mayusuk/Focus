@@ -22,9 +22,12 @@ type NotifyGroup struct {
 	// Members are the group's sessions as stored now, in the order they
 	// joined. Some may no longer wait.
 	Members []Session
+	// Outside are those of them that were started outside Focus, likewise.
+	Outside []OutsideSession
 }
 
-// StartNotification takes session id's wait to notify about it, at at. If
+// StartNotification takes session id's wait to notify about it, at at. id is a
+// Session's, or an OutsideSession's ID(), here as in SeeWait. If
 // the session's wait was not yet dealt with, it records it as notified and
 // puts the session in the notification group: the current one when its last
 // wait came within within of at, and a new one otherwise. It reports false,
@@ -69,14 +72,20 @@ func (s *Store) SeeWait(ctx context.Context, id string, at time.Time) (bool, err
 }
 
 // settleWait records session id's current wait as dealt with, if it wasn't,
-// and runs then in the same transaction.
+// and runs then in the same transaction. For an outside session the change
+// counter stays, as for any write to its row that shows nowhere.
 func (s *Store) settleWait(ctx context.Context, id string, at time.Time, then func(tx *sql.Tx) error) (bool, error) {
-	err := s.write(ctx, func(tx *sql.Tx) error {
-		if err := changedOne(tx.ExecContext(ctx, `UPDATE sessions SET notified_key = wait_key, notified_at = ?
-			WHERE id = ? AND wait_key != '' AND wait_key != notified_key`, stamp(at), id)); err != nil {
-			return err
+	table, where, args := "sessions", "id = ?", []any{stamp(at), id}
+	agent, agentSessionID, outside := ParseOutsideID(id)
+	if outside {
+		table, where, args = "outside_sessions", "agent = ? AND agent_session_id = ?", []any{stamp(at), agent, agentSessionID}
+	}
+	err := s.writeSeen(ctx, func(tx *sql.Tx) (bool, error) {
+		if err := changedOne(tx.ExecContext(ctx, `UPDATE `+table+` SET notified_key = wait_key, notified_at = ?
+			WHERE `+where+` AND wait_key != '' AND wait_key != notified_key`, args...)); err != nil {
+			return false, err
 		}
-		return then(tx)
+		return !outside, then(tx)
 	})
 	if errors.Is(err, errNoChange) {
 		return false, nil
@@ -100,6 +109,17 @@ func (s *Store) GetNotifyGroup(ctx context.Context) (NotifyGroup, error) {
 			return err
 		}
 		for _, id := range ids {
+			if agent, agentSessionID, ok := ParseOutsideID(id); ok {
+				o, err := getOutside(ctx, tx, agent, agentSessionID)
+				if errors.Is(err, ErrNotFound) {
+					continue // it ended
+				}
+				if err != nil {
+					return err
+				}
+				g.Outside = append(g.Outside, o)
+				continue
+			}
 			ss, err := sessionsWhere(ctx, tx, `WHERE id = ?`, id)
 			if err != nil {
 				return err
