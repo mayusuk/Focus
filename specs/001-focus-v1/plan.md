@@ -114,7 +114,7 @@ Rule 11 is also what an agent with missing or untrusted hooks shows, so a setup 
 
 ## Finish signals
 
-A finish signal counts only if it came after the latest prompt. So whenever a prompt goes in, Focus marks the time and the session branch's pushed head, and each signal compares against that mark.
+A finish signal counts only if it came after the latest prompt. So whenever a prompt goes in, Focus marks the time and the session branch's pushed head, and each signal compares against that mark. Two things don't move the pushed head: a turn the agent starts by itself, such as when a background task of Claude Code's finishes, takes no mark at all; and a prompt after a turn that was cut short (interrupted, typed over or stopped by a limit) keeps the old pushed head, so what the agent pushed in that turn still counts.
 
 | Signal                 | In the workflow file | Given when                                                                                                                                                                                       |
 |------------------------|----------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|

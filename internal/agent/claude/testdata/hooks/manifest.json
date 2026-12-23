@@ -25,6 +25,12 @@
     "want": {"hook": "UserPromptSubmit", "kind": "TurnStarted", "message": "Write a function to calculate the factorial of a number"}
   },
   {
+    "file": "user-prompt-submit-task-notification.json",
+    "source": "hand-built",
+    "from": "user-prompt-submit.json, with the kind of prompt Claude Code 2.1.356 sent itself when a background task finished, seen in the owner's first real run (2026-12-22)",
+    "want": {"hook": "UserPromptSubmit", "kind": "TurnContinued", "message": "<task-notification>\n<task-id>bg1</task-id>\n<status>completed</status>\n<summary>Background command \"Wait for CI\" completed (exit code 0)</summary>\n</task-notification>"}
+  },
+  {
     "file": "pre-tool-use.json",
     "source": "hand-built",
     "from": "The PreToolUse input example in the hooks reference, with every common field it lists",

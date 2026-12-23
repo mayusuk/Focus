@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/mayusuk/focus/internal/agent"
 	"github.com/mayusuk/focus/internal/rules"
@@ -52,13 +53,18 @@ var limits = map[string]rules.LimitKind{
 	"billing_error":         rules.Billing,
 }
 
+// taskNotification begins the prompt Claude Code sends itself when a background
+// task finishes.
+const taskNotification = "<task-notification>"
+
 // ParseHook reads one hook call's JSON. event is the hook's event name when
 // the caller knows it, or "" to take it from the payload's hook_event_name;
 // when both are given they must match. Focus's hooks run `focus hook claude`
 // with no event name, so focus hook passes "".
 //
 // The events map onto the facts table (plan.md, Session state engine):
-// UserPromptSubmit starts a turn; PreToolUse and PostToolUse are tool
+// UserPromptSubmit starts a turn, or continues one when its prompt is a
+// background task's notification; PreToolUse and PostToolUse are tool
 // events, so mid-turn; Stop ends the turn, as does an idle_prompt
 // Notification; PermissionRequest is a pending permission, with
 // OtherChoices when it has permission_suggestions; StopFailure is a
@@ -140,6 +146,11 @@ func ParseHook(event string, raw []byte) (agent.Event, error) {
 	switch name {
 	case "UserPromptSubmit":
 		e.Kind, e.Message = rules.KindTurnStarted, p.Prompt
+		// Claude Code sends itself this prompt when a task it ran in the
+		// background finishes. The developer asked for nothing new.
+		if strings.HasPrefix(strings.TrimSpace(p.Prompt), taskNotification) {
+			e.Kind = rules.KindTurnContinued
+		}
 	case "PreToolUse":
 		e.Kind = rules.KindToolStarted
 	case "PostToolUse":

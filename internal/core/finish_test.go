@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mayusuk/focus/internal/agent"
 	"github.com/mayusuk/focus/internal/codehost"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/rules"
@@ -95,6 +96,100 @@ func TestPRSignalAfterAFollowUpTypedWhileAttached(t *testing.T) {
 	f.host.pr = func(context.Context) (*codehost.PullRequest, error) { return openPR("c2"), nil }
 	f.agent(stop("Pushed."))
 	f.wantStatus(ready)
+}
+
+// Claude Code starts a turn by itself when a background task, such as a wait
+// for CI, finishes. Nobody asked for anything new, so a PR opened before it
+// still counts, and a session that wasn't ready is still checked against the
+// developer's own prompt.
+func TestPRSignalAfterABackgroundTask(t *testing.T) {
+	note := turnStarted("<task-notification>done</task-notification>")
+	note.Kind = rules.KindTurnContinued
+	f := newFixture(t, config.FinishPR)
+	f.prompt()
+	f.agent(turnStarted("go"))
+	f.agent(stop("The tests run in the background."))
+	f.wantStatus(question)
+	mark := f.session().PromptMark
+
+	f.agent(note)
+	f.wantStatus(working)
+	f.heads.set("c1", "c1")
+	f.host.pr = func(context.Context) (*codehost.PullRequest, error) { return openPR("c1"), nil }
+	f.agent(stop("Opened the PR. I'm waiting for CI."))
+	f.wantStatus(ready)
+
+	f.agent(note)
+	f.wantStatus(working)
+	f.agent(tool("Bash"))
+	f.agent(stop("CI is green."))
+	f.wantStatus(ready)
+	if got := f.session().PromptMark; got != mark {
+		t.Errorf("mark %+v, want the prompt's own %+v", got, mark)
+	}
+
+	// A prompt from the developer still asks for new commits.
+	f.agent(turnStarted("also rename Foo"))
+	f.agent(stop("To what?"))
+	f.wantStatus(question)
+}
+
+// The agent pushed and opened its PR in a turn that was cut short. The prompt
+// that takes it up again doesn't ask for new commits, whether the developer
+// types it or sends it from the panel.
+func TestPRSignalAfterATurnCutShort(t *testing.T) {
+	idle := agent.Event{Hook: "Notification", Kind: rules.KindIdlePrompt, Message: "Claude is waiting for your input"}
+	typed := func(f *fixture) { f.agent(turnStarted("continue")) }
+	for name, tt := range map[string]struct {
+		cut  []agent.Event
+		then func(f *fixture)
+	}{
+		"interrupted, no event": {nil, typed},
+		"interrupted, idle":     {[]agent.Event{idle}, typed},
+		"Codex's Interrupt":     {[]agent.Event{{Hook: "Interrupt", Kind: rules.KindTurnEnded}}, typed},
+		"a usage limit":         {[]agent.Event{limit(rules.UsageLimit, "limit reached")}, typed},
+		"twice":                 {nil, func(f *fixture) { typed(f); typed(f) }},
+		"from the panel":        {[]agent.Event{idle}, func(f *fixture) { f.prompt(); typed(f) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, config.FinishPR)
+			f.prompt()
+			f.agent(turnStarted("go"))
+			f.agent(tool("Bash"))
+			f.heads.set("c1", "c1")
+			for _, e := range tt.cut {
+				f.agent(e)
+			}
+			f.host.pr = func(context.Context) (*codehost.PullRequest, error) { return openPR("c1"), nil }
+			tt.then(f)
+			f.agent(stop("The PR is open."))
+			f.wantStatus(ready)
+
+			// The next request is a new one.
+			f.agent(turnStarted("also rename Foo"))
+			f.agent(stop("To what?"))
+			f.wantStatus(question)
+		})
+	}
+}
+
+// Claude Code's idle notification, a minute after a turn, doesn't replace what
+// the agent said. After an interrupt there is only the notification.
+func TestIdleNotificationKeepsTheQuestion(t *testing.T) {
+	idle := agent.Event{Hook: "Notification", Kind: rules.KindIdlePrompt, Message: "Claude is waiting for your input"}
+	f := newFixture(t, config.FinishPR)
+	f.prompt()
+	f.agent(turnStarted("go"))
+	f.agent(stop("Which database?"))
+	f.agent(idle)
+	if w := f.wantStatus(question); w.Question != "Which database?" {
+		t.Errorf("question %q, want the agent's own", w.Question)
+	}
+	f.agent(turnStarted("SQLite"))
+	f.agent(idle)
+	if w := f.wantStatus(question); w.Question != idle.Message {
+		t.Errorf("question after an interrupt %q, want %q", w.Question, idle.Message)
+	}
 }
 
 func TestTypedPromptMark(t *testing.T) {

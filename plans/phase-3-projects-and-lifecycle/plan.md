@@ -162,6 +162,11 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
     - **Killing the tmux server with Focus closed stands for a restart of the Mac.** The real restart is in the owner's release check.
     - **The archive test uses Codex,** since the fake Claude Code writes no transcript, so its sessions have no summary to show.
 
+28. **Finish signals in the owner's first real run (2026-12-22).** A session whose pull request was open and finished showed Blocked: question.
+    - **A background task's notification isn't a prompt.** Claude Code sends itself a `<task-notification>` through UserPromptSubmit. The driver maps it to `rules.KindTurnContinued`: Working, with the mark and the finish signal kept.
+    - **"continue" after an interrupt keeps the old pushed head.** The agent had pushed and opened the pull request just before it was interrupted, so the new mark already held its last commit. The cost: a new request typed over an unfinished turn shows Ready for review if that turn had already opened the pull request.
+    - **The idle notification doesn't replace the agent's question.** "Claude is waiting for your input" shows only when the turn ended without a reply.
+
 ## Left to later phases
 
 Phase 4: the editor at a line (US7), outside sessions (US8), the help overlay and keymap file (US11), workflow starts (US14) and the Homebrew tap. Not in version 1: one session across several repos (spec.md, Must revisit), adding a repo to a group after its dispatch, and closing tickets from Focus.

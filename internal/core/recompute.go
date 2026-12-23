@@ -177,7 +177,7 @@ func idleWithoutSignal(status rules.Status, f rules.Facts) bool {
 // again: a prompt, or the agent doing anything.
 func activity(k rules.Kind) bool {
 	switch k {
-	case rules.KindPrompt, rules.KindResume, rules.KindTurnStarted, rules.KindToolStarted,
+	case rules.KindPrompt, rules.KindResume, rules.KindTurnStarted, rules.KindTurnContinued, rules.KindToolStarted,
 		rules.KindToolEnded, rules.KindPermissionRequest:
 		return true
 	}
@@ -271,9 +271,7 @@ func waitingFor(status rules.Status, f rules.Facts, evs []decoded, held []store.
 	}
 	switch status.Reason {
 	case rules.Question:
-		if e := last(evs, rules.KindTurnEnded, rules.KindIdlePrompt); e != nil {
-			w.Question = e.Details.Message
-		}
+		w.Question = lastReply(evs)
 	case rules.Permission:
 		if len(held) > 0 {
 			p := heldFrom(held[0])
@@ -301,6 +299,27 @@ func waitingFor(status rules.Status, f rules.Facts, evs []decoded, held []store.
 		}
 	}
 	return w, true
+}
+
+// lastReply is what the agent said last at the end of its latest turn. Its
+// idle notification, such as Claude Code's "Claude is waiting for your input" a
+// minute later, says less, so its text stands in only when the turn ended
+// without a reply, as after an interrupt.
+func lastReply(evs []decoded) string {
+	idle := ""
+	for i := len(evs) - 1; i >= 0; i-- {
+		e := evs[i]
+		switch {
+		case !e.Read:
+		case activity(e.Rules.Kind):
+			return idle
+		case e.Rules.Kind == rules.KindTurnEnded && e.Details.Message != "":
+			return e.Details.Message
+		case e.Rules.Kind == rules.KindIdlePrompt && idle == "":
+			idle = e.Details.Message
+		}
+	}
+	return idle
 }
 
 // last is the latest event of one of the kinds.
