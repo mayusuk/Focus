@@ -1,7 +1,7 @@
 ╭──────────────────────────────────────────────╮╭──────────────────────────────╮
 │ Sessions │ Archived (0)                      ││ Peek                         │
-│ ship-feature waits: the last start failed,   ││ Enter peeks at the selected  │
-│ and it tries again within a minute           ││ session: its latest output,  │
+│ ship-feature waits: #7 in web couldn't       ││ Enter peeks at the selected  │
+│ start: no network                            ││ session: its latest output,  │
 │   No sessions yet. Pick a ticket and press d ││ or the question or           │
 │   to dispatch.                               ││ permission it waits on.      │
 │   Backlog (2)                                ││                              │

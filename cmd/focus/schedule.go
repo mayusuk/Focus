@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sync"
 
 	"github.com/mayusuk/focus/internal/config"
@@ -17,7 +19,8 @@ import (
 type workflowStarts struct {
 	// build makes the scheduler, a new one for each Start.
 	build func() *core.Scheduler
-	// report gets what kept a pass from deciding, for focus.log.
+	// report gets, for focus.log, what kept a pass from deciding, and what
+	// went wrong in a start: its message in the TUI soon goes.
 	report func(error)
 	// kicked holds the pass asked for and not yet begun.
 	kicked chan struct{}
@@ -111,6 +114,13 @@ func (w *workflowStarts) current() []config.Project {
 }
 
 func (w *workflowStarts) tell(st core.WorkflowStart) {
+	// One the developer dispatched first didn't fail.
+	if st.Err != nil && !errors.Is(st.Err, core.ErrHasSession) && !errors.Is(st.Err, core.ErrTaken) {
+		w.report(fmt.Errorf("%s couldn't start %s in %s: %w", st.Workflow, st.Ticket, st.Project, st.Err))
+	}
+	for _, warning := range st.Dispatched.Warnings {
+		w.report(fmt.Errorf("%s, starting %s in %s: %s", st.Workflow, st.Ticket, st.Project, warning))
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.told = append(w.told, st)

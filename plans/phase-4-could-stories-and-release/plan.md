@@ -120,8 +120,9 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **When Focus closes, a start under way has 4 seconds to finish,** and is then cancelled. `Stop` returns within 5 seconds, whatever happens. A start cancelled before it had a worktree is a Failed session too.
 22. **What the TUI says of workflow starts (`workflow-starts-ui`).** These came up while building `cmd/focus/schedule.go` and `internal/tui/started.go`.
     - **At 80 columns the header has no room for how a workflow stands,** so the text then goes on lines of its own, right under the header.
-    - **A failure that repeats is said once,** until it changes or a start works. An agent that is logged out fails again every minute; the header goes on saying so.
-    - **The first reason that applies shows:** the limit is reached, a Failed session holds the slot, the login can't be read, the backlog is stale, no ticket is left, the agent can't run, the last start failed.
+    - **A failure that repeats is said once** for each workflow and project, until it changes or a start works there. An agent that is logged out fails again every minute; the header goes on saying so.
+    - **The first reason that applies shows:** the limit is reached, a Failed session holds the slot, the login can't be read, the backlog is stale, the last start failed less than a minute ago, no ticket is left, the agent can't run.
+    - **A start that fails without a session leaves a trace.** No row shows it, and its ticket isn't taken again (decision 15). So `focus.log` keeps every failed start, and every warning of a start. Once no ticket is left, the header names the project's last such ticket, while it is in the backlog without a session.
     - **Nothing starts until the Projects view has read a config,** and a pass asks for the projects again after it has read the login, so a workflow turned off meanwhile starts nothing.
 
 ## Left out

@@ -112,6 +112,59 @@ func TestStartWatch(t *testing.T) {
 	}
 }
 
+// TestStartWatchAcrossProjects: projects on different agents that share a
+// workflow each have their own failure, so neither is said again while it
+// stays the same, also after a start in the other works.
+func TestStartWatchAcrossProjects(t *testing.T) {
+	claude, codex := errors.New("Claude Code is not logged in"), errors.New("Codex is not logged in")
+	var told []core.WorkflowStart
+	w := startWatch{take: func() []core.WorkflowStart { return told }}
+	for i, step := range []struct {
+		api, web error
+		failed   int
+	}{
+		{claude, codex, 2}, {claude, codex, 2}, {nil, codex, 2}, {claude, codex, 3},
+	} {
+		told = []core.WorkflowStart{wfStart("api", 12, step.api), wfStart("web", 7, step.web)}
+		w.read()
+		if len(w.failed) != step.failed {
+			t.Errorf("minute %d: %d failures to say, want %d", i, len(w.failed), step.failed)
+		}
+	}
+}
+
+// TestStartWarningsAreSaid: what a start carried on past is in its message,
+// with its ticket when the message is about several.
+func TestStartWarningsAreSaid(t *testing.T) {
+	warned := func(s core.WorkflowStart, warnings ...string) core.WorkflowStart {
+		s.Dispatched.Warnings = warnings
+		return s
+	}
+	full := errors.New("disk full")
+	for _, c := range []struct {
+		name string
+		told []core.WorkflowStart
+		want string
+	}{
+		{"one start", []core.WorkflowStart{warned(wfStart("api", 41, nil), "fetch failed")},
+			"ship-feature started #41 in api. fetch failed"},
+		{"several starts", []core.WorkflowStart{warned(wfStart("api", 41, nil), "fetch failed", "old base"), wfStart("docs", 3, nil), warned(wfStart("web", 7, nil), "no origin")},
+			"Workflows started 3 sessions: ship-feature #41 in api, ship-feature #3 in docs, ship-feature #7 in web. #41 in api: fetch failed; #41 in api: old base; #7 in web: no origin"},
+		{"several failures", []core.WorkflowStart{warned(wfStart("api", 41, full), "fetch failed"), wfStart("web", 7, full)},
+			"2 workflow starts failed. The last: ship-feature couldn't start #7 in web: disk full. #41 in api: fetch failed"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newModel(t, Options{})
+			m.started = startWatch{take: func() []core.WorkflowStart { return c.told }}
+			m.started.read()
+			m.announceStarted()
+			if msg, _ := m.Message(); msg != c.want {
+				t.Errorf("the message is\n%q, want\n%q", msg, c.want)
+			}
+		})
+	}
+}
+
 // startsTickets is a config whose project api has the workflow ship-feature
 // with auto_start.
 func startsTickets(limit int) *config.Config {
@@ -125,6 +178,9 @@ func startsTickets(limit int) *config.Config {
 // the session it started. Run with -update to rewrite the snapshots.
 func TestWorkflowHeaderGolden(t *testing.T) {
 	known := core.SchedulerState{Login: "dev1"}
+	lost := func(project string, number int) core.StartFailure {
+		return core.StartFailure{Project: project, Ticket: tracker.TicketID{Repo: "acme/" + project, Number: number}, Err: errors.New("no network")}
+	}
 	at := func(state rules.State, reason rules.Reason) *rules.Status {
 		return &rules.Status{State: state, Reason: reason}
 	}
@@ -154,8 +210,10 @@ func TestWorkflowHeaderGolden(t *testing.T) {
 			want: "ship-feature waits: Claude Code is not logged in"},
 		{name: "no-login", state: core.SchedulerState{LoginErr: errors.New("gh did not answer within 30s")},
 			want: "ship-feature waits: your GitHub login can't be read: gh did not answer within 30s"},
-		{name: "start-failed", state: core.SchedulerState{Login: "dev1", Waiting: map[string]error{"ship-feature": errors.New("no network")}},
-			want: "ship-feature waits: the last start failed, and it tries again within a minute"},
+		{name: "start-failed", state: core.SchedulerState{Login: "dev1", Waiting: map[string]core.StartFailure{"ship-feature": lost("web", 7)}},
+			want: "ship-feature waits: #7 in web couldn't start: no network"},
+		{name: "start-lost", state: core.SchedulerState{Login: "dev1", Lost: map[string]core.StartFailure{"api": lost("api", 2)}}, others: true,
+			want: "ship-feature waits: no ticket of yours left, and #2 couldn't start: no network"},
 		{name: "filtering", session: at(rules.Working, 0), state: known, keys: []string{"f"}, want: "ship-feature starts your tickets · 1 of 1 running"},
 	} {
 		for _, size := range [][2]int{{80, 30}, {200, 30}} {

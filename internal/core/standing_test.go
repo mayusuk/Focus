@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"errors"
 	"sync/atomic"
 	"testing"
@@ -10,11 +11,17 @@ import (
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/ghcli"
 	"github.com/mayusuk/focus/internal/store"
+	"github.com/mayusuk/focus/internal/tracker"
 )
 
 func TestStandingOf(t *testing.T) {
 	down := &AgentUnavailableError{Agent: "claude", Problems: []agent.Problem{{Message: "Claude Code is not logged in", Fix: "Run `claude`"}}}
 	offline := errors.New("gh is offline")
+	lost := StartFailure{Project: "web", Ticket: tracker.TicketID{Repo: "Acme/web", Number: 7}, Err: offline}
+	usedUp := func(in *StandingFacts) {
+		in.Taken = []store.TakenTicket{{Project: "web", Repo: "acme/web", Number: 7}}
+		in.State.Lost = map[string]StartFailure{"web": lost}
+	}
 	facts := func() StandingFacts {
 		return StandingFacts{Project: schedProject("web", shipWorkflow(1), "web"), Backlog: fresh(mine("web", 7)...),
 			State: SchedulerState{Login: "dev"}, Now: t0.Add(time.Minute)}
@@ -61,13 +68,35 @@ func TestStandingOf(t *testing.T) {
 		}, 0, WaitTicket, nil},
 		{"the agent logged out", func(in *StandingFacts) { in.State.Down = map[string]error{"claude": down} }, 0, WaitAgent, down},
 		{"another agent logged out", func(in *StandingFacts) { in.State.Down = map[string]error{"codex": down} }, 0, NotWaiting, nil},
-		{"the last start failed", func(in *StandingFacts) { in.State.Waiting = map[string]error{"ship": offline} }, 0, WaitRetry, offline},
+		{"the last start failed", func(in *StandingFacts) { in.State.Waiting = map[string]StartFailure{"ship": lost} }, 0, WaitRetry, offline},
+		{"the last start failed, and used up the last ticket", func(in *StandingFacts) {
+			usedUp(in)
+			in.State.Waiting = map[string]StartFailure{"ship": lost}
+		}, 0, WaitRetry, offline},
+		{"another workflow's start failed", func(in *StandingFacts) { in.State.Waiting = map[string]StartFailure{"other": lost} }, 0, NotWaiting, nil},
+		{"a failed start used up the last ticket a while ago", usedUp, 0, WaitTicket, offline},
+		{"and the developer dispatched it since", func(in *StandingFacts) {
+			usedUp(in)
+			in.Sessions = []store.Session{{Repo: "acme/web", TicketNumber: 7, Origin: store.OriginFocus, State: "working"}}
+		}, 0, WaitTicket, nil},
+		{"and it left the backlog since", func(in *StandingFacts) {
+			usedUp(in)
+			in.Backlog.Tickets = nil
+		}, 0, WaitTicket, nil},
+		{"and there is another ticket", func(in *StandingFacts) {
+			usedUp(in)
+			in.Backlog = fresh(mine("web", 7, 8)...)
+		}, 0, NotWaiting, nil},
+		{"another project's lost ticket", func(in *StandingFacts) {
+			usedUp(in)
+			in.State.Lost = map[string]StartFailure{"api": lost}
+		}, 0, WaitTicket, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			in := facts()
 			c.change(&in)
 			got, ok := StandingOf(in)
-			if !ok || got.Workflow != "ship" || got.Limit != in.Project.Workflow.MaxSessions || got.Running != c.running || got.Wait != c.wait || got.Err != c.err {
+			if !ok || got.Workflow != "ship" || got.Limit != in.Project.Workflow.MaxSessions || got.Running != c.running || got.Wait != c.wait || cmp.Or(got.Err, got.Start.Err) != c.err {
 				t.Errorf("stands as %+v, %v; want %d running, wait %d, error %v", got, ok, c.running, c.wait, c.err)
 			}
 			if (got.Failed.ID != "") != (c.wait == WaitFailed) {
@@ -113,11 +142,14 @@ func TestSchedulerState(t *testing.T) {
 	f.driver.status = readyClaude
 	f.tracker.err = errors.New("no network")
 	f.passes(1)
-	if st := f.s.State(); st.Down["claude"] != nil || st.Waiting["ship"] == nil {
+	st := f.s.State()
+	failure, waits := st.Waiting["ship"]
+	if st.Down["claude"] != nil || !waits || failure.Project != "demo" || failure.Ticket.Number != 1 || failure.Err == nil || st.Lost["demo"] != failure {
 		t.Errorf("after a failed start: %+v", st)
 	}
 	f.clock.Advance(SchedulerRetry)
-	if st := f.s.State(); st.Waiting["ship"] != nil {
+	st = f.s.State()
+	if _, waits := st.Waiting["ship"]; waits || st.Lost["demo"] != failure {
 		t.Errorf("after the wait: %+v", st)
 	}
 }

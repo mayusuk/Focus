@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -84,6 +85,9 @@ type Scheduler struct {
 	// and waiting those that wait after a failed one.
 	starting map[string]string
 	waiting  map[string]hold
+	// lost is each project's last start that failed without a session, by the
+	// project's name.
+	lost map[string]StartFailure
 	// down are the agents that couldn't run when last tried.
 	down map[string]hold
 	// quit is closed by Stop.
@@ -99,7 +103,7 @@ type Scheduler struct {
 // failure behind it.
 type hold struct {
 	until time.Time
-	why   error
+	why   StartFailure
 }
 
 func (s *Scheduler) now() time.Time {
@@ -195,6 +199,7 @@ func (s *Scheduler) init() {
 	if s.quit == nil {
 		s.quit = make(chan struct{})
 		s.starting, s.waiting, s.down = map[string]string{}, map[string]hold{}, map[string]hold{}
+		s.lost = map[string]StartFailure{}
 	}
 }
 
@@ -202,11 +207,12 @@ func (s *Scheduler) init() {
 func (s *Scheduler) State() SchedulerState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := SchedulerState{Login: s.login, LoginErr: s.loginErr, Down: map[string]error{}, Waiting: map[string]error{}}
+	out := SchedulerState{Login: s.login, LoginErr: s.loginErr, Down: map[string]error{},
+		Waiting: map[string]StartFailure{}, Lost: maps.Clone(s.lost)}
 	// An agent stays down until a start on it gets past its check: nothing
 	// else says that it can run again.
 	for name, h := range s.down {
-		out.Down[name] = h.why
+		out.Down[name] = h.why.Err
 	}
 	now := s.now()
 	for wf, h := range s.waiting {
@@ -295,7 +301,7 @@ func (s *Scheduler) begin(ctx context.Context, req DispatchRequest) {
 		go s.cancelAfterGrace(ctx, run, cancel)
 
 		out, err := s.Dispatch(run, req)
-		s.ended(workflow, agent, err)
+		s.ended(req, out, err)
 		if s.Started != nil {
 			s.Started(WorkflowStart{Project: req.Project.Name, Workflow: workflow, Ticket: req.Ticket, Dispatched: out, Err: err})
 		}
@@ -318,12 +324,14 @@ func (s *Scheduler) cancelAfterGrace(ctx, run context.Context, cancel context.Ca
 	}
 }
 
-// ended records how a start of workflow on agent ended.
-func (s *Scheduler) ended(workflow, agent string, err error) {
+// ended records how the start of req ended.
+func (s *Scheduler) ended(req DispatchRequest, out Dispatched, err error) {
+	workflow, agent := req.Project.Workflow.Name, projectAgent(req.Project)
+	failure := StartFailure{Project: req.Project.Name, Ticket: req.Ticket, Err: err}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.starting, workflow)
-	retry := hold{until: s.now().Add(SchedulerRetry), why: err}
+	retry := hold{until: s.now().Add(SchedulerRetry), why: failure}
 	var check *agentCheckError
 	var unavailable *AgentUnavailableError
 	switch {
@@ -337,6 +345,9 @@ func (s *Scheduler) ended(workflow, agent string, err error) {
 		// Without the wait, a fault such as no network would use up a ticket
 		// at every pass.
 		s.waiting[workflow] = retry
+		if out.Session.ID == "" {
+			s.lost[req.Project.Name] = failure
+		}
 	}
 	delete(s.down, agent)
 }

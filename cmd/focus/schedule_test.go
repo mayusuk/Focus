@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -18,6 +19,7 @@ import (
 	"github.com/mayusuk/focus/internal/ghcli"
 	"github.com/mayusuk/focus/internal/host"
 	"github.com/mayusuk/focus/internal/store"
+	"github.com/mayusuk/focus/internal/tracker"
 	"github.com/mayusuk/focus/internal/tui"
 )
 
@@ -234,6 +236,60 @@ func TestTUIStartsTheDevelopersTicket(t *testing.T) {
 			t.Errorf("after the TUI quit: sessions %v, %d agents started", got, w.host.count())
 		}
 	})
+}
+
+// TestFailedStartIsLogged: a ticket that can't be read once is used up without
+// a session, so focus.log keeps it with the reason, and the header's facts do
+// too.
+func TestFailedStartIsLogged(t *testing.T) {
+	w := newWorkflowApp(t)
+	gh := w.a.gh
+	w.a.gh = ghcli.RunnerFunc(func(ctx context.Context, args []string) (ghcli.Result, error) {
+		if strings.HasPrefix(strings.Join(args, " "), "issue view") {
+			return ghcli.Result{ExitCode: 1, Stderr: []byte("HTTP 502")}, nil
+		}
+		return gh.Run(ctx, args)
+	})
+	w.write(true, "")
+	w.run(func(bg *background, _ func()) {
+		waitUntil(t, "the start to fail", func() bool { return len(w.fake.opts.WorkflowStarts()) > 0 })
+		if got := w.sessions(w.fake.opts.Store); len(got) != 0 {
+			t.Errorf("sessions %v, want none", got)
+		}
+		if f := bg.starts.State().Lost["api"]; f.Ticket.Number != 4 || f.Err == nil {
+			t.Errorf("the header is told of %+v", f)
+		}
+	})
+	log, err := os.ReadFile(w.paths.Log())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(log), "ship couldn't start acme/api#4 in api: ") || !strings.Contains(string(log), "HTTP 502") {
+		t.Errorf("focus.log doesn't have the failed start:\n%s", log)
+	}
+}
+
+// TestTellLogsWhatWentWrong: every failure and warning of a start goes to
+// focus.log, but not a ticket the developer dispatched first.
+func TestTellLogsWhatWentWrong(t *testing.T) {
+	var logged []string
+	w := &workflowStarts{report: func(err error) { logged = append(logged, err.Error()) }}
+	start := func(err error, warnings ...string) core.WorkflowStart {
+		return core.WorkflowStart{Project: "api", Workflow: "ship", Ticket: tracker.TicketID{Repo: "acme/api", Number: 4}, Err: err,
+			Dispatched: core.Dispatched{Warnings: warnings}}
+	}
+	for _, s := range []core.WorkflowStart{start(nil), start(fmt.Errorf("%w (s1)", core.ErrHasSession)), start(core.ErrTaken),
+		start(errors.New("disk full")), start(nil, "fetch failed", "old base")} {
+		w.tell(s)
+	}
+	want := []string{"ship couldn't start acme/api#4 in api: disk full", "ship, starting acme/api#4 in api: fetch failed",
+		"ship, starting acme/api#4 in api: old base"}
+	if !slices.Equal(logged, want) {
+		t.Errorf("logged %q, want %q", logged, want)
+	}
+	if got := w.Take(); len(got) != 5 {
+		t.Errorf("the TUI is told of %d starts, want 5", len(got))
+	}
 }
 
 // TestTimePassStartsTheNext: with no refresh, no kick and no key, the poller's

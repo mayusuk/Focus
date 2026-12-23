@@ -20,10 +20,15 @@ type startWatch struct {
 	// take is Options.WorkflowStarts.
 	take            func() []core.WorkflowStart
 	started, failed []core.WorkflowStart
-	// said is each workflow's last failure since a start of its worked. An
-	// agent that is logged out fails again every minute, and is news once.
-	said map[string]string
+	// said is the last failure of each workflow in each project since a start
+	// there worked. An agent that is logged out fails again every minute, and
+	// is news once. Projects that share a workflow can differ in their agents,
+	// and so in their failures.
+	said map[startPlace]string
 }
+
+// startPlace is a workflow in one of its projects.
+type startPlace struct{ workflow, project string }
 
 // read takes in the starts that ended since the last time.
 func (w *startWatch) read() {
@@ -31,17 +36,18 @@ func (w *startWatch) read() {
 		return
 	}
 	for _, s := range w.take() {
+		place := startPlace{s.Workflow, s.Project}
 		switch {
 		case s.Err == nil:
-			delete(w.said, s.Workflow)
+			delete(w.said, place)
 			w.started = append(w.started, s)
 		case errors.Is(s.Err, core.ErrHasSession), errors.Is(s.Err, core.ErrTaken):
 			// The developer dispatched the ticket first, so nothing failed.
-		case w.said[s.Workflow] != s.Err.Error():
+		case w.said[place] != s.Err.Error():
 			if w.said == nil {
-				w.said = map[string]string{}
+				w.said = map[startPlace]string{}
 			}
-			w.said[s.Workflow] = s.Err.Error()
+			w.said[place] = s.Err.Error()
 			w.failed = append(w.failed, s)
 		}
 	}
@@ -61,20 +67,38 @@ func (m *Model) announceStarted() {
 		if len(fs) > 1 {
 			text = fmt.Sprintf("%d workflow starts failed. The last: %s", len(fs), text)
 		}
-		m.Fail(withWarnings(text, last.Dispatched.Warnings))
+		m.Fail(withStartWarnings(text, fs))
 		return
 	}
 	ss := w.started
 	w.started = nil
 	if len(ss) == 1 {
-		m.Inform(withWarnings(fmt.Sprintf("%s started %s", oneLine(ss[0].Workflow), startedTicket(ss[0])), ss[0].Dispatched.Warnings))
+		m.Inform(withStartWarnings(fmt.Sprintf("%s started %s", oneLine(ss[0].Workflow), startedTicket(ss[0])), ss))
 		return
 	}
 	names := make([]string, len(ss))
 	for i, s := range ss {
 		names[i] = oneLine(s.Workflow) + " " + startedTicket(s)
 	}
-	m.Inform(fmt.Sprintf("Workflows started %d sessions: %s", len(ss), strings.Join(names, ", ")))
+	m.Inform(withStartWarnings(fmt.Sprintf("Workflows started %d sessions: %s", len(ss), strings.Join(names, ", ")), ss))
+}
+
+// withStartWarnings is text followed by the problems the starts ss carried on
+// past, each with its ticket when there are several starts.
+func withStartWarnings(text string, ss []core.WorkflowStart) string {
+	var warnings []string
+	for _, s := range ss {
+		for _, w := range s.Dispatched.Warnings {
+			if len(ss) > 1 {
+				w = startedTicket(s) + ": " + w
+			}
+			warnings = append(warnings, oneLine(w))
+		}
+	}
+	if len(warnings) > 0 {
+		text = strings.TrimRight(text, ". ") + "."
+	}
+	return withWarnings(text, warnings)
 }
 
 // startedTicket names a start's ticket and project: "#12 in api".
@@ -117,6 +141,10 @@ func (v *ProjectView) standingText() string {
 	case core.NotWaiting:
 		return styles.muted.Render(name + " starts your tickets" + running)
 	case core.WaitTicket:
+		if st.Start.Err != nil {
+			why = "no ticket of yours left, and " + startFailure(st.Start, p.Name)
+			break
+		}
 		// Nothing is wrong, so it isn't lit.
 		if st.Running == 0 {
 			running = ""
@@ -143,10 +171,21 @@ func (v *ProjectView) standingText() string {
 	case core.WaitAgent:
 		why = oneLine(core.AgentProblem(st.Err))
 	case core.WaitRetry:
-		why = "the last start failed, and it tries again within a minute"
+		// Its next start may be of another ticket, so this promises none.
+		why = startFailure(st.Start, p.Name)
 	}
 	if st.Running == 0 {
 		running = ""
 	}
 	return styles.blocked.Render(name + " waits: " + why + running)
+}
+
+// startFailure says which start failed and why, and in which project unless
+// that is the one shown.
+func startFailure(f core.StartFailure, shown string) string {
+	where := fmt.Sprintf("#%d", f.Ticket.Number)
+	if f.Project != shown {
+		where += " in " + oneLine(f.Project)
+	}
+	return where + " couldn't start: " + oneLine(f.Err.Error())
 }
