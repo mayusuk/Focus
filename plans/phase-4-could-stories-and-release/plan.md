@@ -118,6 +118,11 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **At most one start per agent is under way,** so workflows that share an agent start one after another, in later passes. Otherwise each would check an agent that just became unavailable, and each would report it. The cost is that a slow start, of up to 2 minutes, holds up the other workflows on its agent.
     - **At most one start per workflow and pass,** so a limit of 2 fills over two passes. Projects that share a workflow go in the config's order.
     - **When Focus closes, a start under way has 4 seconds to finish,** and is then cancelled. `Stop` returns within 5 seconds, whatever happens. A start cancelled before it had a worktree is a Failed session too.
+22. **What the TUI says of workflow starts (`workflow-starts-ui`).** These came up while building `cmd/focus/schedule.go` and `internal/tui/started.go`.
+    - **At 80 columns the header has no room for how a workflow stands,** so the text then goes on lines of its own, right under the header.
+    - **A failure that repeats is said once,** until it changes or a start works. An agent that is logged out fails again every minute; the header goes on saying so.
+    - **The first reason that applies shows:** the limit is reached, a Failed session holds the slot, the login can't be read, the backlog is stale, no ticket is left, the agent can't run, the last start failed.
+    - **Nothing starts until the Projects view has read a config,** and a pass asks for the projects again after it has read the login, so a workflow turned off meanwhile starts nothing.
 
 ## Left out
 
