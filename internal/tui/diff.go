@@ -153,8 +153,9 @@ type DiffView struct {
 	openPath  string
 	openHunks []diff.Hunk
 	openErr   error
-	// sending is the check being sent, empty when none is.
-	sending string
+	// sending is the check being sent, empty when none is, and sendingID the
+	// session it goes to, which may not be the one shown.
+	sending, sendingID string
 	// editing is set from when e opens an editor until it has exited.
 	editing bool
 	// checking is the press of e that waits for git before its editor opens
@@ -711,7 +712,7 @@ func (v *DiffView) sendCheck(m *Model) tea.Cmd {
 		m.Inform(fmt.Sprintf("Check %s is being sent already", v.sending))
 		return nil
 	}
-	v.sending = name
+	v.sending, v.sendingID = name, v.session.ID
 	// An editor still to open would open writable: the session is Working
 	// only once the check's log is read and sent.
 	v.checking = nil
@@ -728,7 +729,7 @@ func (v *DiffView) sendCheck(m *Model) tea.Cmd {
 // checkSent takes in what sending a check did: on success, back to the
 // Project view, where the session shows Working.
 func (v *DiffView) checkSent(m *Model, msg checkSent) tea.Cmd {
-	v.sending = ""
+	v.sending, v.sendingID = "", ""
 	if errors.Is(msg.err, codehost.ErrLogNotReady) {
 		// The whole error repeats its prefix before the advice, so the
 		// status line would cut the advice off.

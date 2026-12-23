@@ -686,23 +686,32 @@ func TestEditFileDropped(t *testing.T) {
 	}
 }
 
-// TestEditFileDroppedBySend: S while git is asked drops the editor, though
-// the session isn't Working until the check's log has been read and sent.
-func TestEditFileDroppedBySend(t *testing.T) {
-	f := newEditFixture(t, reviewPR(), "vim", "")
+// beginHoldingSend is begin, with a failed check's sending held until the
+// function it returns is called. It then fails with err, unless that is nil.
+func (f *editFixture) beginHoldingSend(err error) (finish func()) {
+	f.t.Helper()
 	opts := f.options()
 	opts.Editor = func() string { return f.editor }
-	sending := make(chan struct{})
+	gate := make(chan struct{})
 	send := opts.SendFailedCheck
 	opts.SendFailedCheck = func(ctx context.Context, id, check string) (store.Session, error) {
-		<-sending
+		<-gate
+		if err != nil {
+			return store.Session{}, err
+		}
 		return send(ctx, id, check)
 	}
 	f.start(opts, 160, 40)
 	f.diffFixture.open(3)
 	f.waitIdle()
-	answer := f.holdAhead()
-	f.p.keys("e", "tab", "tab")
+	return func() { close(gate) }
+}
+
+// sendFailed goes from the file list to the checks and presses S on the
+// failed one.
+func (f *editFixture) sendFailed() {
+	f.t.Helper()
+	f.p.keys("tab", "tab")
 	f.p.look(func(m *Model) {
 		for i, r := range f.dv.checks.Rows() {
 			if c, ok := r.(checkRow); ok && c.c.Result() == codehost.Failed {
@@ -711,6 +720,89 @@ func TestEditFileDroppedBySend(t *testing.T) {
 		}
 	})
 	f.p.keys("S")
+}
+
+// TestEditFileDuringSend: e after S opens nothing until the check has been
+// sent, since the store doesn't say Working yet. Afterwards the file opens
+// read-only, or writable when the check couldn't be sent.
+func TestEditFileDuringSend(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// err is why the check isn't sent; nil when it is.
+		err error
+		// reopen leaves the diff and opens it again before e.
+		reopen, readOnly bool
+	}{
+		{name: "sent", readOnly: true},
+		{name: "sent, the diff opened again", reopen: true, readOnly: true},
+		{name: "not sent", err: errors.New("no log")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newEditFixture(t, reviewPR(), "vim", "")
+			finish := f.beginHoldingSend(tc.err)
+			f.sendFailed()
+			f.p.keys("tab")
+			if tc.reopen {
+				f.p.keys("q", "D")
+				f.waitFiles(3)
+				f.waitIdle()
+			}
+			f.p.keys("e")
+			f.p.look(func(m *Model) {
+				if f.dv.editing || f.dv.checking != nil {
+					t.Error("an editor is opening")
+				}
+			})
+			if msg, failure := f.message(); msg != "Not opened: check test is being sent to Claude Code" || failure {
+				t.Errorf("the message is %q, want why nothing opened", msg)
+			}
+
+			finish()
+			f.p.waitFor(5*time.Second, "the check to be sent", func(m *Model) bool { return f.dv.sending == "" })
+			if tc.err == nil {
+				f.p.waitFor(5*time.Second, "the Project view after S", func(m *Model) bool { return m.Current().ID() == Project })
+				f.p.keys("D")
+				f.waitFiles(3)
+				f.waitIdle()
+			}
+			f.edit()
+			got := f.opened()
+			if len(got) != 1 || strings.HasPrefix(got[0], "-R ") != tc.readOnly {
+				t.Errorf("the editor got %q, want one file, read-only %v", got, tc.readOnly)
+			}
+		})
+	}
+}
+
+// TestEditFileDuringOtherSend: a check being sent to another session's agent
+// doesn't keep e from opening this session's file.
+func TestEditFileDuringOtherSend(t *testing.T) {
+	f := newEditFixture(t, reviewPR(), "vim", "")
+	finish := f.beginHoldingSend(nil)
+	defer finish()
+	f.sendFailed()
+	f.p.look(func(m *Model) {
+		if f.dv.sending == "" {
+			t.Error("no check is being sent")
+		}
+		// As when S was pressed on another session's diff.
+		f.dv.sendingID = "s19"
+	})
+	f.p.keys("tab")
+	f.edit()
+	if got := f.opened(); len(got) != 1 || strings.HasPrefix(got[0], "-R ") {
+		t.Errorf("the editor got %q, want one writable file", got)
+	}
+}
+
+// TestEditFileDroppedBySend: S while git is asked drops the editor, though
+// the session isn't Working until the check's log has been read and sent.
+func TestEditFileDroppedBySend(t *testing.T) {
+	f := newEditFixture(t, reviewPR(), "vim", "")
+	finish := f.beginHoldingSend(nil)
+	answer := f.holdAhead()
+	f.p.keys("e")
+	f.sendFailed()
 	f.p.look(func(m *Model) {
 		if f.dv.sending == "" || f.dv.checking != nil {
 			t.Errorf("sending %q, still to open %v; want the check being sent and no editor", f.dv.sending, f.dv.checking)
@@ -723,7 +815,7 @@ func TestEditFileDroppedBySend(t *testing.T) {
 		f.src.set(func(s *fakeSource) { n = len(s.aheadOf) })
 		return n >= 2
 	})
-	close(sending)
+	finish()
 	f.p.waitFor(5*time.Second, "the Project view after S", func(m *Model) bool { return m.Current().ID() == Project })
 	if got := f.opened(); len(got) != 0 {
 		t.Errorf("the editor opened %q, want none", got)

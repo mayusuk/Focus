@@ -88,6 +88,11 @@ func (v *DiffView) editFile(m *Model) tea.Cmd {
 	case f.Binary:
 		m.Fail(name + " is a binary file, so there are no lines to edit")
 		return nil
+	case v.sending != "" && v.sendingID == v.SessionID():
+		// The store says Working only once the check's log is read and
+		// sent, so the file would open writable just before the agent's turn.
+		m.Inform(fmt.Sprintf("Not opened: check %s is being sent to %s", v.sending, agentName(v.session)))
+		return nil
 	}
 	req := &editRequest{id: v.SessionID(), f: f, row: row, mode: v.showing(), number: v.prd.number, head: v.prd.head}
 	if req.mode != prMode || v.movedOn(req) {
