@@ -536,6 +536,25 @@ func TestDoctorConfig(t *testing.T) {
 			t.Error("a scope row with no config")
 		}
 	})
+	t.Run("keymap", func(t *testing.T) {
+		const file = "/home/keymap.toml"
+		for _, tc := range []struct {
+			k      KeymapCheck
+			status CheckStatus
+			detail string
+			fix    string
+		}{
+			{KeymapCheck{File: file}, CheckOK, "no /home/keymap.toml, so every key is the default one", ""},
+			{KeymapCheck{File: file, Found: true, Changed: 1}, CheckOK, "/home/keymap.toml loads, with the keys of 1 action changed", ""},
+			{KeymapCheck{File: file, Found: true}, CheckOK, "with the keys of 0 actions changed", ""},
+			{KeymapCheck{File: file, Found: true, Problems: config.Problems{{File: file, Message: `[diff] "x": no`, Fix: "do"}}},
+				CheckWarning, `/home/keymap.toml: [diff] "x": no`, "do"},
+		} {
+			d := doctor{cfg: DoctorConfig{Keymap: &tc.k}}
+			d.keymap()
+			wantRow(t, row(t, d.checks, CheckKeymap), tc.status, tc.detail, tc.fix)
+		}
+	})
 	t.Run("other error", func(t *testing.T) {
 		f := healthyFake(t)
 		f.cfg = nil

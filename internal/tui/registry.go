@@ -11,7 +11,7 @@ import (
 )
 
 // ViewID names a view. It is also the scope of the key bindings that hold
-// only in that view, as a section of keymap.toml will be (plan.md,
+// only in that view, as a section of keymap.toml is (sectionScopes; plan.md,
 // Configuration).
 type ViewID string
 
@@ -33,7 +33,7 @@ const global ViewID = ""
 // isOverlay reports whether v is the scope of an overlay. An overlay takes
 // every key while it is open, so only the actions that name its scope work
 // there: those of every view don't.
-func (v ViewID) isOverlay() bool { return v == Picker }
+func (v ViewID) isOverlay() bool { return v == Picker || v == helpScope }
 
 // where names scope v in an error.
 func (v ViewID) where() string {
@@ -47,8 +47,8 @@ func (v ViewID) where() string {
 }
 
 // Action is one thing the developer can do, reached by its keys and by its
-// name on the command line (FR-025, FR-026). Keys are data, so Phase 4's
-// keymap.toml can rebind them and its help overlay can list them.
+// name on the command line (FR-025, FR-026). Keys are data, so
+// keymap.toml can rebind them (withKeymap) and a help overlay can list them.
 type Action struct {
 	// Name is what the command line runs, in lower case with hyphens, as in
 	// plan.md's keymap: "jump-next-blocked", "mark-done".
@@ -112,10 +112,53 @@ func (a *Action) keyScopes() []ViewID {
 type Registry struct {
 	actions []*Action
 	byName  map[string]*Action
-	// keys maps a scope's key sequences to their actions, and prefixes
-	// holds every sequence that starts a longer one ("g" for "g g").
-	keys     map[ViewID]map[string]*Action
-	prefixes map[ViewID]map[string]bool
+	// scopes are the keys bound in each scope.
+	scopes map[ViewID]*keyTable
+	// inherited are the keys of every view as they hold in one view, where
+	// keymap.toml may have changed some; a view not in it has them all.
+	inherited map[ViewID]*keyTable
+}
+
+// keyTable is the keys bound in one place.
+type keyTable struct {
+	// actions maps the key sequences to their actions, and prefixes holds
+	// every sequence that starts a longer one ("g" for "g g").
+	actions  map[string]*Action
+	prefixes map[string]bool
+	// keys are each action's keys by its name, in the order they were bound.
+	keys map[string][]string
+}
+
+func newKeyTable() *keyTable {
+	return &keyTable{actions: map[string]*Action{}, prefixes: map[string]bool{}, keys: map[string][]string{}}
+}
+
+func (t *keyTable) add(key string, a *Action) {
+	t.actions[key] = a
+	t.keys[a.Name] = append(t.keys[a.Name], key)
+	strokes := strings.Fields(key)
+	for i := 1; i < len(strokes); i++ {
+		t.prefixes[strings.Join(strokes[:i], " ")] = true
+	}
+}
+
+// lookup is Registry.Lookup in this table alone; a nil one has no keys.
+func (t *keyTable) lookup(keys string) (a *Action, more bool) {
+	if t == nil {
+		return nil, false
+	}
+	if a, ok := t.actions[keys]; ok {
+		return a, false
+	}
+	return nil, t.prefixes[keys]
+}
+
+// everyView is the table of the keys of every view, as they hold in view v.
+func (r *Registry) everyView(v ViewID) *keyTable {
+	if t, ok := r.inherited[v]; ok {
+		return t
+	}
+	return r.scopes[global]
 }
 
 var actionName = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
@@ -126,9 +169,8 @@ var actionName = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 // starts another in its scope, since the longer one could never be typed.
 func NewRegistry(actions ...Action) (*Registry, error) {
 	r := &Registry{
-		byName:   map[string]*Action{},
-		keys:     map[ViewID]map[string]*Action{},
-		prefixes: map[ViewID]map[string]bool{},
+		byName: map[string]*Action{},
+		scopes: map[ViewID]*keyTable{},
 	}
 	for i := range actions {
 		a := actions[i]
@@ -179,27 +221,25 @@ func NewRegistry(actions ...Action) (*Registry, error) {
 
 func (r *Registry) bind(scope ViewID, key string, a *Action) error {
 	where := scope.where()
-	keys := r.keys[scope]
-	if keys == nil {
-		keys = map[string]*Action{}
-		r.keys[scope] = keys
-		r.prefixes[scope] = map[string]bool{}
+	t := r.scopes[scope]
+	if t == nil {
+		t = newKeyTable()
+		r.scopes[scope] = t
 	}
-	if other, ok := keys[key]; ok {
+	if other, ok := t.actions[key]; ok {
 		return fmt.Errorf("tui: key %q in %s is bound to both %q and %q", key, where, other.Name, a.Name)
 	}
-	if r.prefixes[scope][key] {
+	if t.prefixes[key] {
 		return fmt.Errorf("tui: key %q of %q in %s starts a longer key there", key, a.Name, where)
 	}
 	strokes := strings.Fields(key)
 	for i := 1; i < len(strokes); i++ {
 		prefix := strings.Join(strokes[:i], " ")
-		if other, ok := keys[prefix]; ok {
+		if other, ok := t.actions[prefix]; ok {
 			return fmt.Errorf("tui: key %q of %q in %s starts with %q, bound to %q", key, a.Name, where, prefix, other.Name)
 		}
-		r.prefixes[scope][prefix] = true
 	}
-	keys[key] = a
+	t.add(key, a)
 	return nil
 }
 
@@ -231,34 +271,41 @@ func (r *Registry) Action(name string) (*Action, bool) {
 //
 // An overlay's scope stands alone: a key it doesn't bind does nothing there.
 func (r *Registry) Lookup(v ViewID, keys string) (a *Action, more bool) {
-	if a, more := r.lookupIn(v, keys); a != nil || more || v.isOverlay() {
+	if a, more := r.scopes[v].lookup(keys); a != nil || more || v.isOverlay() {
 		return a, more
 	}
-	return r.lookupIn(global, keys)
-}
-
-// lookupIn is Lookup among the keys bound in scope alone.
-func (r *Registry) lookupIn(scope ViewID, keys string) (a *Action, more bool) {
-	if a, ok := r.keys[scope][keys]; ok {
-		return a, false
-	}
-	return nil, r.prefixes[scope][keys]
+	return r.everyView(v).lookup(keys)
 }
 
 // Key returns the key that reaches the named action in v, a view or an
-// overlay's scope: the first of its keys that isn't taken there by a view's
-// own binding. It returns false when none reaches it there.
+// overlay's scope: the first of KeysIn. It returns false when none does.
 func (r *Registry) Key(v ViewID, name string) (string, bool) {
-	a, ok := r.byName[name]
-	if !ok || !a.WorksIn(v) {
+	keys := r.KeysIn(v, name)
+	if len(keys) == 0 {
 		return "", false
 	}
-	for _, key := range a.Keys {
-		if got, _ := r.Lookup(v, key); got == a {
-			return key, true
+	return keys[0], true
+}
+
+// KeysIn returns every key that reaches the named action in v, a view or an
+// overlay's scope, leaving out those that a view's own binding takes there.
+func (r *Registry) KeysIn(v ViewID, name string) []string {
+	a, ok := r.byName[name]
+	if !ok || !a.WorksIn(v) {
+		return nil
+	}
+	var out []string
+	for _, t := range []*keyTable{r.scopes[v], r.everyView(v)} {
+		if t == nil {
+			continue
+		}
+		for _, key := range t.keys[name] {
+			if got, _ := r.Lookup(v, key); got == a && !slices.Contains(out, key) {
+				out = append(out, key)
+			}
 		}
 	}
-	return "", false
+	return out
 }
 
 // Names returns the names of the actions that work in view v, sorted, for

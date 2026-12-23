@@ -21,6 +21,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/store"
 )
@@ -78,6 +79,10 @@ type Options struct {
 	PID int
 	// FocusReportWait overrides FocusReportWait; zero takes the default.
 	FocusReportWait time.Duration
+	// Keymap is keymap.toml, whose keys take the place of the default ones.
+	// With any problem in it the default keys hold, and the views that are
+	// KeymapShowers say what is wrong. Nil gives the default keys.
+	Keymap *config.Keymap
 	// rebind, when set, changes an action's default keys before they are
 	// bound.
 	rebind func(a *Action)
@@ -85,7 +90,12 @@ type Options struct {
 
 // Model is the TUI's Bubble Tea model.
 type Model struct {
-	reg   *Registry
+	reg *Registry
+	// keymapChanged is how many actions Options.Keymap put on other keys,
+	// and keymapProblems why it changed none.
+	keymapChanged  int
+	keymapProblems config.Problems
+
 	st    *store.Store
 	views map[ViewID]View
 	// keyAction is Options.KeyAction.
@@ -206,6 +216,14 @@ func New(opts Options) (*Model, error) {
 		return nil, err
 	}
 	m.reg = reg
+	if opts.Keymap != nil {
+		m.reg, m.keymapChanged, m.keymapProblems = withKeymap(reg, m.order, opts.Keymap)
+		for _, v := range views {
+			if s, ok := v.(KeymapShower); ok {
+				s.ShowKeymapProblems(m.keymapProblems)
+			}
+		}
+	}
 	for _, v := range views {
 		if n, ok := v.(KeyNamer); ok {
 			n.SetKeys(m.keys())

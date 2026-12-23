@@ -54,6 +54,30 @@ Focus runs Claude Code and Codex on GitHub issues, on macOS, and notifies you wh
 
 6. Run `focus`. Enter opens a project; in its backlog, `d` then Enter dispatches a ticket to the project's agent in a new worktree; before Enter, `h` and `l` choose Claude Code or Codex, and `j` then `h` and `l` its model. In a project with several repos, `j` again reaches them: `h` and `l` move, and Space chooses or drops one, for a session in each. Those sessions share one row: Enter opens it to them and `h` closes it, and since their pull requests don't close the ticket, you close it once all have merged. `b` jumps to the next session that needs you, Enter peeks at it, `r` replies, `y` and `n` approve and deny, `a` attaches (two quick Ctrl-C or Ctrl-] come back), `D` shows the diff, and `q` on the Projects view quits. `s` stops a session, and `u` resumes a Stopped or Failed one with its earlier conversation, also after the Mac restarted, with a prompt if you type one. `m` marks a session done and offers to clean up its worktree and branch, as `c` does later; `A` archives a session, which then shows on the Archived page (Tab), where `A` brings it back; `X` removes a session with its worktree and branch. None of them deletes uncommitted work, and Focus asks before it deletes a branch with unpushed commits. Sessions keep running when Focus is closed.
 
+### Change the keys
+
+Put a file `keymap.toml` beside `config.toml`, with only the keys you want to change. Focus reads it when it starts.
+
+```toml
+[project]                   # the Project view and its peek panel; [peek] means the same
+"x"         = "attach"      # x attaches, and a does nothing
+"g d"       = "diff"        # g, then d
+"ctrl-r"    = "refresh"
+"X"         = ""            # turns a key off
+
+[attached]                  # while you are attached to a session
+detach_key       = "ctrl-o" # beside two quick Ctrl-C, which always return to Focus
+detach_window_ms = 400      # how quick they must be
+```
+
+- The sections are `[global]` for every view, `[projects]`, `[project]`, `[diff]`, `[picker]` for the dispatch picker, `[help]` and `[attached]`. A view's own key wins over the same key in `[global]`.
+- The names are the command line's: press `:` in a view, then Tab, to list them. The picker's are `picker-start`, `picker-cancel`, `picker-next-field`, `picker-prev-field`, `picker-next-choice`, `picker-prev-choice`, `picker-toggle-repo` and `picker-type`.
+- An action you name in a section has only the keys you give it there. A key you give to one action is taken from the one that had it.
+- Keys are written `x`, `X`, `enter`, `space`, `up`, `f5`, `ctrl-w`, `alt-x`, `shift-tab` or, one after another, `g g`.
+- The command line must keep a key in every view. While you type, Esc, Enter, Tab and Ctrl-C can't be changed.
+
+With any mistake in the file, Focus starts on the default keys and lists what to fix on the Projects view, as `focus doctor` does. `[attached]` in `config.toml` still works, but `keymap.toml` wins.
+
 Set `FOCUS_HOME` to a folder of its own to try Focus without touching any other Focus state.
 
 ## The interaction prototype
