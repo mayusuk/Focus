@@ -251,7 +251,6 @@ func outsideGone(was store.OutsideSession, all, here []store.OutsideSession) (ne
 			return outsideKey(o), ""
 		}
 	}
-	name := startSentence(outsideAgent(was)) + " " + core.OutsideWhere(was)
 	for _, o := range all {
 		if outsideKey(o) != outsideKey(was) && !sameProcess(was, o) {
 			continue
@@ -261,7 +260,8 @@ func outsideGone(was store.OutsideSession, all, here []store.OutsideSession) (ne
 		}
 		return "", startSentence(outsideAgent(o)) + " is now in project " + oneLine(o.Project)
 	}
-	return "", name + ", ended"
+	// The end comes first: the status line cuts a long folder short.
+	return "", startSentence(outsideAgent(was)) + " ended: it ran " + core.OutsideWhere(was)
 }
 
 func hasOutside(sessions []store.OutsideSession, key string) bool {

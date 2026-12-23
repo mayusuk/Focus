@@ -604,7 +604,7 @@ func TestOutsideEndsWhileTheListIsOpen(t *testing.T) {
 		if r.m.Overlay() != nil || r.project.linker != nil || r.m.Mode() != Normal {
 			t.Errorf("%v: overlay %v, mode %v", keys, r.m.Overlay(), r.m.Mode())
 		}
-		if want := "The Claude Code session in iTerm2 (ttys003), in /src/api-docs, ended"; r.said() != want {
+		if want := "The Claude Code session ended: it ran in iTerm2 (ttys003), in /src/api-docs"; r.said() != want {
 			t.Errorf("%v: message %q, want %q", keys, r.said(), want)
 		}
 	}
@@ -636,7 +636,7 @@ func TestOutsideEndsWhileTheListIsOpen(t *testing.T) {
 // selection as for a removed session, and says so; one that goes elsewhere says
 // where, and one that starts over with /clear keeps the panel.
 func TestOutsideEnds(t *testing.T) {
-	const ended = "The Claude Code session in iTerm2 (ttys003), in /src/api-docs, ended"
+	const ended = "The Claude Code session ended: it ran in iTerm2 (ttys003), in /src/api-docs"
 	for _, open := range []bool{false, true} {
 		r, st := outsideRouter(t, nil, askOutside, workOutside)
 		r.on(workKey)
@@ -689,8 +689,29 @@ func TestOutsideEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.load()
-	if want := "The Codex session in iTerm2 (ttys006), in ~/notes, ended"; r.said() != want || r.selectedKey() != otherKey || r.projects.peekOpen {
+	if want := "The Codex session ended: it ran in iTerm2 (ttys006), in ~/notes"; r.said() != want || r.selectedKey() != otherKey || r.projects.peekOpen {
 		t.Errorf("message %q on %s, the panel open: %v", r.said(), r.selectedKey(), r.projects.peekOpen)
+	}
+}
+
+// TestOutsideEndShowsInTheStatusLine: the status line cuts a long message
+// short, and still says that the session ended, however deep its folder is.
+func TestOutsideEndShowsInTheStatusLine(t *testing.T) {
+	deep := workOutside
+	deep.worktree = "/src/" + strings.Repeat("a-long-folder/", 12) + "api"
+	deep.checkout = deep.worktree
+	for _, width := range []int{80, 200} {
+		r, st := outsideRouter(t, nil, askOutside, deep)
+		r.m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+		r.on(workKey)
+		if err := st.DeleteOutside(ctx, "claude", "work"); err != nil {
+			t.Fatal(err)
+		}
+		r.load()
+		line := ansi.Strip(r.m.renderStatus())
+		if !strings.Contains(line, "The Claude Code session ended") || !strings.Contains(line, "…") {
+			t.Errorf("%d columns: the status line is %q", width, line)
+		}
 	}
 }
 
