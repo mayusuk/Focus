@@ -26,5 +26,5 @@
 │                                                   ││                                                                                                         │
 │                                                   ││                                                                                                         │
 ╰───────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-Enter open file  j down  k up  ] next hunk  [ previous hunk  Tab files, hunks, checks  w PR or worktree  S send failed check  R reload  q back  ? help
+Enter open file  j down  k up  ] next hunk  [ previous hunk  Tab files, hunks, checks  w PR or worktree  e edit file  S send failed check  R reload  ? help
  NORMAL  api › Diff #18                                                                                                                     Blocked 0 · Review 1
