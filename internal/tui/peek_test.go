@@ -805,13 +805,13 @@ func TestPeekHints(t *testing.T) {
 		want []string
 	}{
 		// perm and ask have no tmux target in these tests, so no attach.
-		{"perm", []string{"peek", "approve", "deny", "stop", "mark-done", "diff", "jump-next-blocked", "filter"}},
-		{"ask", []string{"peek", "reply", "stop", "mark-done", "diff", "jump-next-blocked", "filter"}},
-		{"review", []string{"peek", "reply", "attach", "stop", "mark-done", "diff", "jump-next-blocked", "filter"}},
-		{"working", []string{"peek", "attach", "stop", "mark-done", "diff", "jump-next-blocked", "filter"}},
-		{"failed", []string{"peek", "resume", "stop", "mark-done", "diff", "archive", "remove", "jump-next-blocked", "filter"}},
-		{"stopped", []string{"peek", "resume", "mark-done", "dispatch", "diff", "archive", "remove", "jump-next-blocked", "filter"}},
-		{"done", []string{"clean-up", "peek", "dispatch", "diff", "archive", "remove", "jump-next-blocked", "filter"}},
+		{"perm", []string{"peek", "approve", "deny", "jump-next-blocked", "diff", "mark-done", "stop", "filter"}},
+		{"ask", []string{"peek", "reply", "jump-next-blocked", "diff", "mark-done", "stop", "filter"}},
+		{"review", []string{"peek", "reply", "attach", "jump-next-blocked", "diff", "mark-done", "stop", "filter"}},
+		{"working", []string{"peek", "attach", "jump-next-blocked", "diff", "mark-done", "stop", "filter"}},
+		{"failed", []string{"peek", "resume", "jump-next-blocked", "diff", "mark-done", "stop", "archive", "remove", "filter"}},
+		{"stopped", []string{"peek", "resume", "jump-next-blocked", "diff", "dispatch", "mark-done", "archive", "remove", "filter"}},
+		{"done", []string{"clean-up", "peek", "jump-next-blocked", "diff", "dispatch", "archive", "remove", "filter"}},
 	} {
 		selectRow(p, v, "session:"+tc.row)
 		p.look(func(m *Model) {

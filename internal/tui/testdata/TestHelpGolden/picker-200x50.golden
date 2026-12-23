@@ -1,0 +1,50 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
+│ Sessions │ Archived (0)                                                                                              ││ Peek                                                                         │
+│   Needs you (5)                                                                                                      ││ Enter peeks at the selected session: its latest output, or the question or   │
+│ › ✗ Failed 2h                    #17 Parse the new hook payload                   acme/api                           ││ permission it waits on.                                                      │
+│     Exited (exit status 3): panic: nil map                                                                           ││                                                                              │
+│   ◆ Blocked: unclear 30m         #16 Retry gh on a 502                            acme/api                           ││                                                                              │
+│     no hook call from the agent since the prompt; run focus doctor to check its hooks                                ││                                                                              │
+│   ◆ Blocked: question 12m        #14 Rename the config key                        acme/api  Should I keep the old k… ││                                                                              │
+│     Asks: Should I keep the old key as an alias?                                                                     ││                                                                              │
+│   ◆ Blocked: permission 4m       #12 Add the dispatch picke╭────────────────────────────────────────────────────────────────────────────╮                                                            │
+│     Wants to use Bash: npm test -- --watch=false           │ Help                                                                  1/12 │                                                            │
+│   ◆ Blocked: limit or login 1m   #15 Cache the board query │   Dispatch picker                                                          │                                                            │
+│     usage limit: Limit resets at 3pm                       │ › Enter            picker-start        start                               │                                                            │
+│   Ready for review (1)                                     │   j  ↓  Tab        picker-next-field   next field                          │                                                            │
+│   ● Ready for review             #18 Show the PR's checks  │   k  ↑  Shift-Tab  picker-prev-field   previous field                      │                                                            │
+│   Working (1)                                              │   h  ←             picker-prev-choice  previous choice                     │                                                            │
+│   ◐ Working                      #19 Drop the old migration│   l  →             picker-next-choice  next choice                         │                                                            │
+│   Stopped (1)                                              │   Space            picker-toggle-repo  choose or drop a repo               │                                                            │
+│   ■ Stopped                      #20 Try the other parser  │   i  a             picker-type         type a model or a note              │                                                            │
+│   Done (1)                                                 │   Esc  Ctrl-C      picker-cancel       cancel                              │                                                            │
+│   ✓ Done                         #21 Bump Go               │                                                                            │                                                            │
+│   Backlog (4)                                              │   Here and in every view                                                   │                                                            │
+│   ○ #3 Show the board's order                              │   ?                help                help                                │                                                            │
+│   ○ #1 Fix the login redirect                              │                                                                            │                                                            │
+│   ○ #2 Handle a closed board                               │   While attached to a session                                              │                                                            │
+│   ○ #4 Dark mode for the settings page                     │   Ctrl-C                               interrupt the agent                 │                                                            │
+│                                                            │   Ctrl-C twice                         back to Focus                       │                                                            │
+│                                                            │   Ctrl-]                               back to Focus                       │                                                            │
+│                                                            ╰────────────────────────────────────────────────────────────────────────────╯                                                            │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
+q close  j/k move  / search  gg/G top/bottom  : command  b next blocked  ? help
+ NORMAL  Projects › api                                                                                                                                                  Blocked 5 (1 failed) · Review 1

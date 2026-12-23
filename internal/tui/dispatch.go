@@ -75,6 +75,9 @@ type (
 // dispatches in; the Projects view's reads of the config reach it too.
 func (v *ProjectView) SetConfig(cfg *config.Config, err error) {
 	v.cfg, v.cfgErr = cfg, err
+	if cfg != nil && err == nil {
+		v.attached = cfg.Attached
+	}
 	if v.loaded {
 		// A ticket group's sessions go by the config's repo order, and a
 		// project that left the config has no backlog.

@@ -1,0 +1,50 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
+│ Sessions │ Archived (0)                                    ╭────────────────────────────────────────────────────────────────────────────╮                                                            │
+│   Needs you (5)                                            │ Help                                                                  1/36 │e selected session: its latest output, or the question or   │
+│ › ✗ Failed 2h                    #17 Parse the new hook pay│   Project view                                                             │ts on.                                                      │
+│     Exited (exit status 3): panic: nil map                 │ › Esc           back               back                                    │                                                            │
+│   ◆ Blocked: unclear 30m         #16 Retry gh on a 502     │   Enter         peek               peek                                    │                                                            │
+│     no hook call from the agent since the prompt; run focus│   u             resume             resume                                  │                                                            │
+│   ◆ Blocked: question 12m        #14 Rename the config key │   r             reply              reply                                   │                                                            │
+│     Asks: Should I keep the old key as an alias?           │   y             approve            approve                                 │                                                            │
+│   ◆ Blocked: permission 4m       #12 Add the dispatch picke│   n             deny               deny                                    │                                                            │
+│     Wants to use Bash: npm test -- --watch=false           │   s             stop               stop                                    │                                                            │
+│   ◆ Blocked: limit or login 1m   #15 Cache the board query │   m             mark-done          mark done                               │                                                            │
+│     usage limit: Limit resets at 3pm                       │   A             archive            archive                                 │                                                            │
+│   Ready for review (1)                                     │   X             remove             remove                                  │                                                            │
+│   ● Ready for review             #18 Show the PR's checks  │   c             clean-up           clean up                                │                                                            │
+│   Working (1)                                              │   a             attach             attach                                  │                                                            │
+│   ◐ Working                      #19 Drop the old migration│   d             dispatch           dispatch                                │                                                            │
+│   Stopped (1)                                              │   Ctrl-D        dispatch-again     dispatch again                          │                                                            │
+│   ■ Stopped                      #20 Try the other parser  │   h  ←          close-group        close group                             │                                                            │
+│   Done (1)                                                 │   f             filter             filter backlog                          │                                                            │
+│   ✓ Done                         #21 Bump Go               │   R             refresh            refresh backlog                         │                                                            │
+│   Backlog (4)                                              │   D             diff               diff                                    │                                                            │
+│   ○ #3 Show the board's order                              │                                                                            │                                                            │
+│   ○ #1 Fix the login redirect                              │   Every view                                                               │                                                            │
+│   ○ #2 Handle a closed board                               │   j  ↓          down               down                                    │                                                            │
+│   ○ #4 Dark mode for the settings page                     │   k  ↑          up                 up                                      │                                                            │
+│                                                            │   gg  Home      top                top                                     │                                                            │
+│                                                            │   G  End        bottom             bottom                                  │                                                            │
+│                                                            │   /             search             search                                  │                                                            │
+│                                                            │   :search-next  search-next        next match                              │                                                            │
+│                                                            │   N             search-prev        previous match                          │                                                            │
+│                                                            │   :             command-line       command                                 │                                                            │
+│                                                            │   ?             help               help                                    │                                                            │
+│                                                            │   Tab           next-page          next page                               │                                                            │
+│                                                            │   Shift-Tab     prev-page          previous page                           │                                                            │
+│                                                            │   Ctrl-W        next-pane          next pane                               │                                                            │
+│                                                            │   z             zoom               zoom                                    │                                                            │
+│                                                            │   :quit         quit               quit                                    │                                                            │
+│                                                            │   b             jump-next-blocked  next blocked                            │                                                            │
+│                                                            │                                                                            │                                                            │
+│                                                            │   While attached to a session                                              │                                                            │
+│                                                            │   Ctrl-C                           interrupt the agent                     │                                                            │
+│                                                            │   Ctrl-C twice                     back to Focus                           │                                                            │
+│                                                            │   Ctrl-]                           back to Focus                           │                                                            │
+│                                                            ╰────────────────────────────────────────────────────────────────────────────╯                                                            │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
+q close  j/k move  / search  gg/G top/bottom  : command  b next blocked  ? help
+ NORMAL  Projects › api                                                                                                                                                  Blocked 5 (1 failed) · Review 1

@@ -344,6 +344,7 @@ func TestKeyHintsMatchTheRegistry(t *testing.T) {
 			}
 			want = append(want, KeyLabel(key)+" "+a.Hint)
 		}
+		want = append(want, "? help")
 		if got := ansi.Strip(m.hintLine()); got != strings.Join(want, "  ") {
 			t.Errorf("%s view hints:\n got %q\nwant %q", id, got, strings.Join(want, "  "))
 		}
@@ -352,9 +353,18 @@ func TestKeyHintsMatchTheRegistry(t *testing.T) {
 
 func TestHintsDropWhatDoesNotFit(t *testing.T) {
 	m := newModel(t, Options{})
-	m.Update(tea.WindowSizeMsg{Width: 30, Height: 24})
-	if got := ansi.Strip(m.hintLine()); got != "j down  k up  / search" {
-		t.Errorf("hints at 30 columns = %q", got)
+	for width, want := range map[int]string{
+		31: "j down  k up  / search  ? help",
+		30: "j down  k up  / search  ? help",
+		29: "j down  k up  ? help",
+		13: "? help",
+		6:  "? help",
+		3:  "? h",
+	} {
+		m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+		if got := ansi.Strip(m.hintLine()); got != want {
+			t.Errorf("hints at %d columns = %q, want %q", width, got, want)
+		}
 	}
 }
 

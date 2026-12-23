@@ -62,8 +62,8 @@ type (
 func (v *ProjectView) attachActions() []Action {
 	return []Action{
 		{Name: "attach", Views: []ViewID{Project}, Keys: []string{"a"}, Hint: "attach", Run: v.attach},
-		// b works in every view; while attached, keys go to the agent.
-		{Name: "jump-next-blocked", Keys: []string{"b"}, Hint: "next blocked", Run: v.jump},
+		// b works in every view, help included; while attached, keys go to the agent.
+		{Name: "jump-next-blocked", Overlays: []ViewID{Help}, Keys: []string{"b"}, Hint: "next blocked", Run: v.jump},
 	}
 }
 
@@ -203,6 +203,11 @@ func (v *ProjectView) receiveJump(m *Model, msg jumpFound) tea.Cmd {
 	if len(msg.sessions) == 0 {
 		m.Inform(NothingBlockedText)
 		return nil
+	}
+	if _, ok := m.overlay.(*help); ok {
+		// b goes from help to the session, and leaves a picker under it too.
+		m.cancelInput()
+		m.closeOverlays()
 	}
 	// The session to move on from is read now, not when b was pressed, so
 	// a second b before the first one's list came moves on from the first.

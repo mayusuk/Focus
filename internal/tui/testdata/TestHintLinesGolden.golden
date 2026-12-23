@@ -1,0 +1,58 @@
+80 projects                     Enter open  b next blocked  j down  k up  e edit config  D check again  ? help
+80 diff                         Enter open file  j down  k up  ] next hunk  [ previous hunk  ? help
+80 session:failed               Enter peek  u resume  b next blocked  D diff  m mark done  s stop  ? help
+80 session:unclear              Enter peek  r reply  b next blocked  D diff  m mark done  s stop  ? help
+80 session:ask                  Enter peek  r reply  b next blocked  D diff  m mark done  s stop  ? help
+80 session:perm                 Enter peek  y approve  n deny  b next blocked  D diff  m mark done  ? help
+80 session:billing              Enter peek  r reply  b next blocked  D diff  m mark done  s stop  ? help
+80 session:codex-login          Enter peek  r reply  b next blocked  D diff  m mark done  s stop  ? help
+80 session:limit                Enter peek  r reply  b next blocked  D diff  m mark done  s stop  ? help
+80 session:login                Enter peek  r reply  b next blocked  D diff  m mark done  s stop  ? help
+80 session:not-held             Enter peek  b next blocked  D diff  m mark done  s stop  ? help
+80 session:some-limit           Enter peek  r reply  b next blocked  D diff  m mark done  s stop  ? help
+80 session:review               Enter peek  r reply  a attach  b next blocked  D diff  m mark done  ? help
+80 session:working              Enter peek  a attach  b next blocked  D diff  m mark done  s stop  ? help
+80 group:g                      Enter close group  b next blocked  f filter backlog  R refresh backlog  ? help
+80 session:g-api                Enter peek  u resume  b next blocked  D diff  d dispatch  m mark done  ? help
+80 session:g-web                Enter peek  b next blocked  D diff  m mark done  s stop  h close group  ? help
+80 session:stopped              Enter peek  u resume  b next blocked  D diff  d dispatch  m mark done  ? help
+80 session:cleaned              Enter peek  b next blocked  D diff  d dispatch  A archive  X remove  ? help
+80 session:done                 c clean up  Enter peek  b next blocked  D diff  d dispatch  A archive  ? help
+80 ticket:acme/api#3            d dispatch  b next blocked  f filter backlog  R refresh backlog  ? help
+80 ticket:acme/web#1            d dispatch  b next blocked  f filter backlog  R refresh backlog  ? help
+80 ticket:acme/api#2            d dispatch  b next blocked  f filter backlog  R refresh backlog  ? help
+80 ticket:acme/web#4            d dispatch  b next blocked  f filter backlog  R refresh backlog  ? help
+80 session:old-done             c clean up  Enter peek  A bring back  X remove  b next blocked  ? help
+80 session:old-stopped          Enter peek  A bring back  X remove  b next blocked  Tab next page  ? help
+80 picker                       Enter start  j/k field  h/l change  i type  Esc cancel  ? help
+80 picker, on the repos         Enter start  Space choose or drop  h/l move  j/k field  i type  ? help
+80 help                         q close  j/k move  / search  gg/G top/bottom  : command  b next blocked  ? help
+40 projects                     Enter open  b next blocked  ? help
+40 diff                         Enter open file  j down  k up  ? help
+40 session:failed               Enter peek  u resume  ? help
+40 session:unclear              Enter peek  r reply  ? help
+40 session:ask                  Enter peek  r reply  ? help
+40 session:perm                 Enter peek  y approve  n deny  ? help
+40 session:billing              Enter peek  r reply  ? help
+40 session:codex-login          Enter peek  r reply  ? help
+40 session:limit                Enter peek  r reply  ? help
+40 session:login                Enter peek  r reply  ? help
+40 session:not-held             Enter peek  b next blocked  ? help
+40 session:some-limit           Enter peek  r reply  ? help
+40 session:review               Enter peek  r reply  a attach  ? help
+40 session:working              Enter peek  a attach  ? help
+40 group:g                      Enter close group  ? help
+40 session:g-api                Enter peek  u resume  ? help
+40 session:g-web                Enter peek  b next blocked  ? help
+40 session:stopped              Enter peek  u resume  ? help
+40 session:cleaned              Enter peek  b next blocked  ? help
+40 session:done                 c clean up  Enter peek  ? help
+40 ticket:acme/api#3            d dispatch  b next blocked  ? help
+40 ticket:acme/web#1            d dispatch  b next blocked  ? help
+40 ticket:acme/api#2            d dispatch  b next blocked  ? help
+40 ticket:acme/web#4            d dispatch  b next blocked  ? help
+40 session:old-done             c clean up  Enter peek  ? help
+40 session:old-stopped          Enter peek  A bring back  ? help
+40 picker                       Enter start  j/k field  ? help
+40 picker, on the repos         Enter start  ? help
+40 help                         q close  j/k move  / search  ? help

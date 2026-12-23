@@ -126,8 +126,8 @@ func (v *ProjectView) peekActions() []Action {
 	}
 }
 
-// peekHints are the panel's actions that apply to the selected row, so an
-// action that would be refused never shows in the hints.
+// peekHints are the actions that open, answer and attach to the selected row,
+// where they apply: an action that would be refused never shows in the hints.
 func (v *ProjectView) peekHints() []string {
 	if _, ok := v.selectedGroup(); ok {
 		return []string{"peek"} // Enter, which opens and closes the group
@@ -141,7 +141,7 @@ func (v *ProjectView) peekHints() []string {
 		out = append(out, "clean-up")
 	}
 	out = append(out, "peek")
-	for _, name := range []string{"resume", "reply", "approve", "deny", "attach", "stop", "mark-done"} {
+	for _, name := range []string{"resume", "reply", "approve", "deny", "attach"} {
 		if v.refusal(name, r) == "" {
 			out = append(out, name)
 		}
