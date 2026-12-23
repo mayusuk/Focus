@@ -700,6 +700,62 @@ func TestOutsideEnds(t *testing.T) {
 	}
 }
 
+// TestOtherSessionGetsAProject: a config that takes in the selected session's
+// repo closes the panel and says where the session went, before the store is
+// read again. One that doesn't leaves the panel open. In another view, the
+// message waits for the Projects view.
+func TestOtherSessionGetsAProject(t *testing.T) {
+	const moved = "The Claude Code session is now in project site"
+	withSite := func() *config.Config {
+		cfg := apiConfig()
+		cfg.Projects = append(cfg.Projects, config.Project{Name: "site", Agent: "claude", Repos: []config.Repo{
+			{Path: "/Users/dev/site", Base: "main", GitHub: config.GitHubRepo{Owner: "acme", Name: "site"}},
+		}})
+		return cfg
+	}
+	peeking := func(key string) *router {
+		r, _ := outsideRouter(t, nil, otherOutside, noGitOutside)
+		r.m.GoTo(Projects)
+		r.load()
+		r.on(key)
+		r.press("enter")
+		return r
+	}
+
+	r := peeking(otherKey)
+	r.m.Update(configRead{cfg: withSite()})
+	if r.said() != moved || r.projects.peekOpen || r.selectedKey() == otherKey {
+		t.Errorf("message %q, the panel open: %v, on %s", r.said(), r.projects.peekOpen, r.selectedKey())
+	}
+
+	for _, tc := range []struct {
+		name, key string
+		cfg       *config.Config
+	}{
+		{"the same config", otherKey, apiConfig()},
+		{"another session's repo", noGitKey, withSite()},
+	} {
+		r := peeking(tc.key)
+		r.m.Update(configRead{cfg: tc.cfg})
+		if r.said() != "" || r.projects.peekHidden() || r.selectedKey() != tc.key {
+			t.Errorf("%s: message %q, the panel closed: %v, on %s", tc.name, r.said(), r.projects.peekHidden(), r.selectedKey())
+		}
+	}
+
+	r = peeking(otherKey)
+	r.m.GoTo(Project)
+	r.load()
+	r.m.Update(configRead{cfg: withSite()})
+	if r.said() != "" {
+		t.Errorf("the Project view says %q", r.said())
+	}
+	r.m.GoTo(Projects)
+	r.load()
+	if r.said() != moved || r.projects.peekOpen {
+		t.Errorf("back on the Projects view: message %q, the panel open: %v", r.said(), r.projects.peekOpen)
+	}
+}
+
 // TestOutsideEndShowsInTheStatusLine: the status line cuts a long message
 // short, and still says that the session ended, however deep its folder is.
 func TestOutsideEndShowsInTheStatusLine(t *testing.T) {

@@ -221,17 +221,24 @@ func (v *ProjectsView) Load(ctx context.Context, st *store.Store) (any, error) {
 // Show takes in what Load read.
 func (v *ProjectsView) Show(data any) {
 	if d, ok := data.(projectsData); ok {
-		pending := v.selectKey != ""
-		was, isOther := v.selectedOther()
-		v.data = d
-		v.setRows()
-		if isOther && !pending {
-			v.followOther(was)
-		}
+		v.takeIn(func() { v.data = d })
 		if v.list.Len() > 0 {
 			// A project that has no row by now has none to wait for.
 			v.selectName, v.selectKey = "", ""
 		}
+	}
+}
+
+// takeIn rebuilds the list after change, which sets what the view knows, and
+// keeps up with the selected one of the Other sessions: a read of the store or
+// a new config can take its row away.
+func (v *ProjectsView) takeIn(change func()) {
+	pending := v.selectKey != ""
+	was, isOther := v.selectedOther()
+	change()
+	v.setRows()
+	if isOther && !pending {
+		v.followOther(was)
 	}
 }
 
@@ -297,8 +304,12 @@ type (
 func (v *ProjectsView) Receive(m *Model, msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case configRead:
-		v.cfgRead, v.cfg, v.cfgErr = true, msg.cfg, msg.err
-		v.setRows()
+		v.takeIn(func() { v.cfgRead, v.cfg, v.cfgErr = true, msg.cfg, msg.err })
+		if m.Current().ID() == Projects {
+			// In another view, what became of the session waits until this one
+			// shows again.
+			v.Shown(m)
+		}
 		if msg.err == nil && msg.cfg != nil && v.opts.Configured != nil {
 			v.opts.Configured(msg.cfg.Projects)
 		}

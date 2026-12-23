@@ -170,7 +170,7 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **The list has every open ticket of the project, also one that has a session.** Two sessions can work on one ticket.
     - **`D` refuses on an outside row** and says where it runs, until `outside-diff`.
     - **`b` goes through Focus's own Blocked sessions first, then the outside ones, the longest waiting first in each,** and starts again after the last.
-    - **After `/clear` the selection and the open panel stay on the session,** since it is the same agent in the same tab. A session that moves to another project or out of all of them closes the panel, and the message says where it went, not that it ended.
+    - **After `/clear` the selection and the open panel stay on the session,** since it is the same agent in the same tab. A session that moves to another project or out of all of them closes the panel, and the message says where it went, not that it ended. This also holds when a new config takes in the repo of the session selected under Other sessions.
     - **A notification selects its session through `OpenOutside`,** which `outside-notify` is to call with the session its notification names.
 
 ## Left out
