@@ -105,6 +105,9 @@ type fakeSource struct {
 	diffs    int
 	aheadOf  []string
 	worktree workspace.Worktree
+	// aheadGate, when set, holds Ahead until it is closed.
+	aheadGate chan struct{}
+	aheadErr  error
 }
 
 func (f *fakeSource) Diff(w workspace.Worktree) (*diff.UnifiedDiff, error) {
@@ -127,9 +130,15 @@ func (f *fakeSource) Heads(workspace.Worktree) (string, string, error) { return 
 
 func (f *fakeSource) Ahead(_ workspace.Worktree, prHead string) (bool, error) {
 	f.mu.Lock()
+	gate := f.aheadGate
+	f.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
+	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.aheadOf = append(f.aheadOf, prHead)
-	return f.ahead, nil
+	return f.ahead, f.aheadErr
 }
 
 func (f *fakeSource) set(fn func(f *fakeSource)) {

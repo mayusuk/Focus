@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -28,6 +29,10 @@ import (
 // page.
 const EditWhatText = "Select a line, a hunk or a file to edit"
 
+// aheadTimeout bounds asking git, before the editor opens, whether the
+// worktree is ahead of the pull request's diff.
+const aheadTimeout = 2 * time.Second
+
 // fileEdited says that the editor e opened has exited.
 type fileEdited struct {
 	// id is the session whose file it was.
@@ -42,6 +47,10 @@ type fileEdited struct {
 // the selected line, read-only while the session is Working (FR-024). What
 // can't be opened is refused with its reason, and starts no editor.
 func (v *DiffView) editFile(m *Model) tea.Cmd {
+	if v.editing {
+		// The editor is about to open: one press opens one.
+		return nil
+	}
 	f, row := v.underCursor(m)
 	if f == nil {
 		m.Inform(EditWhatText)
@@ -96,30 +105,71 @@ func (v *DiffView) editFile(m *Model) tea.Cmd {
 	case readOnly:
 		notes = append(notes, filepath.Base(name)+" was read-only, since the session was Working")
 	}
-	if v.showing() == prMode {
-		switch {
-		case v.Ahead():
-			notes = append(notes, "The worktree is ahead of the PR, so the line may have moved")
-		case v.outdated():
-			notes = append(notes, "This diff was out of date, so the line may have moved")
-		}
-	} else {
+	var ahead func() bool
+	switch {
+	case v.showing() == prMode && v.behindStore():
+		notes = append(notes, "This diff was out of date, so the line may have moved")
+	case v.showing() == prMode:
+		ahead = v.aheadNow(s)
+	default:
 		// A pull request opened meanwhile doesn't replace the diff the
 		// developer comes back to; w switches to it.
 		v.chose, v.mode = true, worktreeMode
 	}
-	id, note := s.ID, strings.Join(notes, ". ")
-	return m.RunEditor(l.Cmd, func(err error) tea.Msg {
+	v.editing = true
+	id := s.ID
+	run := m.RunEditor(l.Cmd, func(err error) tea.Msg {
+		note := strings.Join(notes, ". ")
 		if cerr := l.Close(); cerr != nil {
 			note += ". Focus couldn't delete it: " + cerr.Error()
 		}
 		return fileEdited{id: id, note: note, err: err}
 	})
+	if ahead == nil {
+		return run
+	}
+	return func() tea.Msg {
+		// Before the editor opens, so the developer's own edit doesn't count.
+		if ahead() {
+			notes = append(notes, "The worktree is ahead of the PR, so the line may have moved")
+		}
+		return run()
+	}
+}
+
+// aheadNow returns a check, to run off the UI goroutine, of whether session
+// s's worktree has work the pull request's diff shown doesn't. The view's
+// ahead flag is only as new as its last fetch, and the agent may have worked
+// since; the flag stands in when git can't say, or not in time.
+func (v *DiffView) aheadNow(s store.Session) func() bool {
+	src, head, last := v.opts.Workspaces, v.prd.head, v.Ahead()
+	return func() bool {
+		if src == nil || head == "" {
+			return last
+		}
+		// git can't be cancelled: a check that takes too long is left to
+		// finish on its own.
+		done := make(chan bool, 1)
+		go func() {
+			ahead, err := src.Ahead(core.WorktreeOf(s), head)
+			if err != nil {
+				ahead = last
+			}
+			done <- ahead
+		}()
+		select {
+		case ahead := <-done:
+			return ahead
+		case <-time.After(aheadTimeout):
+			return last
+		}
+	}
 }
 
 // edited comes back from the editor: it reads the diff again, whatever the
 // editor did, with the same file, page and line (setRows).
 func (v *DiffView) edited(m *Model, msg fileEdited) tea.Cmd {
+	v.editing = false
 	var exit *exec.ExitError
 	switch {
 	case errors.As(msg.err, &exit):
@@ -288,11 +338,18 @@ func countLines(file string) (int, error) {
 }
 
 // sameLine is the index in rows, a file's hunks read again, of the row that
-// was at old[i]. Rows above the first difference and below the last one are
+// was at old[i]. A hunk's header goes to the hunk nearest by its start in the
+// old file, which edits to the new one don't move. For a line, rows above the first difference and below the last one are
 // where they were, counted from either end. In between, a line that is in
 // the old file keeps its number there, and an added one its text; the line
 // nearest by its number in the new file stands for one that is gone.
 func sameLine(old []Row, i int, rows []Row) int {
+	if was, ok := old[i].(hunkRow); ok {
+		return nearestRow(rows, func(r Row) (int, bool) {
+			h, ok := r.(hunkRow)
+			return h.h.OldStart - was.h.OldStart, ok
+		}, i)
+	}
 	n := min(len(old), len(rows))
 	above := 0
 	for above < n && sameRow(old[above], rows[above]) {
@@ -309,12 +366,6 @@ func sameLine(old []Row, i int, rows []Row) int {
 		return i + len(rows) - len(old)
 	}
 
-	if was, ok := old[i].(hunkRow); ok {
-		return nearestRow(rows, func(r Row) (int, bool) {
-			h, ok := r.(hunkRow)
-			return h.h.NewStart - was.h.NewStart, ok
-		}, i)
-	}
 	was, ok := old[i].(lineRow)
 	if !ok {
 		return i

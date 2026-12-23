@@ -1,10 +1,13 @@
 package tui
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -173,14 +176,43 @@ func TestSameLine(t *testing.T) {
 		}
 	}
 
-	// A hunk's header goes to the hunk nearest to where it started.
-	_, _, old := oneFile(t, before)
-	_, _, rows := oneFile(t, file(
-		hunk("@@ -10,3 +10,4 @@", " ten", "+new b", " eleven", " twelve"),
-		hunk("@@ -30,3 +31,4 @@", " thirty", "-thirty-one", "+31", "+32", " thirty-two"),
-		hunk("@@ -50,2 +52,3 @@", " fifty", "+x", " fifty-one")))
-	if got := rows[sameLine(old, 6, rows)]; got.Key() != "hunk:1" {
-		t.Errorf("the second hunk's header went to %s, want hunk:1", got.Key())
+	// A hunk's header goes to the hunk nearest to where it started in the old
+	// file. Rows 0 and 6 are the headers of the hunks at 10 and 30.
+	first := hunk("@@ -10,3 +10,5 @@", " ten", "+new a", "+}", " eleven", " twelve")
+	second := hunk("@@ -30,3 +32,3 @@", " thirty", "-thirty-one", "+31", " thirty-two")
+	twenty := []string{" twenty"}
+	for range 20 {
+		twenty = append(twenty, "+x")
+	}
+	twenty = append(twenty, " twenty-one")
+	for _, tc := range []struct {
+		name  string
+		after string
+		from  int
+		want  string
+	}{
+		{"nothing changed, first", before, 0, "hunk:0"},
+		{"nothing changed, second", before, 6, "hunk:1"},
+		{"a hunk added below", file(
+			hunk("@@ -10,3 +10,4 @@", " ten", "+new b", " eleven", " twelve"),
+			hunk("@@ -30,3 +31,4 @@", " thirty", "-thirty-one", "+31", "+32", " thirty-two"),
+			hunk("@@ -50,2 +52,3 @@", " fifty", "+x", " fifty-one")), 6, "hunk:1"},
+		{"a hunk added above the first", file(
+			hunk("@@ -1,2 +1,3 @@", " one", "+top", " two"),
+			hunk("@@ -10,3 +11,5 @@", " ten", "+new a", "+}", " eleven", " twelve"),
+			hunk("@@ -30,3 +33,3 @@", " thirty", "-thirty-one", "+31", " thirty-two")), 0, "hunk:1"},
+		{"many lines added above, so another hunk is nearer in the new file", file(
+			first,
+			hunk("@@ -20,2 +22,22 @@", twenty...),
+			hunk("@@ -30,3 +52,3 @@", " thirty", "-thirty-one", "+31", " thirty-two")), 6, "hunk:2"},
+		{"the first hunk gone", file(second), 6, "hunk:0"},
+		{"its own hunk gone", file(first), 6, "hunk:0"},
+	} {
+		_, _, old := oneFile(t, before)
+		_, _, rows := oneFile(t, tc.after)
+		if got := rows[sameLine(old, tc.from, rows)]; got.Key() != tc.want {
+			t.Errorf("%s: the header %q went to %s, want %s", tc.name, old[tc.from].Text(), got.Key(), tc.want)
+		}
 	}
 }
 
@@ -432,7 +464,7 @@ func TestEditFileFromPR(t *testing.T) {
 			}
 			want := ""
 			if ahead {
-				want = "The worktree is ahead of the PR, so the line may have moved"
+				want = aheadNote
 			}
 			if msg, _ := f.message(); msg != want {
 				t.Errorf("the message is %q, want %q", msg, want)
@@ -454,6 +486,146 @@ func TestEditFileFromPR(t *testing.T) {
 				t.Errorf("e on the Checks page opened %q", got[1:])
 			}
 		})
+	}
+}
+
+// aheadNote is what e says when the worktree is ahead of the PR's diff.
+const aheadNote = "The worktree is ahead of the PR, so the line may have moved"
+
+// TestEditFileAheadSinceLoaded: whether the worktree is ahead is asked when
+// e is pressed, against the head of the diff shown, so work the agent did
+// after the view loaded counts, also while the diff is being fetched again.
+func TestEditFileAheadSinceLoaded(t *testing.T) {
+	t.Run("loaded", func(t *testing.T) {
+		f := newEditFixture(t, reviewPR(), "vim", "")
+		f.begin(3)
+		f.src.set(func(s *fakeSource) { s.ahead, s.aheadOf = true, nil })
+		f.edit()
+		if msg, _ := f.message(); msg != aheadNote {
+			t.Errorf("the message is %q, want %q", msg, aheadNote)
+		}
+		f.src.set(func(s *fakeSource) {
+			if len(s.aheadOf) == 0 || s.aheadOf[0] != "c0ffee" {
+				t.Errorf("compared with %q, want the diff's head c0ffee first", s.aheadOf)
+			}
+		})
+	})
+	t.Run("while fetching", func(t *testing.T) {
+		f := newEditFixture(t, reviewPR(), "vim", "")
+		opts := f.options()
+		opts.Editor = func() string { return f.editor }
+		var hold atomic.Bool
+		release := make(chan struct{})
+		opts.RefreshPR = func(context.Context, string, string) error {
+			if hold.Load() {
+				<-release
+			}
+			return nil
+		}
+		f.start(opts, 160, 40)
+		f.diffFixture.open(3)
+		f.waitIdle()
+		hold.Store(true)
+		f.p.keys("R")
+		f.p.look(func(m *Model) {
+			if !f.dv.prd.loading || f.dv.prd.d == nil {
+				t.Error("want the cached diff shown while the fetch runs")
+			}
+		})
+		f.src.set(func(s *fakeSource) { s.ahead = true })
+		f.p.keys("e")
+		f.p.waitFor(10*time.Second, "the note after the editor", func(m *Model) bool {
+			msg, _ := m.Message()
+			return msg == aheadNote
+		})
+		close(release)
+		f.waitIdle()
+	})
+}
+
+// TestEditFileOwnEdit: the developer's own edit makes the worktree ahead,
+// but the line they opened was right, so nothing is said about it. A second
+// e while git is asked opens no second editor.
+func TestEditFileOwnEdit(t *testing.T) {
+	f := newEditFixture(t, reviewPR(), "vim", "")
+	started, release := filepath.Join(f.dir, "started"), filepath.Join(f.dir, "release")
+	writeFile(t, f.editor, "#!/bin/sh\necho \"$*\" >> '"+f.log()+"'\ntouch '"+started+"'\n"+
+		"while [ ! -e '"+release+"' ]; do sleep 0.02; done\n")
+	f.begin(3)
+	calls := f.src.calls()
+	asked := make(chan struct{})
+	f.src.set(func(s *fakeSource) { s.aheadGate = asked })
+	f.p.keys("e", "e")
+	f.p.look(func(m *Model) {
+		if !f.dv.editing {
+			t.Error("e isn't waiting for git")
+		}
+	})
+	close(asked)
+	waitFile(t, started)
+	f.src.set(func(s *fakeSource) { s.ahead = true })
+	writeFile(t, release, "")
+	f.p.waitFor(10*time.Second, "the diff read again after the editor", func(m *Model) bool {
+		return f.src.calls() > calls && !f.dv.wt.loading && !f.dv.prd.loading
+	})
+	if msg, _ := f.message(); msg != "" {
+		t.Errorf("the message is %q, want none", msg)
+	}
+	f.p.look(func(m *Model) {
+		if !f.dv.Ahead() || f.dv.editing {
+			t.Errorf("ahead %v, editing %v; want the header to flag the edit, and e to work again", f.dv.Ahead(), f.dv.editing)
+		}
+	})
+	if got := f.opened(); len(got) != 1 {
+		t.Errorf("e pressed twice opened %q, want one editor", got)
+	}
+}
+
+// TestEditFileOutdatedPR: when the store has another pull request, or
+// another head, than the diff shown was fetched for, e says that the diff
+// was out of date.
+func TestEditFileOutdatedPR(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		number int
+		head   string
+	}{
+		{"new PR", 40, "beef"},
+		{"new head", 31, "deadbeef"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newEditFixture(t, reviewPR(), "vim", "")
+			f.src.ahead = true
+			f.begin(3)
+			pr := reviewPR()
+			pr.Repo, pr.Branch, pr.Number, pr.HeadSHA = "acme/api", "pr-#18", tc.number, tc.head
+			if err := f.st.UpsertPR(ctx, *pr); err != nil {
+				t.Fatal(err)
+			}
+			f.p.waitFor(5*time.Second, "the diff to be out of date", func(m *Model) bool { return f.dv.outdated() })
+			f.edit()
+			want := "This diff was out of date, so the line may have moved"
+			if msg, _ := f.message(); msg != want {
+				t.Errorf("the message is %q, want %q", msg, want)
+			}
+			if got := f.opened(); len(got) != 1 {
+				t.Errorf("the editor got %q, want one file", got)
+			}
+		})
+	}
+}
+
+// TestAheadNow: the last known flag stands in when git can't say.
+func TestAheadNow(t *testing.T) {
+	for _, last := range []bool{false, true} {
+		src := &fakeSource{ahead: !last, aheadErr: errors.New("not in the repository")}
+		v := NewDiffView(DiffOptions{Workspaces: src})
+		v.pr = &store.PullRequest{Number: 31, HeadSHA: "c0ffee"}
+		v.prd = diffState{d: &diff.UnifiedDiff{}, number: 31, head: "c0ffee"}
+		v.ahead = last
+		if got := v.aheadNow(store.Session{})(); got != last {
+			t.Errorf("with git failing, ahead is %v, want the last known %v", got, last)
+		}
 	}
 }
 

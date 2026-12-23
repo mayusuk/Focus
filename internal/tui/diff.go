@@ -155,6 +155,8 @@ type DiffView struct {
 	openErr   error
 	// sending is the check being sent, empty when none is.
 	sending string
+	// editing is set from when e opens an editor until it has exited.
+	editing bool
 }
 
 // NewDiffView returns the Diff view, showing no session until D opens one.
@@ -506,8 +508,12 @@ func (v *DiffView) prHead() string {
 // another pull request, or another head, than the one the store now has,
 // as after the poller stores a new PR for the branch or a new push. R
 // fetches it again.
-func (v *DiffView) outdated() bool {
-	return v.prd.d != nil && !v.prd.loading && (v.prd.number != v.prNumber() || v.prd.head != v.prHead())
+func (v *DiffView) outdated() bool { return !v.prd.loading && v.behindStore() }
+
+// behindStore is outdated, but also while a fetch runs, when a diff from the
+// cache shows.
+func (v *DiffView) behindStore() bool {
+	return v.prd.d != nil && (v.prd.number != v.prNumber() || v.prd.head != v.prHead())
 }
 
 // cacheKey names the session's branch in the cache.
