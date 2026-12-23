@@ -161,8 +161,8 @@ func (s *Store) AgentEventSeen(ctx context.Context, agent, except string) (bool,
 	var seen bool
 	err := s.db.QueryRowContext(ctx,
 		`SELECT EXISTS (SELECT 1 FROM sessions s JOIN events e ON e.session = s.id
-		WHERE s.agent = ? AND s.origin = ? AND e.source = ? AND e.kind <> ?)`,
-		agent, OriginFocus, SourceAgent, except).Scan(&seen)
+		WHERE s.agent = ? AND s.origin IN (?, ?) AND e.source = ? AND e.kind <> ?)`,
+		agent, OriginFocus, OriginWorkflow, SourceAgent, except).Scan(&seen)
 	if err != nil {
 		return false, fmt.Errorf("store: events of %s sessions: %w", agent, err)
 	}

@@ -268,3 +268,21 @@ func TestExecDeadline(t *testing.T) {
 		t.Errorf("Run took %v after a 100ms deadline", d)
 	}
 }
+
+func TestLogin(t *testing.T) {
+	var calls [][]string
+	got, err := replay(Result{Stdout: []byte("octocat\n")}, nil, &calls).Login(context.Background())
+	if err != nil || got != "octocat" {
+		t.Errorf("Login = %q, %v; want octocat", got, err)
+	}
+	if want := [][]string{{"api", "user", "--jq", ".login"}}; !reflect.DeepEqual(calls, want) {
+		t.Errorf("ran gh with %q, want %q", calls, want)
+	}
+	if got, err := replay(Result{Stdout: []byte("\n")}, nil, nil).Login(context.Background()); err == nil {
+		t.Errorf("Login with no output = %q, want an error", got)
+	}
+	res := Result{Stderr: readFile(t, "not_logged_in.stderr"), ExitCode: 4}
+	if _, err := replay(res, nil, nil).Login(context.Background()); !IsKind(err, NotLoggedIn) {
+		t.Errorf("Login when logged out: %v, want NotLoggedIn", err)
+	}
+}
