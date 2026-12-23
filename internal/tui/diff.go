@@ -910,7 +910,7 @@ func (v *DiffView) setCheckRows() {
 
 // filesStatus is the file list's header: how many files, and the lines
 // added and removed.
-func (v *DiffView) filesStatus() string {
+func (v *DiffView) filesStatus(int) string {
 	d := v.shownDiff
 	if d == nil {
 		return ""
@@ -925,7 +925,7 @@ func (v *DiffView) filesStatus() string {
 }
 
 // hunksStatus is the hunk pane's header: the opened file.
-func (v *DiffView) hunksStatus() string {
+func (v *DiffView) hunksStatus(int) string {
 	if v.open == nil {
 		return ""
 	}

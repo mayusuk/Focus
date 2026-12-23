@@ -70,9 +70,11 @@ func (a *app) dispatcher(paths config.Paths, st *store.Store, drivers core.Drive
 	if cfg != nil {
 		settings.DetachWindowMS, settings.DetachKey = cfg.Attached.DetachWindowMS, cfg.Attached.DetachKey
 	}
-	server, err := tmux.ForDataDir(paths.Dir, settings)
-	if err != nil {
-		return nil, fmt.Errorf("set up Focus's tmux server: %w", err)
+	server := a.host
+	if server == nil {
+		if server, err = tmux.ForDataDir(paths.Dir, settings); err != nil {
+			return nil, fmt.Errorf("set up Focus's tmux server: %w", err)
+		}
 	}
 	gh := a.ghClient()
 	return &core.Dispatcher{

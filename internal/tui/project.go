@@ -68,6 +68,10 @@ type ProjectOptions struct {
 	Attach Attacher
 	// PeekEvery overrides PeekEvery; zero takes the default.
 	PeekEvery time.Duration
+	// Scheduler is what the workflow scheduler knows now (core.Scheduler's
+	// State), for the header. It is read as the view is drawn, so it must not
+	// wait; nil when no workflow starts sessions here.
+	Scheduler func() core.SchedulerState
 }
 
 // ProjectView is the Project view (spec.md, Views): one project's sessions
@@ -102,6 +106,9 @@ type ProjectView struct {
 	// attached are the [attached] settings of the config last read without an
 	// error, which is the one an attach uses.
 	attached config.Attached
+	// lastCfg is the config last read without an error, by which workflows
+	// go on starting sessions.
+	lastCfg *config.Config
 	// picker is the dispatch picker while it is open, and pickers counts
 	// those opened, so a late agent check finds its own.
 	picker  *picker
@@ -135,6 +142,10 @@ type projectData struct {
 	// archived are the project's archived sessions, the latest first.
 	archived []sessionData
 	backlog  store.TicketSet
+	// active are every project's unarchived sessions, and taken the tickets
+	// ever dispatched, for how the workflow stands.
+	active []store.Session
+	taken  []store.TakenTicket
 }
 
 // sessionData is one session with what its row shows beside it: its
@@ -347,6 +358,14 @@ func (v *ProjectView) Load(ctx context.Context, st *store.Store) (any, error) {
 	if d.backlog, err = st.Backlog(ctx, name); err != nil {
 		return nil, err
 	}
+	if v.opts.Scheduler != nil {
+		if d.active, err = st.ActiveSessions(ctx); err != nil {
+			return nil, err
+		}
+		if d.taken, err = st.TakenTickets(ctx); err != nil {
+			return nil, err
+		}
+	}
 	return d, nil
 }
 
@@ -558,11 +577,21 @@ func (v *ProjectView) seen() (labels, assignees []string) {
 	return labels, assignees
 }
 
-// above lists what the filter can name while it is being typed.
-func (v *ProjectView) above(width, _ int) string {
-	if !v.choosing {
-		return ""
+// above is how the workflow stands, when the header has no room for it, and
+// what the filter can name while it is being typed.
+func (v *ProjectView) above(width, height int) string {
+	var parts []string
+	if text := v.standingText(); text != "" && height >= standingMinHeight && !v.standingFits(v.panes[0].statusRoom(width)) {
+		parts = append(parts, strings.Join(wrapItem("", text, width), "\n"))
 	}
+	if v.choosing {
+		parts = append(parts, v.choicesText(width))
+	}
+	return strings.Join(parts, "\n")
+}
+
+// choicesText lists what the filter can name.
+func (v *ProjectView) choicesText(width int) string {
 	labels, assignees := v.seen()
 	var lines []string
 	if len(labels) == 0 && len(assignees) == 0 {
@@ -582,9 +611,20 @@ func (v *ProjectView) above(width, _ int) string {
 	return strings.Join(append(lines, ""), "\n")
 }
 
-// status is the pane header's: the active filter, and a stale backlog's
-// age and error.
-func (v *ProjectView) status() string {
+// status is the pane header's: the active filter, a stale backlog's age and
+// error, and how the workflow stands, when that fits in room.
+func (v *ProjectView) status(room int) string {
+	parts := v.statusParts()
+	if text := v.standingText(); text != "" && v.standingFits(room) {
+		parts = append(parts, text)
+	}
+	return strings.Join(parts, statusSep())
+}
+
+func statusSep() string { return styles.muted.Render(" · ") }
+
+// statusParts are what the header says beside how the workflow stands.
+func (v *ProjectView) statusParts() []string {
 	var parts []string
 	if !v.filter.empty() {
 		parts = append(parts, styles.review.Render("Backlog filter: "+v.filter.String()))
@@ -592,7 +632,7 @@ func (v *ProjectView) status() string {
 	if text := v.staleText(); text != "" {
 		parts = append(parts, styles.blocked.Render(text))
 	}
-	return strings.Join(parts, styles.muted.Render(" · "))
+	return parts
 }
 
 // staleText says the backlog is stale, how old it is and why: "Backlog

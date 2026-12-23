@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────╮
+│ Sessions │ Archived (0)                      ││ Peek                         │
+│ ship-feature waits: the backlog is 12m old   ││ Enter peeks at the selected  │
+│   No sessions yet. Pick a ticket and press d ││ session: its latest output,  │
+│   to dispatch.                               ││ or the question or           │
+│   Backlog (2)                                ││ permission it waits on.      │
+│ › ○ #3 Show the board's order       acme/api ││                              │
+│   ○ #2 Handle a closed board        acme/api ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+d dispatch  b next blocked  f filter backlog  R refresh backlog  ? help
+ NORMAL  api                                                Blocked 0 · Review 0

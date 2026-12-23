@@ -98,7 +98,7 @@ func TestPollerFollowsTheConfig(t *testing.T) {
 			}
 			return totals.Project(name).Backlog
 		}
-		poll := fake.opts.Background.(*poller)
+		poll := fake.opts.Background.(*background)
 		if err := poll.Start(context.Background()); err != nil {
 			t.Fatal(err)
 		}

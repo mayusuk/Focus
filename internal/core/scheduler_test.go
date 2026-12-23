@@ -231,6 +231,9 @@ func newSchedFixture(t *testing.T, limit int, more ...string) *schedFixture {
 	return f
 }
 
+// current are the projects as a pass asks for them.
+func (f *schedFixture) current() []config.Project { return f.projects }
+
 // refresh lists a project's tickets, as the poller does every minute.
 func (f *schedFixture) refresh(project string, tickets ...store.Ticket) {
 	f.t.Helper()
@@ -245,7 +248,7 @@ func (f *schedFixture) passes(n int) {
 	f.t.Helper()
 	for range n {
 		f.refresh("demo", mine("demo", 1, 2, 3, 4, 5)...)
-		if err := f.s.Pass(ctx, f.projects); err != nil {
+		if err := f.s.Pass(ctx, f.current); err != nil {
 			f.t.Fatalf("Pass: %v", err)
 		}
 		f.s.wg.Wait()
@@ -359,7 +362,7 @@ func TestSchedulerSharesALimitAcrossProjects(t *testing.T) {
 	pass := func() {
 		f.refresh("demo", mine("demo", 1)...)
 		f.refresh("side", mine("web", 1, 2)...)
-		if err := f.s.Pass(ctx, f.projects); err != nil {
+		if err := f.s.Pass(ctx, f.current); err != nil {
 			t.Fatal(err)
 		}
 		f.s.wg.Wait()
@@ -441,6 +444,44 @@ func TestSchedulerWaitsAfterAFailureWithoutASession(t *testing.T) {
 	f.tracker.err = nil
 	f.passes(13)
 	f.wantTickets("the network is back", 3)
+}
+
+// TestALostStartIsForgottenOnceDispatched: a ticket whose start failed without
+// a session is lost until the developer dispatches it. Archiving that session
+// doesn't bring the old failure back, and another ticket's session leaves it.
+func TestALostStartIsForgottenOnceDispatched(t *testing.T) {
+	f := newSchedFixture(t, 1)
+	f.d.Host = &lifeHost{running: map[string]bool{}}
+	f.tracker.err = errors.New("no network")
+	f.passes(1)
+	f.tracker.err = nil
+	lost := func(when string, want bool) {
+		t.Helper()
+		if got, ok := f.s.State().Lost["demo"]; ok != want || (want && got.Ticket.Number != 1) {
+			t.Errorf("%s: lost %+v, %v; want ticket 1 lost: %v", when, got, ok, want)
+		}
+	}
+	dispatch := func(n int) store.Session {
+		t.Helper()
+		out, err := f.d.Dispatch(ctx, DispatchRequest{Project: f.project, Origin: store.OriginFocus, Ticket: tracker.TicketID{Repo: "acme/demo", Number: n}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.Session
+	}
+	lost("after the failure", true)
+	dispatch(5)
+	f.passes(1)
+	lost("another ticket has a session", true)
+	s := dispatch(1)
+	f.passes(1)
+	lost("dispatched by hand", false)
+	f.setState(s.ID, "stopped")
+	if _, err := f.d.Archive(ctx, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.passes(1)
+	lost("dispatched by hand and archived", false)
 }
 
 func TestSchedulerWithAnAgentThatCantRun(t *testing.T) {
@@ -558,7 +599,7 @@ func TestOneStartPerAgentAtATime(t *testing.T) {
 func TestSchedulerReadsTheLoginOnce(t *testing.T) {
 	f := newSchedFixture(t, 1)
 	f.login.err = errors.New("gh is offline")
-	if err := f.s.Pass(ctx, f.projects); err == nil || !strings.Contains(err.Error(), "gh is offline") {
+	if err := f.s.Pass(ctx, f.current); err == nil || !strings.Contains(err.Error(), "gh is offline") {
 		t.Errorf("Pass: %v, want the login's error", err)
 	}
 	f.login.err = nil
@@ -576,7 +617,9 @@ func TestSchedulerReadsTheLoginOnce(t *testing.T) {
 	// A config with no workflow that starts sessions never asks.
 	quiet := &fakeLogin{}
 	s := &Scheduler{Store: f.st, Login: quiet}
-	if err := s.Pass(ctx, []config.Project{schedProject("web", config.DefaultWorkflow(), "web")}); err != nil || quiet.reads != 0 {
+	if err := s.Pass(ctx, func() []config.Project {
+		return []config.Project{schedProject("web", config.DefaultWorkflow(), "web")}
+	}); err != nil || quiet.reads != 0 {
 		t.Errorf("Pass without auto_start: %v, and the login was read %d times", err, quiet.reads)
 	}
 }
@@ -625,7 +668,7 @@ func TestADispatchWaitsForAnotherOfItsTicket(t *testing.T) {
 	f := newSchedFixture(t, 1)
 	creating, goOn := make(chan struct{}), make(chan struct{})
 	f.ws.onCreate = func(string) { close(creating); <-goOn }
-	if err := f.s.Pass(ctx, f.projects); err != nil {
+	if err := f.s.Pass(ctx, f.current); err != nil {
 		t.Fatal(err)
 	}
 	<-creating
@@ -638,7 +681,7 @@ func TestADispatchWaitsForAnotherOfItsTicket(t *testing.T) {
 	refused := make(chan error, 1)
 	go func() { _, err := f.d.Dispatch(ctx, req); refused <- err }()
 	// A pass meanwhile starts nothing: the workflow's start is under way.
-	if err := f.s.Pass(ctx, f.projects); err != nil {
+	if err := f.s.Pass(ctx, f.current); err != nil {
 		t.Fatal(err)
 	}
 	close(goOn)
@@ -676,8 +719,8 @@ func TestNoStartOnceTheSchedulerEnds(t *testing.T) {
 	ended, cancel := context.WithCancel(ctx)
 	cancel()
 	for name, pass := range map[string]func(f *schedFixture) error{
-		"its context ended": func(f *schedFixture) error { return f.s.Pass(ended, f.projects) },
-		"stopped":           func(f *schedFixture) error { f.s.Stop(); return f.s.Pass(ctx, f.projects) },
+		"its context ended": func(f *schedFixture) error { return f.s.Pass(ended, f.current) },
+		"stopped":           func(f *schedFixture) error { f.s.Stop(); return f.s.Pass(ctx, f.current) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newSchedFixture(t, 1)

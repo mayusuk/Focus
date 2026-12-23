@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────╮
+│ Sessions │ Archived (0)                      ││ Peek                         │
+│ ship-feature starts your tickets · 1 of 1    ││ Enter peeks at the selected  │
+│ running                                      ││ session: its latest output,  │
+│ The backlog's tickets have no labels or      ││ or the question or           │
+│ assignees; no:assignee matches them all.     ││ permission it waits on.      │
+│ Separate them with commas; Tab completes.    ││                              │
+│                                              ││                              │
+│   Working (1)                                ││                              │
+│ › ◐ Working  #40 Taken by the workflow       ││                              │
+│   Backlog (2)                                ││                              │
+│   ○ #3 Show the board's order       acme/api ││                              │
+│   ○ #2 Handle a closed board        acme/api ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+filter:                                                                         
+ INSERT  api                                                Blocked 0 · Review 0

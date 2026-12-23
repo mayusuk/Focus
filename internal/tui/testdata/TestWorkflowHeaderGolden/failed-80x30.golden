@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────╮
+│ Sessions │ Archived (0)                      ││ Peek                         │
+│ ship-feature waits: #40 failed and holds its ││ Enter peeks at the selected  │
+│ slot                                         ││ session: its latest output,  │
+│   Needs you (1)                              ││ or the question or           │
+│ › ✗ Failed 3m   #40 Taken by the workflow    ││ permission it waits on.      │
+│     Exited                                   ││                              │
+│   Backlog (2)                                ││                              │
+│   ○ #3 Show the board's order       acme/api ││                              │
+│   ○ #2 Handle a closed board        acme/api ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+Enter peek  u resume  b next blocked  m mark done  s stop  A archive  ? help
+ NORMAL  api                                     Blocked 1 (1 failed) · Review 0
