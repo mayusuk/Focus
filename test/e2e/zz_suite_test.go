@@ -153,6 +153,12 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	u.waitText("› ", "@@ -20,3 +20,4 @@")
 	u.press("[")
 	u.waitText("› ", "@@ -1,4 +1,4 @@")
+	// e opens the worktree's file in $EDITOR, and comes back to the same
+	// hunk of the same diff.
+	u.press("e")
+	waitFile(t, w.editorLog, "/README.md", 1)
+	u.waitText("PR #31 · open")
+	u.waitText("› ", "@@ -1,4 +1,4 @@")
 	u.press("w")
 	u.waitText("Worktree · pr-#7")
 	u.press("w")
