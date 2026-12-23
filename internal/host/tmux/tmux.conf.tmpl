@@ -36,23 +36,33 @@ set -g status-left-length 40
 set -g status-right {{.StatusRight}}
 set -g status-right-length 60
 
-# Ctrl-C: the first press goes to the agent and opens the detach window; a
-# second press inside the window detaches, and the agent never sees it.
+# Ctrl-C: tmux holds the first press for the length of the detach window. A
+# second press inside the window detaches, and the agent sees neither, so
+# leaving a session never interrupts its work. Without a second press the agent
+# gets the first when the window closes, or at once, and before it, when another
+# key is pressed.
 #
 # The window is tmux's repeat timer. The root binding is repeatable (-r), so
 # pressing it starts the timer, and it switches the client to the focus-ctrl-c
 # table. When the timer runs out, tmux puts the client back in the root table.
-# The second Ctrl-C must be repeatable too: tmux leaves repeat mode for a key
-# without -r. Any other key falls back to the root table and reaches the
-# agent. refresh-client -S shows the status bar's hint at once. repeat-time is
-# used for nothing else.
+# The bindings in focus-ctrl-c must be repeatable too: tmux leaves repeat mode
+# for a key without -r. refresh-client -S shows the status bar's hint at once.
+# repeat-time is used for nothing else.
+#
+# @focus-ctrl-c marks the pane whose Ctrl-C is held. It is the pane's own
+# option, so a held Ctrl-C can never reach another session's agent. run-shell's
+# commands are in braces, so that #{@focus-ctrl-c} is read when they run and not
+# when the key is pressed. send-keys without a key sends the one pressed.
 set -g repeat-time {{.WindowMS}}
 set -gq initial-repeat-time {{.WindowMS}}
-bind -r -n C-c send-keys C-c \; switch-client -T focus-ctrl-c \; refresh-client -S
-bind -r -T focus-ctrl-c C-c detach-client
+bind -r -n C-c set -p @focus-ctrl-c 1 \; run-shell -b -d {{.WindowS}} -C { if -F "#{@focus-ctrl-c}" { set -pu @focus-ctrl-c ; send-keys C-c } } \; switch-client -T focus-ctrl-c \; refresh-client -S
+bind -r -T focus-ctrl-c C-c set -pu @focus-ctrl-c \; detach-client
+bind -r -T focus-ctrl-c Any if -F "#{@focus-ctrl-c}" { set -pu @focus-ctrl-c ; send-keys C-c } \; switch-client -T root \; send-keys
 
 # The backup detach key, bound in the root table so it never reaches the agent.
+# After a held Ctrl-C, the agent still gets that one.
 bind -n {{.DetachKey}} detach-client
+bind -r -T focus-ctrl-c {{.DetachKey}} if -F "#{@focus-ctrl-c}" { set -pu @focus-ctrl-c ; send-keys C-c } \; detach-client
 
 # An agent's exit, for focus hook tmux to record, even with Focus closed.
 set-hook -g pane-died {{.PaneDied}}

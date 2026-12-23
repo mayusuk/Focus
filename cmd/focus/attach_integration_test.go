@@ -179,12 +179,12 @@ func (r *tmuxDispatch) requireAgentRunning() {
 
 // detachWithCtrlC presses Ctrl-C twice within the detach window and waits
 // for the client to detach. seen is how many SIGINTs the agent has had; it
-// returns how many it must have had in the end: one more for the first
-// press, and none for the second.
+// returns how many it must have had in the end: no more, as tmux holds the
+// first press and drops both.
 //
 // On a busy machine the second press can come after the window has closed.
-// Then it rightly goes to the agent, and both are pressed again. A second
-// press inside the window that reaches the agent fails the test.
+// Then both rightly go to the agent, and both are pressed again. Presses
+// inside the window that reach the agent fail the test.
 func (u *tuiOnPty) detachWithCtrlC(seen int) int {
 	u.t.Helper()
 	const window = config.DefaultDetachWindowMS * time.Millisecond
@@ -205,7 +205,7 @@ func (u *tuiOnPty) detachWithCtrlC(seen int) int {
 		deadline := time.Now().Add(stateDeadline)
 		for !strings.Contains(u.r.pane(), second) {
 			if len(u.r.clients()) == 0 {
-				return seen + 1
+				return seen
 			}
 			if time.Now().After(deadline) {
 				u.t.Fatalf("a second Ctrl-C %v after the first neither detached nor reached the agent within %v", gap, stateDeadline)
@@ -273,16 +273,15 @@ func TestAttachAndDetachInTheTUI(t *testing.T) {
 	r.waitClients("still attached after one Ctrl-C", s.ID)
 	u.requireRunning()
 
-	// Two quick Ctrl-C return to Focus, where the agent sees the first and
-	// never the second.
+	// Two quick Ctrl-C return to Focus, and the agent sees neither.
 	m = u.mark()
 	sigints := u.detachWithCtrlC(1)
 	r.waitClients("detached by a second quick Ctrl-C")
 	u.waitText(m, "Back from #7. It keeps running.", "Focus to come back")
 	r.waitPane(fmt.Sprintf("SIGINT %d", sigints))
-	time.Sleep(300 * time.Millisecond) // give a stray SIGINT time to arrive
+	time.Sleep(config.DefaultDetachWindowMS*time.Millisecond + 300*time.Millisecond) // a held Ctrl-C would arrive by now
 	if strings.Contains(r.pane(), fmt.Sprintf("SIGINT %d", sigints+1)) {
-		t.Error("the second Ctrl-C reached the agent")
+		t.Error("a Ctrl-C of the two that detached reached the agent")
 	}
 	r.requireAgentRunning()
 

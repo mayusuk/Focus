@@ -5,7 +5,7 @@ A manual run of Focus with real Claude Code, a sample repo and a real GitHub Pro
 The same run also settles three of the Phase 0 manual checks still open in [spikes/FINDINGS.md](../spikes/FINDINGS.md#manual-checks-not-yet-run). Tick them there too:
 
 - **R1 for Claude Code** (step 4.4): a permission request held for more than 10 minutes, answered late from the panel, and one released on attach so Claude Code's own dialog appears.
-- **R2** (step 5, in both terminals): the first Ctrl-C reaches the agent, a quick second one returns to Focus, and Ctrl-] does too.
+- **R2** (step 5, in both terminals): one Ctrl-C reaches the agent after half a second, two quick ones return to Focus without interrupting it, and Ctrl-] returns too.
 - **R5** (step 2.3): the backlog lists the board's issues in the board's manual order.
 
 Allow about an hour. Do it in iTerm2 first, then repeat step 5 in Terminal.app.
@@ -140,7 +140,7 @@ Do this once in iTerm2 and once in Terminal.app.
 
 1. Select a Working or Blocked session and press `a`. The agent's own screen fills the terminal, with Focus's counts in the status bar.
 2. Type a message to Claude Code and send it: the agent answers in its own interface.
-3. **R2:** press Ctrl-C once. Claude Code gets it (it interrupts or shows its own hint), and the status bar says a second Ctrl-C returns to Focus. Wait a second, then press Ctrl-C twice quickly. Focus comes back: "Back from #<n>. It keeps running." The session is still running; attach again to see that Claude Code did not quit.
+3. **R2:** press Ctrl-C once. The status bar says a second Ctrl-C returns to Focus, and half a second later Claude Code gets the first (it interrupts or shows its own hint). Get it working on something again, then press Ctrl-C twice quickly: that must not interrupt it. Focus comes back: "Back from #<n>. It keeps running." The session is still running; attach again to see that Claude Code did not quit.
 4. Attach again and press Ctrl-]: Focus comes back the same way.
 5. Note in **What differed** if Claude Code ever quit on two Ctrl-C presses, and how far apart they were.
 
