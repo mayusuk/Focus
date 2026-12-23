@@ -13,6 +13,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/mayusuk/focus/internal/codehost"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/diff"
 	"github.com/mayusuk/focus/internal/rules"
@@ -557,8 +558,11 @@ func TestEditFileOwnEdit(t *testing.T) {
 	f.src.set(func(s *fakeSource) { s.aheadGate = asked })
 	f.p.keys("e", "e")
 	f.p.look(func(m *Model) {
-		if !f.dv.editing {
+		if f.dv.checking == nil {
 			t.Error("e isn't waiting for git")
+		}
+		if msg, _ := m.Message(); msg != "Opening store.go…" {
+			t.Errorf("while git is asked the message is %q, want that store.go is opening", msg)
 		}
 	})
 	close(asked)
@@ -578,6 +582,151 @@ func TestEditFileOwnEdit(t *testing.T) {
 	})
 	if got := f.opened(); len(got) != 1 {
 		t.Errorf("e pressed twice opened %q, want one editor", got)
+	}
+}
+
+// holdAhead makes git's answer to e wait until the function it returns is
+// called.
+func (f *editFixture) holdAhead() (answer func()) {
+	gate := make(chan struct{})
+	f.src.set(func(s *fakeSource) { s.aheadGate = gate })
+	return func() { close(gate) }
+}
+
+// waitChecked waits until git's answer to e has been taken in.
+func (f *editFixture) waitChecked() {
+	f.t.Helper()
+	f.p.waitFor(5*time.Second, "git's answer", func(m *Model) bool {
+		msg, _ := m.Message()
+		return f.dv.checking == nil && !strings.HasPrefix(msg, "Opening ")
+	})
+}
+
+// TestEditFileWorkingDuringCheck: a session that became Working while git
+// was asked opens read-only, by the editor's flag or as a copy, and no copy
+// is made before git has answered.
+func TestEditFileWorkingDuringCheck(t *testing.T) {
+	for _, tc := range []struct{ editor, note string }{
+		{"vim", "store.go was read-only, since the session was Working"},
+		{"micro", "store.go was a read-only copy, since the session was Working"},
+	} {
+		t.Run(tc.editor, func(t *testing.T) {
+			tmp := t.TempDir()
+			t.Setenv("TMPDIR", tmp)
+			f := newEditFixture(t, reviewPR(), tc.editor, "")
+			f.begin(3)
+			calls := f.src.calls()
+			answer := f.holdAhead()
+			f.p.keys("e")
+			f.p.look(func(m *Model) {
+				if f.dv.checking == nil {
+					t.Error("e isn't waiting for git")
+				}
+			})
+			f.session(func(s *store.Session) { s.State = core.StateName(rules.Working) })
+			if left, _ := os.ReadDir(tmp); len(left) != 0 {
+				t.Errorf("a copy was made before git answered: %v", left)
+			}
+			answer()
+			f.p.waitFor(10*time.Second, "the diff read again after the editor", func(m *Model) bool {
+				return f.src.calls() > calls && !f.dv.wt.loading && !f.dv.prd.loading
+			})
+			got := f.opened()
+			if len(got) != 1 {
+				t.Fatalf("the editor got %q, want one file", got)
+			}
+			if tc.editor == "vim" && !strings.HasPrefix(got[0], "-R ") {
+				t.Errorf("the editor got %q, want -R", got[0])
+			}
+			if tc.editor == "micro" && !strings.Contains(got[0], tmp) {
+				t.Errorf("the editor got %q, want a copy in %s", got[0], tmp)
+			}
+			if msg, failure := f.message(); msg != tc.note || failure {
+				t.Errorf("the message is %q, want %q", msg, tc.note)
+			}
+		})
+	}
+}
+
+// TestEditFileDropped: when the developer goes on to something else while
+// git is asked, no editor opens over it, and e works again afterwards.
+func TestEditFileDropped(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		keys []string
+		// back returns to where e opens a file.
+		back []string
+	}{
+		{"back to the project", []string{"q"}, []string{"D"}},
+		{"the diff opened again", []string{"q", "D"}, nil},
+		{"typing a search", []string{"/"}, []string{"esc"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newEditFixture(t, reviewPR(), "vim", "")
+			f.begin(3)
+			answer := f.holdAhead()
+			f.p.keys("e")
+			f.p.keys(tc.keys...)
+			f.p.look(func(m *Model) {})
+			answer()
+			f.waitChecked()
+			f.p.look(func(m *Model) {
+				if f.dv.editing {
+					t.Error("an editor is opening")
+				}
+			})
+			f.p.keys(tc.back...)
+			f.waitFiles(3)
+			f.waitIdle()
+			f.edit()
+			if got := f.opened(); len(got) != 1 {
+				t.Errorf("the editor opened %q, want only the second e's file", got)
+			}
+		})
+	}
+}
+
+// TestEditFileDroppedBySend: S while git is asked drops the editor, though
+// the session isn't Working until the check's log has been read and sent.
+func TestEditFileDroppedBySend(t *testing.T) {
+	f := newEditFixture(t, reviewPR(), "vim", "")
+	opts := f.options()
+	opts.Editor = func() string { return f.editor }
+	sending := make(chan struct{})
+	send := opts.SendFailedCheck
+	opts.SendFailedCheck = func(ctx context.Context, id, check string) (store.Session, error) {
+		<-sending
+		return send(ctx, id, check)
+	}
+	f.start(opts, 160, 40)
+	f.diffFixture.open(3)
+	f.waitIdle()
+	answer := f.holdAhead()
+	f.p.keys("e", "tab", "tab")
+	f.p.look(func(m *Model) {
+		for i, r := range f.dv.checks.Rows() {
+			if c, ok := r.(checkRow); ok && c.c.Result() == codehost.Failed {
+				f.dv.checks.Select(i)
+			}
+		}
+	})
+	f.p.keys("S")
+	f.p.look(func(m *Model) {
+		if f.dv.sending == "" || f.dv.checking != nil {
+			t.Errorf("sending %q, still to open %v; want the check being sent and no editor", f.dv.sending, f.dv.checking)
+		}
+	})
+	answer()
+	// The check's result goes through the same loop, after git's answer.
+	f.p.waitFor(5*time.Second, "git to answer", func(m *Model) bool {
+		var n int
+		f.src.set(func(s *fakeSource) { n = len(s.aheadOf) })
+		return n >= 2
+	})
+	close(sending)
+	f.p.waitFor(5*time.Second, "the Project view after S", func(m *Model) bool { return m.Current().ID() == Project })
+	if got := f.opened(); len(got) != 0 {
+		t.Errorf("the editor opened %q, want none", got)
 	}
 }
 

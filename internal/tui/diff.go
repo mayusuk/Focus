@@ -157,6 +157,9 @@ type DiffView struct {
 	sending string
 	// editing is set from when e opens an editor until it has exited.
 	editing bool
+	// checking is the press of e that waits for git before its editor opens
+	// (editChecked); nil when none does.
+	checking *editRequest
 }
 
 // NewDiffView returns the Diff view, showing no session until D opens one.
@@ -321,6 +324,8 @@ func (v *DiffView) Receive(m *Model, msg tea.Msg) tea.Cmd {
 		}
 	case checkSent:
 		return v.checkSent(m, msg)
+	case editChecked:
+		return v.checked(m, msg)
 	case fileEdited:
 		return v.edited(m, msg)
 	}
@@ -384,6 +389,8 @@ func (v *DiffView) Open(m *Model, s store.Session) tea.Cmd {
 	v.mu.Unlock()
 	v.session, v.pr, v.chose, v.mode, v.ahead = s, nil, false, worktreeMode, false
 	v.wt, v.prd = diffState{}, diffState{}
+	// An editor asked for on the diff shown before doesn't open over this one.
+	v.checking = nil
 	v.shownMode, v.shownDiff, v.open, v.openPath, v.openHunks, v.openErr = noMode, nil, nil, "", nil, nil
 	for _, l := range []*List{v.files, v.hunks, v.checks} {
 		l.SetRows(nil)
@@ -508,12 +515,8 @@ func (v *DiffView) prHead() string {
 // another pull request, or another head, than the one the store now has,
 // as after the poller stores a new PR for the branch or a new push. R
 // fetches it again.
-func (v *DiffView) outdated() bool { return !v.prd.loading && v.behindStore() }
-
-// behindStore is outdated, but also while a fetch runs, when a diff from the
-// cache shows.
-func (v *DiffView) behindStore() bool {
-	return v.prd.d != nil && (v.prd.number != v.prNumber() || v.prd.head != v.prHead())
+func (v *DiffView) outdated() bool {
+	return v.prd.d != nil && !v.prd.loading && (v.prd.number != v.prNumber() || v.prd.head != v.prHead())
 }
 
 // cacheKey names the session's branch in the cache.
@@ -709,6 +712,9 @@ func (v *DiffView) sendCheck(m *Model) tea.Cmd {
 		return nil
 	}
 	v.sending = name
+	// An editor still to open would open writable: the session is Working
+	// only once the check's log is read and sent.
+	v.checking = nil
 	m.Inform(fmt.Sprintf("Sending check %s to %s…", name, to))
 	id, send := v.session.ID, v.opts.SendFailedCheck
 	return func() tea.Msg {

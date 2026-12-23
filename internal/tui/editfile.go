@@ -43,11 +43,35 @@ type fileEdited struct {
 	err  error
 }
 
+// editRequest is one press of e: the file, and where it was selected.
+type editRequest struct {
+	// id is the session whose worktree has the file.
+	id  string
+	f   *diff.File
+	row Row
+	// mode is the diff the file was selected in, and number and head the
+	// pull request and the commit that diff was fetched for.
+	mode   diffMode
+	number int
+	head   string
+	// opening is what the status line says while git is asked.
+	opening string
+}
+
+// editChecked is what git said, before the editor opens, of whether the
+// worktree is ahead of the pull request's diff.
+type editChecked struct {
+	req   *editRequest
+	ahead bool
+}
+
 // editFile is e: it opens the selected file from the session's worktree, at
 // the selected line, read-only while the session is Working (FR-024). What
-// can't be opened is refused with its reason, and starts no editor.
+// can't be opened is refused with its reason, and starts no editor. From a
+// pull request's diff it first asks git whether the worktree is ahead, and
+// checked opens the editor once git has answered.
 func (v *DiffView) editFile(m *Model) tea.Cmd {
-	if v.editing {
+	if v.editing || v.checking != nil {
 		// The editor is about to open: one press opens one.
 		return nil
 	}
@@ -65,35 +89,63 @@ func (v *DiffView) editFile(m *Model) tea.Cmd {
 		m.Fail(name + " is a binary file, so there are no lines to edit")
 		return nil
 	}
-	// The session as it is now: its agent may have started a turn since the
-	// view last read it.
-	s, err := v.sessionNow(m)
-	if err != nil {
-		m.Fail("Couldn't read the session, so nothing was opened: " + err.Error())
+	req := &editRequest{id: v.SessionID(), f: f, row: row, mode: v.showing(), number: v.prd.number, head: v.prd.head}
+	if req.mode != prMode || v.movedOn(req) {
+		return v.launch(m, req, false)
+	}
+	s, _, ok := v.fileNow(m, f)
+	if !ok {
 		return nil
 	}
-	if s.WorktreePath == "" {
-		m.Fail("This session has no worktree to edit files in")
+	req.opening = "Opening " + filepath.Base(name) + "…"
+	m.Inform(req.opening)
+	v.checking = req
+	// Before the editor opens, so the developer's own edit doesn't count.
+	ahead := v.aheadNow(s)
+	return func() tea.Msg { return editChecked{req: req, ahead: ahead()} }
+}
+
+// checked opens the editor now that git has answered. Focus took keys
+// meanwhile: the request is dropped when the developer has left the diff, or
+// is typing, since the editor would take the screen from what they do now.
+func (v *DiffView) checked(m *Model, msg editChecked) tea.Cmd {
+	if text, _ := m.Message(); text == msg.req.opening {
+		m.msg = message{}
+	}
+	if v.checking != msg.req {
+		// A diff was opened since: another session's, or this one's again.
 		return nil
 	}
-	file, err := worktreeFile(s.WorktreePath, f.Path())
-	if err != nil {
-		m.Fail(name + " " + err.Error())
+	v.checking = nil
+	if m.Current().ID() != Diff || m.Mode() != Normal || m.overlay != nil {
 		return nil
 	}
+	return v.launch(m, msg.req, msg.ahead)
+}
+
+// launch opens the editor on req's file. It reads the session and the file
+// as they are now, with no wait left before the editor opens: the session's
+// agent may have started a turn since the view last read it, or since e was
+// pressed.
+func (v *DiffView) launch(m *Model, req *editRequest, ahead bool) tea.Cmd {
+	s, file, ok := v.fileNow(m, req.f)
+	if !ok {
+		return nil
+	}
+	name := printable(req.f.Path())
 	total, err := countLines(file)
 	if err != nil {
 		m.Fail(fmt.Sprintf("Couldn't read %s: %v", name, err))
 		return nil
 	}
 	// A file whose hunks can't be read opens without a line.
-	hunks, _ := v.hunksOf(f)
+	hunks, _ := v.hunksOf(req.f)
 	readOnly := s.State == core.StateName(rules.Working)
 	command := ""
 	if v.opts.Editor != nil {
 		command = v.opts.Editor()
 	}
-	l, err := editor.New(editor.Resolve(command, nil)).Launch(file, editLine(row, hunks, total), readOnly)
+	l, err := editor.New(editor.Resolve(command, nil)).Launch(file, editLine(req.row, hunks, total), readOnly)
 	if err != nil {
 		m.Fail(fmt.Sprintf("Couldn't make a read-only copy of %s: %v", name, err))
 		return nil
@@ -105,36 +157,50 @@ func (v *DiffView) editFile(m *Model) tea.Cmd {
 	case readOnly:
 		notes = append(notes, filepath.Base(name)+" was read-only, since the session was Working")
 	}
-	var ahead func() bool
 	switch {
-	case v.showing() == prMode && v.behindStore():
-		notes = append(notes, "This diff was out of date, so the line may have moved")
-	case v.showing() == prMode:
-		ahead = v.aheadNow(s)
-	default:
+	case req.mode != prMode:
 		// A pull request opened meanwhile doesn't replace the diff the
 		// developer comes back to; w switches to it.
 		v.chose, v.mode = true, worktreeMode
+	case v.movedOn(req):
+		notes = append(notes, "This diff was out of date, so the line may have moved")
+	case ahead:
+		notes = append(notes, "The worktree is ahead of the PR, so the line may have moved")
 	}
 	v.editing = true
-	id := s.ID
-	run := m.RunEditor(l.Cmd, func(err error) tea.Msg {
+	return m.RunEditor(l.Cmd, func(err error) tea.Msg {
 		note := strings.Join(notes, ". ")
 		if cerr := l.Close(); cerr != nil {
 			note += ". Focus couldn't delete it: " + cerr.Error()
 		}
-		return fileEdited{id: id, note: note, err: err}
+		return fileEdited{id: req.id, note: note, err: err}
 	})
-	if ahead == nil {
-		return run
+}
+
+// movedOn reports whether the store now has another pull request, or another
+// head, than the diff req's file was selected in.
+func (v *DiffView) movedOn(req *editRequest) bool {
+	return req.number != v.prNumber() || req.head != v.prHead()
+}
+
+// fileNow is the session as the store has it now, and the absolute path of
+// f in its worktree. When there is no file to open it says why, and ok is
+// false.
+func (v *DiffView) fileNow(m *Model, f *diff.File) (s store.Session, file string, ok bool) {
+	s, err := v.sessionNow(m)
+	if err != nil {
+		m.Fail("Couldn't read the session, so nothing was opened: " + err.Error())
+		return s, "", false
 	}
-	return func() tea.Msg {
-		// Before the editor opens, so the developer's own edit doesn't count.
-		if ahead() {
-			notes = append(notes, "The worktree is ahead of the PR, so the line may have moved")
-		}
-		return run()
+	if s.WorktreePath == "" {
+		m.Fail("This session has no worktree to edit files in")
+		return s, "", false
 	}
+	if file, err = worktreeFile(s.WorktreePath, f.Path()); err != nil {
+		m.Fail(printable(f.Path()) + " " + err.Error())
+		return s, "", false
+	}
+	return s, file, true
 }
 
 // aheadNow returns a check, to run off the UI goroutine, of whether session
