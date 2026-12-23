@@ -75,7 +75,7 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
 
 ### Keys
 
-3. **What `keymap.toml` means.** Sections are `[global]`, `[projects]`, `[project]`, `[diff]`, `[picker]`, `[help]` and `[attached]`; `[peek]`, which plan.md's example uses, means the same as `[project]`, where the panel's keys live. A line is `"key" = "action"`. An action named in a section has there only the keys the file gives it, so its default key is free; a key given to another action is taken from its old one. `"key" = ""` turns a key off. A clash or a mistake is a problem with its fix on the Projects view, and Focus then runs on the default keys, never on half a file. The file is read when Focus starts (US11.5).
+3. **What `keymap.toml` means.** Sections are `[global]`, `[projects]`, `[project]`, `[diff]`, `[picker]`, `[link]`, `[help]` and `[attached]`; `[peek]`, which plan.md's example uses, means the same as `[project]`, where the panel's keys live. A line is `"key" = "action"`. An action named in a section has there only the keys the file gives it, so its default key is free; a key given to another action is taken from its old one. `"key" = ""` turns a key off. A clash or a mistake is a problem with its fix on the Projects view, and Focus then runs on the default keys, never on half a file. The file is read when Focus starts (US11.5).
 4. **What can't be remapped:** Esc, Enter, Tab and Ctrl-C while typing (FR-026 names Esc), and double Ctrl-C while attached (FR-019). The command line and help must each keep a key. `[attached]` in `config.toml` still works, with a warning that it moved; `keymap.toml` wins.
 
 ### Outside sessions
@@ -153,7 +153,6 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **Installing the formula in CI is a job of its own,** `formula.yml`, which also runs when `go.mod` changes, since Homebrew builds with its own Go.
 26. **Outside sessions in projects, links and ends (`outside-lists`).** These came up while building `internal/core/outsidelist.go` and `internal/store/outsidelinks.go`. The owner accepted the first two on issue #200.
     - **A linked ticket counts as taken for good,** so no workflow starts on it, even after the link ends and the ticket is back in the backlog: someone has already worked on it. A ticket linked by mistake has to be dispatched by hand.
-    - **Until `tui-outside`, no view lists the outside sessions.** They are in the counts, so when only outside sessions are Blocked, `b` says where the longest waiting one runs.
     - **Focus looks for a new or moved session every second** while it is open, and at once when its config changes. With nothing new, that reads one number. A config that doesn't load moves nothing.
     - **A project whose repo path is itself a linked worktree** has the sessions in that worktree, beside those whose main checkout it names. That worktree is then the developer's checkout too, so a session in it shows as not isolated.
     - **A link ends when its session leaves the project,** also for a moment, as when the agent changes to a folder of another repository, or the project is renamed in the config. Linking again takes one step.
@@ -162,6 +161,17 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **Only a ticket Focus has cached can be linked,** which is every ticket in the project's list. The link itself writes nothing to the tracker.
     - **A worktree of a bare repository counts as the developer's checkout,** since there is no other, so it shows as not isolated.
     - **A failure to read processes goes to `focus.log` once,** until it changes or a check works, since the check runs every 5 seconds.
+27. **Showing outside sessions (`tui-outside`).** These came up while building `internal/tui/outside.go`.
+    - **A session with no ticket shows its summary where the ticket would be,** and one under Other sessions its folder. At 80 columns there is no room for both an empty ticket column and the summary.
+    - **The mark for the developer's own checkout is `!`,** in the row and before the panel's line that explains it.
+    - **An outside row is a type of its own,** not a Focus session with a flag, so no command that steers a session or changes its life can take one. A test goes over the registry, and fails for an action added later that does nothing and says nothing.
+    - **The Projects view has a second pane only while it peeks at one of the Other sessions.** Enter opens and closes it. On a project there is nothing to peek at, so the pane goes.
+    - **The list of tickets is an overlay with a section of its own in the keymap, `[link]`.** `link-cancel` must keep a key there, as `picker-cancel` does in the picker.
+    - **The list has every open ticket of the project, also one that has a session.** Two sessions can work on one ticket.
+    - **`D` refuses on an outside row** and says where it runs, until `outside-diff`.
+    - **`b` goes through Focus's own Blocked sessions first, then the outside ones, the longest waiting first in each,** and starts again after the last.
+    - **After `/clear` the selection and the open panel stay on the session,** since it is the same agent in the same tab. A session that moves to another project or out of all of them closes the panel, and the message says where it went, not that it ended.
+    - **A notification selects its session through `OpenOutside`,** which `outside-notify` is to call with the session its notification names.
 
 ## Left out
 
