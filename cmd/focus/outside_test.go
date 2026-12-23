@@ -699,7 +699,9 @@ func TestOutsideKeepsNoPayload(t *testing.T) {
 }
 
 // TestOutsideToolEventsAreQuiet: a busy session doesn't reload the TUI at each
-// tool, although its transcript grows.
+// tool, although its transcript grows. It also holds a recorded call to
+// statusBudget, in this process and with a made-up process table, so that CI
+// times one too: TestOutsideBinaryIsFast records nothing without a terminal.
 func TestOutsideToolEventsAreQuiet(t *testing.T) {
 	o := newOutside(t, "claude")
 	transcript := filepath.Join(o.dir, "transcript.jsonl")
@@ -722,7 +724,14 @@ func TestOutsideToolEventsAreQuiet(t *testing.T) {
 		t.Errorf("100 tool events moved the change counter %d times, want at most once", moved)
 	}
 	sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
-	t.Logf("median call in this process %v", times[len(times)/2])
+	took := times[len(times)/2]
+	t.Logf("median call in this process %v", took)
+	if budget := statusBudget(); took > budget {
+		t.Errorf("median recorded call took %v, want under %v", took, budget)
+	}
+	if got := o.one(); got.State != core.StateName(rules.Working) || !strings.Contains(string(got.Events), core.KindName(rules.KindToolStarted)) {
+		t.Errorf("state %q from %s, want the tool events recorded", got.State, got.Events)
+	}
 	o.call(o.recorded("stop.json", say("done now")))
 	if got := o.one(); got.Summary != "done now" {
 		t.Errorf("summary %q at the turn's end", got.Summary)
@@ -730,8 +739,9 @@ func TestOutsideToolEventsAreQuiet(t *testing.T) {
 }
 
 // TestOutsideBinaryIsFast runs the built binary against a database, as an
-// agent does. Run from a terminal, this test is the agent, and each call is
-// recorded; with no terminal, as in CI, the call ends at the process look-up.
+// agent does. Run from a terminal, this test is the agent, and the calls must
+// be recorded. With no terminal, as in CI, a call ends at the process look-up;
+// that is timed, and the test then skips, to say that nothing was recorded.
 func TestOutsideBinaryIsFast(t *testing.T) {
 	o := newOutside(t, "claude")
 	env := append(environWithout(SessionEnv), "FOCUS_HOME="+o.h.dir)
@@ -748,4 +758,9 @@ func TestOutsideBinaryIsFast(t *testing.T) {
 			t.Errorf("logged %s", l)
 		}
 	}
+	// As the hooks looked it up, from their parent, which is this process.
+	if p, err := process.Agent(process.System{}, os.Getpid()); err != nil || p.TTY == 0 {
+		t.Skip("no terminal, so only calls that record nothing were timed; TestOutsideToolEventsAreQuiet times recorded ones")
+	}
+	o.one()
 }
