@@ -1,0 +1,21 @@
+# keymap.toml: only overrides; defaults ship built in
+[global]
+"b" = "jump-next-blocked"   # FR-038: one key from any view
+":" = "command-line"
+"?" = "help"
+
+[project]
+"enter" = "peek"
+"a"     = "attach"
+"D"     = "diff"
+"d"     = "dispatch"
+"m"     = "mark-done"
+
+[peek]
+"y" = "approve"
+"n" = "deny"
+
+[attached]
+detach           = "ctrl-c ctrl-c"
+detach_window_ms = 500
+detach_key       = "ctrl-]"   # backup that never reaches the agent
