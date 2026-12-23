@@ -128,6 +128,8 @@ type DoctorConfig struct {
 	// (config.Load's error); Config is nil then.
 	Config    *config.Config
 	ConfigErr error
+	// Keymap is how keymap.toml was read; nil leaves its row out.
+	Keymap *KeymapCheck
 	// Agents are the agent drivers to check.
 	Agents []agent.AgentDriver
 	// HooksSeen reports whether a session Focus started with the agent has
@@ -178,13 +180,30 @@ const checkTrustSuffix = " hook trust"
 // CheckConfig is the name of the config file's rows.
 const CheckConfig = "Config"
 
+// CheckKeymap is the name of keymap.toml's rows.
+const CheckKeymap = "Keymap"
+
+// KeymapCheck is keymap.toml as the TUI reads it: whether there is one, how
+// many actions it puts on other keys, and its problems, with which Focus runs
+// on the default keys.
+type KeymapCheck struct {
+	File     string
+	Found    bool
+	Changed  int
+	Problems config.Problems
+}
+
+// CheckAutoStart is the name of the row for the workflows with auto_start.
+const CheckAutoStart = "Workflow starts"
+
 // Doctor checks what Focus needs on this Mac (plan.md, Commands; US12.1,
 // FR-032, FR-043): git; tmux 3.3 or later; gh, its login to github.com, and
 // the read:project scope when any project has a board; each agent CLI, its
 // login, Focus's hooks and whether they are trusted, through the driver's
 // Check; terminal-notifier, the terminal a notification's click opens Focus in,
-// and the Automation permission; and the config file, with each of its problems
-// as a row. It never posts a notification.
+// and the Automation permission; the config file and the keymap, with each of
+// their problems as a row; and the workflows that start sessions. It never
+// posts a notification, and never starts a session.
 //
 // Everything wrong is a row with its fix. Doctor returns an error only when
 // ctx ends.
@@ -209,7 +228,30 @@ func Doctor(ctx context.Context, cfg DoctorConfig) ([]Check, error) {
 		}
 	}
 	d.config()
+	d.keymap()
+	if err := d.autoStart(ctx); err != nil {
+		return nil, err
+	}
 	return d.checks, nil
+}
+
+// keymap is a row for keymap.toml, or one for each of its problems. They are
+// warnings, since Focus works without the file.
+func (d *doctor) keymap() {
+	k := d.cfg.Keymap
+	switch {
+	case k == nil:
+	case len(k.Problems) > 0:
+		for _, p := range k.Problems {
+			d.add(CheckKeymap, CheckWarning, problemDetail(p), p.Fix)
+		}
+	case !k.Found:
+		d.add(CheckKeymap, CheckOK, "no "+k.File+", so every key is the default one", "")
+	case k.Changed == 1:
+		d.add(CheckKeymap, CheckOK, k.File+" loads, with the keys of 1 action changed", "")
+	default:
+		d.add(CheckKeymap, CheckOK, fmt.Sprintf("%s loads, with the keys of %d actions changed", k.File, k.Changed), "")
+	}
 }
 
 type doctor struct {
@@ -593,6 +635,56 @@ func (d *doctor) config() {
 	for _, w := range d.cfg.Config.Warnings {
 		d.add(name, CheckWarning, problemDetail(w), w.Fix)
 	}
+}
+
+// autoStart is a row that names the workflows with auto_start and their
+// projects (US14), a warning when the login that says whose tickets they may
+// take can't be read. Without such a workflow there is no row.
+func (d *doctor) autoStart(ctx context.Context) error {
+	if d.cfg.Config == nil || d.cfg.ConfigErr != nil {
+		return nil
+	}
+	var names []string
+	limits, projects := map[string]int{}, map[string][]string{}
+	for _, p := range d.cfg.Config.Projects {
+		if !autoStarts(p) {
+			continue
+		}
+		name := p.Workflow.Name
+		if projects[name] == nil {
+			names = append(names, name)
+		}
+		limits[name] = p.Workflow.MaxSessions
+		projects[name] = append(projects[name], p.Name)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	for i, name := range names {
+		names[i] = fmt.Sprintf("%s in %s, %d at once", name, strings.Join(projects[name], ", "), limits[name])
+	}
+	what := strings.Join(names, "; ")
+
+	client := &ghcli.Client{Runner: d.cfg.GH, Timeout: d.cfg.Timeout}
+	login, err := client.Login(ctx)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		reason, fix := err.Error(), FixGHStatus
+		var ge *ghcli.Error
+		if errors.As(err, &ge) {
+			reason = ge.Message
+			if ge.Fix != "" {
+				fix = ge.Fix
+			}
+		}
+		d.add(CheckAutoStart, CheckWarning,
+			"Focus can't read your GitHub login ("+reason+"), so these workflows start nothing: "+what, fix)
+		return nil
+	}
+	d.add(CheckAutoStart, CheckOK, "while Focus is open, these workflows start the tickets "+login+" created: "+what, "")
+	return nil
 }
 
 // problemDetail is a config problem without its fix, which has its own

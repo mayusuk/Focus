@@ -129,9 +129,9 @@ type Page struct {
 	// Content draws the page when it has no list.
 	Content func(width, height int) string
 	// Status is what the pane's header shows after the page titles while
-	// the page is shown, such as an active filter or a stale list; nil or
-	// empty shows nothing.
-	Status func() string
+	// the page is shown, such as an active filter or a stale list, in room
+	// columns; what is wider is cut. Nil or empty shows nothing.
+	Status func(room int) string
 }
 
 // above returns the page's lines above its list, at most height of them.
@@ -196,6 +196,25 @@ func (p *Pane) render(width, height int, focused bool) string {
 // header is the pane's first line: its page titles, the shown one lit, and
 // the shown page's status.
 func (p *Pane) header(width int) string {
+	line := p.titles()
+	if pg := p.Page(); pg != nil && pg.Status != nil {
+		if status := pg.Status(p.statusRoom(width)); status != "" {
+			line += strings.Repeat(" ", statusGap) + status
+		}
+	}
+	return ansi.Truncate(line, width, "…")
+}
+
+// statusGap is the space between the page titles and the page's status.
+const statusGap = 2
+
+// statusRoom is how many of width columns the header leaves for the status.
+func (p *Pane) statusRoom(width int) int {
+	return max(width-lipgloss.Width(p.titles())-statusGap, 0)
+}
+
+// titles are the header's page titles, the shown one lit.
+func (p *Pane) titles() string {
 	titles := make([]string, len(p.Pages))
 	for i, pg := range p.Pages {
 		if i == p.page {
@@ -204,13 +223,7 @@ func (p *Pane) header(width int) string {
 			titles[i] = styles.pageOff.Render(pg.Title)
 		}
 	}
-	line := strings.Join(titles, styles.muted.Render(" │ "))
-	if pg := p.Page(); pg != nil && pg.Status != nil {
-		if status := pg.Status(); status != "" {
-			line += "  " + status
-		}
-	}
-	return ansi.Truncate(line, width, "…")
+	return strings.Join(titles, styles.muted.Render(" │ "))
 }
 
 // paneWidths splits width between panes by weight, the last pane taking

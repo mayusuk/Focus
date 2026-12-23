@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
+│ Sessions │ Archived (0)  ship-feature waits for the backlog                                                          ││ Peek                                                                         │
+│   No sessions yet. Pick a ticket and press d to dispatch.                                                            ││ Enter peeks at the selected session: its latest output, or the question or   │
+│   Backlog                                                                                                            ││ permission it waits on.                                                      │
+│   Loading the backlog…                                                                                               ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
+d dispatch  b next blocked  f filter backlog  R refresh backlog  Tab next page  j down  k up  / search  z zoom  Esc back  : command  ? help
+ NORMAL  api                                                                                                                                                                        Blocked 0 · Review 0

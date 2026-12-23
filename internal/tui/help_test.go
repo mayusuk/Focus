@@ -181,6 +181,40 @@ func TestHelpAttachedKey(t *testing.T) {
 	}
 }
 
+// TestHelpAttachedKeyFromKeymap: help names the detach key an attach binds,
+// with keymap.toml's over the config's, before a config has loaded too. A file
+// with a problem doesn't count.
+func TestHelpAttachedKeyFromKeymap(t *testing.T) {
+	const inKeymap = "[attached]\ndetach_key = \"ctrl-o\"\n"
+	const problem = "[project]\n\"x\" = \"atach\"\n"
+	for _, tc := range []struct{ name, keymap, inConfig, want string }{
+		{"neither", "", "", "Ctrl-]"},
+		{"config alone", "", "ctrl-g", "Ctrl-G"},
+		{"keymap, no config yet", inKeymap, "", "Ctrl-O"},
+		{"both", inKeymap, "ctrl-g", "Ctrl-O"},
+		{"keymap with a problem", inKeymap + problem, "ctrl-g", "Ctrl-G"},
+		{"keymap with a problem, no config yet", inKeymap + problem, "", "Ctrl-]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := mapped(t, tc.keymap)
+			if tc.inConfig != "" {
+				cfg := apiConfig()
+				cfg.Attached.DetachKey = tc.inConfig
+				m.views[Project].(*ProjectView).SetConfig(cfg, nil)
+			}
+			m.Update(keyMsg("?"))
+			h, ok := m.Overlay().(*help)
+			if !ok {
+				t.Fatal("? opened no help")
+			}
+			rows := helpRowsOf(h)
+			if got := rows[len(rows)-1].keys; got != tc.want {
+				t.Errorf("help says %q comes back to Focus, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestHelpNamesRunFromTheCommandLine: every name help shows runs from the
 // command line, opened in the view or in help itself, which it closes
 // (US11.3).
@@ -609,6 +643,38 @@ func TestHintLinesGolden(t *testing.T) {
 		add("help")
 	}
 	golden.RequireEqual(t, out.String())
+}
+
+// TestHelpHintsSayHowToClose: help's hints name a key that closes it, that of
+// help itself when keymap.toml leaves close-help none.
+func TestHelpHintsSayHowToClose(t *testing.T) {
+	const off = "[help]\n\"q\" = \"\"\n\"esc\" = \"\"\n\"ctrl-c\" = \"\"\n"
+	for _, tc := range []struct{ name, keymap, key, label string }{
+		{"default", "", "q", "q"},
+		{"moved", "[help]\n\"x\" = \"close-help\"\n", "x", "x"},
+		{"one left", "[help]\n\"q\" = \"\"\n\"ctrl-c\" = \"\"\n", "esc", "Esc"},
+		{"none", off, "?", "?"},
+		{"none, help moved", off + "\";\" = \"help\"\n", ";", ";"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := mapped(t, tc.keymap)
+			requireNoProblems(t, m)
+			for _, width := range []int{80, 40} {
+				m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+				m.Update(keyMsg("?"))
+				if _, ok := m.Overlay().(*help); !ok {
+					t.Fatal("? opened no help")
+				}
+				if line := ansi.Strip(m.renderLine()); !strings.HasPrefix(line, tc.label+" close  ") {
+					t.Errorf("at %d columns the hints are %q, want them to start with %q", width, line, tc.label+" close")
+				}
+				m.Update(keyMsg(tc.key))
+				if m.Overlay() != nil {
+					t.Fatalf("%s didn't close help", tc.key)
+				}
+			}
+		})
+	}
 }
 
 // TestFirstUseByTheHints walks SC-008's path at 80 by 24: each key a

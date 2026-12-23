@@ -54,6 +54,61 @@ Focus runs Claude Code and Codex on GitHub issues, on macOS, and notifies you wh
 
 6. Run `focus`. `?` lists every key of the view you are in, or of the dispatch picker, with each action's name, which `:` runs. Enter opens a project; in its backlog, `d` then Enter dispatches a ticket to the project's agent in a new worktree; before Enter, `h` and `l` choose Claude Code or Codex, and `j` then `h` and `l` its model. In a project with several repos, `j` again reaches them: `h` and `l` move, and Space chooses or drops one, for a session in each. Those sessions share one row: Enter opens it to them and `h` closes it, and since their pull requests don't close the ticket, you close it once all have merged. `b` jumps to the next session that needs you, Enter peeks at it, `r` replies, `y` and `n` approve and deny, `a` attaches (two quick Ctrl-C or Ctrl-] come back), `D` shows the diff, where `e` opens the file under the cursor in your editor at its line, read-only while the session is Working, and `q` on the Projects view quits. `s` stops a session, and `u` resumes a Stopped or Failed one with its earlier conversation, also after the Mac restarted, with a prompt if you type one. `m` marks a session done and offers to clean up its worktree and branch, as `c` does later; `A` archives a session, which then shows on the Archived page (Tab), where `A` brings it back; `X` removes a session with its worktree and branch. None of them deletes uncommitted work, and Focus asks before it deletes a branch with unpushed commits. Sessions keep running when Focus is closed.
 
+### Change the keys
+
+Put a file `keymap.toml` beside `config.toml`, with only the keys you want to change. Focus reads it when it starts.
+
+```toml
+[project]                   # the Project view and its peek panel; [peek] means the same
+"x"         = "attach"      # x attaches, and a does nothing
+"g d"       = "diff"        # g, then d
+"ctrl-r"    = "refresh"
+"X"         = ""            # turns a key off
+
+[attached]                  # while you are attached to a session
+detach_key       = "ctrl-o" # beside two quick Ctrl-C, which always return to Focus
+detach_window_ms = 400      # how quick they must be
+```
+
+- The sections are `[global]` for every view, `[projects]`, `[project]`, `[diff]`, `[picker]` for the dispatch picker, `[help]` and `[attached]`. A view's own key wins over the same key in `[global]`.
+- The names are the command line's: press `:` in a view, then Tab, to list them. The picker's are `picker-start`, `picker-cancel`, `picker-next-field`, `picker-prev-field`, `picker-next-choice`, `picker-prev-choice`, `picker-toggle-repo` and `picker-type`.
+- An action you name in a section has only the keys you give it there. A key you give to one action is taken from the one that had it.
+- Keys are written `x`, `X`, `enter`, `space`, `up`, `f5`, `ctrl-w`, `alt-x`, `shift-tab` or, one after another, `g g`.
+- The command line and help must each keep a key in every view and in help itself, and help in the picker too. `picker-cancel` must keep one in the picker, so that you can always leave it. While you type, Esc, Enter, Tab and Ctrl-C can't be changed.
+
+With any mistake in the file, Focus starts on the default keys and lists what to fix on the Projects view, as `focus doctor` does. `[attached]` in `config.toml` still works, but `keymap.toml` wins.
+
+### Let a workflow start sessions
+
+A project's workflow can take your tickets on its own, one after another, while Focus is open. Write it in `workflows/ship-feature.md`, beside `config.toml`, with `auto_start` between the `---` lines, and name it in the project with `workflow = "ship-feature"`:
+
+```
+---
+finish       = "pr"      # or "push", or "done"
+auto_start   = true
+max_sessions = 1         # how many of its sessions may run at once; 1 by default
+---
+Work on {{ticket.repo}}#{{ticket.number}}: {{ticket.title}}
+
+{{ticket.body}}
+
+{{ticket.comments}}
+
+When done, commit, push the branch and open a draft PR whose body says "{{ticket.closing}}".
+```
+
+Focus reads the file with the config: when it starts, and after `e` on the Projects view. Turning `auto_start` off starts nothing more, and leaves the sessions there are running. `focus doctor` names the workflows that start sessions.
+
+- **Which tickets.** Only those created by the login `gh` uses, in backlog order, each in its own repo, on the project's agent and model.
+- **Each ticket once.** A workflow never takes a ticket that was dispatched before, by you or by a workflow, even after you archive or remove its session. Dispatch it by hand to try again.
+- **What frees a slot.** A session that is Ready for review, Stopped, Done, archived or removed. A Working or Blocked one holds its slot, and so does a Failed one, until you resume it and it finishes, or you archive or remove it. The limit counts all projects that use the workflow.
+- **What you see.** A message when a session starts or can't, `workflow` as the origin on its row, and at the top of the project how the workflow stands: how many run, or why it waits. A start that fails before it has a session leaves no row, and its ticket is usually used up: `focus.log`, beside `config.toml`, keeps each failed start with its ticket and the reason. An agent that can't run uses up no ticket, and is logged once, not at every try.
+- **With Focus closed** nothing starts. Sessions that already run go on.
+
+**Take care on a public repository.** The agent gets the ticket's comments too, whoever wrote them, and with `auto_start` nobody reads them first: that is text from strangers in your agent's prompt. There, leave `{{ticket.comments}}` out of the workflow, or leave `auto_start` off.
+
+### Try it apart from your own work
+
 Set `FOCUS_HOME` to a folder of its own to try Focus without touching any other Focus state.
 
 ## The interaction prototype

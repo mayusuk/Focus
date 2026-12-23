@@ -76,7 +76,7 @@ type (
 func (v *ProjectView) SetConfig(cfg *config.Config, err error) {
 	v.cfg, v.cfgErr = cfg, err
 	if cfg != nil && err == nil {
-		v.attached = cfg.Attached
+		v.lastCfg = cfg
 	}
 	if v.loaded {
 		// A ticket group's sessions go by the config's repo order, and a

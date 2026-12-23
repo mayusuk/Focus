@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"github.com/mayusuk/focus/internal/codehost"
+	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/ghcli"
+	"github.com/mayusuk/focus/internal/host"
 	"github.com/mayusuk/focus/internal/notify"
 	"github.com/mayusuk/focus/internal/process"
 	"github.com/mayusuk/focus/internal/terminal"
@@ -39,6 +41,9 @@ type app struct {
 	now func() time.Time
 	// codeHost answers the pr finish signal; GitHub through gh when nil.
 	codeHost codehost.CodeHost
+	// host is where the TUI's dispatcher runs sessions; Focus's tmux server
+	// when nil.
+	host host.SessionHost
 	// capture returns the last lines of a tmux target's pane.
 	capture func(target string, lines int) (string, error)
 	// paneState says what a tmux target's pane is doing.
@@ -80,6 +85,9 @@ type app struct {
 	// whether the TUI's window is in front; the terminal package when nil.
 	notifier notify.Notifier
 	front    func(context.Context, terminal.WindowRef) (terminal.Placement, error)
+	// keymap is keymap.toml as the TUI read it at its start; nil when it has
+	// problems, and then nothing in it counts.
+	keymap *config.Keymap
 	// runTUI runs the TUI once its start-up checks pass; tui.Run when nil.
 	runTUI func(context.Context, tui.RunOptions) error
 }

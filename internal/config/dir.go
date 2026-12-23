@@ -1,5 +1,5 @@
-// Package config loads what the developer edits: config.toml and the
-// workflow files, and resolves the data directory both live in (plan.md,
+// Package config loads what the developer edits: config.toml, keymap.toml and
+// the workflow files, and resolves the data directory they live in (plan.md,
 // Configuration and Data and state). It only reads; nothing here writes to
 // the data directory or inside a repository.
 package config
@@ -62,6 +62,9 @@ func DefaultPaths() (Paths, error) {
 
 // Config is the path of config.toml.
 func (p Paths) Config() string { return filepath.Join(p.Dir, "config.toml") }
+
+// Keymap is the path of keymap.toml.
+func (p Paths) Keymap() string { return filepath.Join(p.Dir, "keymap.toml") }
 
 // Workflows is the folder that holds the workflow files.
 func (p Paths) Workflows() string { return filepath.Join(p.Dir, "workflows") }
