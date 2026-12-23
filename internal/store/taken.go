@@ -8,9 +8,9 @@ import (
 )
 
 // TakenTicket is a ticket that was dispatched at least once in a project, by
-// hand or by a workflow. It outlives the session, so that no workflow takes
-// the ticket again once that is archived or removed (Phase 4 plan decision
-// 15).
+// hand or by a workflow, or linked to an outside session. It outlives the
+// session and the link, so that no workflow takes the ticket again once that is
+// archived or removed (Phase 4 plan decisions 15 and 26).
 type TakenTicket struct {
 	Project string
 	Repo    string // owner/name, compared without letter case
@@ -29,14 +29,8 @@ func (s *Store) TakeTicket(ctx context.Context, t TakenTicket) (first bool, err 
 			t.Repo, t.Number).Scan(&first); err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx,
-			`INSERT OR IGNORE INTO taken_tickets (project, repo, number, taken_at) VALUES (?, ?, ?, ?)`,
-			t.Project, t.Repo, t.Number, stamp(s.now()))
-		if err != nil {
-			return err
-		}
-		n, err := res.RowsAffected()
-		if err == nil && n == 0 {
+		added, err := s.take(ctx, tx, t)
+		if err == nil && !added {
 			return errNoChange
 		}
 		return err
@@ -45,6 +39,18 @@ func (s *Store) TakeTicket(ctx context.Context, t TakenTicket) (first bool, err 
 		return false, fmt.Errorf("store: take ticket %s#%d: %w", t.Repo, t.Number, err)
 	}
 	return first, nil
+}
+
+// take records t as taken, and reports whether it wasn't yet in its project.
+func (s *Store) take(ctx context.Context, tx *sql.Tx, t TakenTicket) (added bool, err error) {
+	res, err := tx.ExecContext(ctx,
+		`INSERT OR IGNORE INTO taken_tickets (project, repo, number, taken_at) VALUES (?, ?, ?, ?)`,
+		t.Project, t.Repo, t.Number, stamp(s.now()))
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // TakenTickets returns every ticket taken in any project.

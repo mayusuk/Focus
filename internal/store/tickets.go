@@ -127,8 +127,9 @@ func (s *Store) Tickets(ctx context.Context, project string) (TicketSet, error) 
 
 // Backlog returns the project's backlog (FR-003): its cached tickets from
 // the tracker's open list that no unarchived session of the project works
-// on, in board order, with the set's freshness. A dispatched ticket shows
-// under its session instead, and comes back when that session is archived.
+// on and no outside session is linked to, in board order, with the set's
+// freshness. Such a ticket shows under its session instead, and comes back
+// when that session is archived, or its link ends.
 // It is the list behind the count Tallies gives.
 func (s *Store) Backlog(ctx context.Context, project string) (TicketSet, error) {
 	return s.ticketSet(ctx, project, `SELECT `+ticketColumns+` FROM tickets t
@@ -193,13 +194,17 @@ const ticketColumns = `t.project, t.repo, t.number, t.title, t.body, t.author, t
 	t.state, t.url, t.created, t.position, t.fetched_at, t.error, t.off_list`
 
 // inBacklog is the condition on a tickets row t that puts it in the
-// backlog: it is on the tracker's list, and no unarchived session of its
-// project works on it. A session names its ticket by its ticket repo, or by
-// its repo when that is empty (Session.TicketRepoName).
+// backlog: it is on the tracker's list, no unarchived session of its
+// project works on it, and no outside session is linked to it. A session names
+// its ticket by its ticket repo, or by its repo when that is empty
+// (Session.TicketRepoName).
 const inBacklog = `t.off_list = 0 AND NOT EXISTS (
 	SELECT 1 FROM sessions s
 	WHERE s.project = t.project AND s.archived = 0
-		AND COALESCE(NULLIF(s.ticket_repo, ''), s.repo) = t.repo AND s.ticket_number = t.number)`
+		AND COALESCE(NULLIF(s.ticket_repo, ''), s.repo) = t.repo AND s.ticket_number = t.number)
+	AND NOT EXISTS (
+	SELECT 1 FROM outside_sessions o
+	WHERE o.ticket_project = t.project AND o.ticket_repo = t.repo AND o.ticket_number = t.number)`
 
 // ticketSet reads the set's freshness and the tickets query selects, which
 // takes the project as its one parameter. Both reads are in one read
