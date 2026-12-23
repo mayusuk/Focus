@@ -23,8 +23,28 @@ const (
 	Diff     ViewID = "diff"
 )
 
+// Picker is the scope of the dispatch picker's keys. It is an overlay's, not
+// a view of the router.
+const Picker ViewID = "picker"
+
 // global is the scope of the keys bound in every view.
 const global ViewID = ""
+
+// isOverlay reports whether v is the scope of an overlay. An overlay takes
+// every key while it is open, so only the actions that name its scope work
+// there: those of every view don't.
+func (v ViewID) isOverlay() bool { return v == Picker }
+
+// where names scope v in an error.
+func (v ViewID) where() string {
+	switch {
+	case v == global:
+		return "every view"
+	case v.isOverlay():
+		return "the " + string(v)
+	}
+	return "the " + string(v) + " view"
+}
 
 // Action is one thing the developer can do, reached by its keys and by its
 // name on the command line (FR-025, FR-026). Keys are data, so Phase 4's
@@ -33,7 +53,8 @@ type Action struct {
 	// Name is what the command line runs, in lower case with hyphens, as in
 	// plan.md's keymap: "jump-next-blocked", "mark-done".
 	Name string
-	// Views are the views the action works in; none means every view.
+	// Views are the views the action works in; none means every view, but no
+	// overlay.
 	Views []ViewID
 	// Keys are the action's default keys. The first is the one hints show;
 	// any others are alternatives, such as the arrow keys. A key is one or
@@ -57,7 +78,10 @@ type Action struct {
 
 // WorksIn reports whether the action works in view v.
 func (a *Action) WorksIn(v ViewID) bool {
-	return len(a.Views) == 0 || slices.Contains(a.Views, v)
+	if len(a.Views) == 0 {
+		return !v.isOverlay()
+	}
+	return slices.Contains(a.Views, v)
 }
 
 // hintNow is the action's key hint as things stand.
@@ -125,7 +149,7 @@ func NewRegistry(actions ...Action) (*Registry, error) {
 		}
 		for _, v := range a.KeyViews {
 			if !a.WorksIn(v) {
-				return nil, fmt.Errorf("tui: action %q binds its keys in the %s view, where it doesn't work", a.Name, v)
+				return nil, fmt.Errorf("tui: action %q binds its keys in %s, where it doesn't work", a.Name, v.where())
 			}
 		}
 		a.Keys = slices.Clone(a.Keys)
@@ -154,10 +178,7 @@ func NewRegistry(actions ...Action) (*Registry, error) {
 }
 
 func (r *Registry) bind(scope ViewID, key string, a *Action) error {
-	where := "every view"
-	if scope != global {
-		where = "the " + string(scope) + " view"
-	}
+	where := scope.where()
 	keys := r.keys[scope]
 	if keys == nil {
 		keys = map[string]*Action{}
@@ -207,22 +228,26 @@ func (r *Registry) Action(name string) (*Action, bool) {
 // binding in the view's scope wins over one in every view, and that holds
 // for a longer key too: keys that start one of the view's own keys wait for
 // more, even when they are a whole key in every view.
+//
+// An overlay's scope stands alone: a key it doesn't bind does nothing there.
 func (r *Registry) Lookup(v ViewID, keys string) (a *Action, more bool) {
-	if a, ok := r.keys[v][keys]; ok {
-		return a, false
+	if a, more := r.lookupIn(v, keys); a != nil || more || v.isOverlay() {
+		return a, more
 	}
-	if r.prefixes[v][keys] {
-		return nil, true
-	}
-	if a, ok := r.keys[global][keys]; ok {
-		return a, false
-	}
-	return nil, r.prefixes[global][keys]
+	return r.lookupIn(global, keys)
 }
 
-// Key returns the key that reaches the named action in view v, the first of
-// its keys that isn't taken there by a view's own binding, and false when
-// none reaches it there.
+// lookupIn is Lookup among the keys bound in scope alone.
+func (r *Registry) lookupIn(scope ViewID, keys string) (a *Action, more bool) {
+	if a, ok := r.keys[scope][keys]; ok {
+		return a, false
+	}
+	return nil, r.prefixes[scope][keys]
+}
+
+// Key returns the key that reaches the named action in v, a view or an
+// overlay's scope: the first of its keys that isn't taken there by a view's
+// own binding. It returns false when none reaches it there.
 func (r *Registry) Key(v ViewID, name string) (string, bool) {
 	a, ok := r.byName[name]
 	if !ok || !a.WorksIn(v) {

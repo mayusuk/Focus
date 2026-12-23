@@ -74,6 +74,20 @@ func newModel(t *testing.T, opts Options) *Model {
 	return m
 }
 
+// defaultKeys names the default keys of every action Focus has. A test whose
+// router leaves out the Diff view gives them to its own view, whose texts name
+// that view's actions too.
+func defaultKeys() Keys {
+	m, err := New(Options{Views: Views(NewProjectsView(ProjectsOptions{}), NewProjectView(ProjectOptions{}), NewDiffView(DiffOptions{}))})
+	if err != nil {
+		panic(err)
+	}
+	return m.keys()
+}
+
+// byDefault is a text of view with the default keys in it.
+func byDefault(view ViewID, text string) string { return defaultKeys().Text(view, text) }
+
 // harness runs a Model under teatest and lets the test look at it on the
 // UI goroutine, between messages, so nothing races.
 type harness struct{ m *Model }
@@ -131,7 +145,8 @@ func (p *program) typeText(s string) { p.tm.Type(s) }
 
 func keyMsg(k string) tea.KeyPressMsg {
 	codes := map[string]rune{"enter": tea.KeyEnter, "esc": tea.KeyEscape, "tab": tea.KeyTab,
-		"backspace": tea.KeyBackspace, "down": tea.KeyDown, "up": tea.KeyUp}
+		"backspace": tea.KeyBackspace, "down": tea.KeyDown, "up": tea.KeyUp, "left": tea.KeyLeft, "right": tea.KeyRight,
+		"home": tea.KeyHome, "end": tea.KeyEnd}
 	switch {
 	case k == "shift+tab":
 		return tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}

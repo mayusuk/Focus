@@ -301,8 +301,8 @@ func (r groupRow) Render(width int, selected bool) string {
 
 // advice says how to reach the group's sessions, for a key that works on
 // one session.
-func (r groupRow) advice() string {
-	how := "open it with Enter and choose a session"
+func (r groupRow) advice(k Keys) string {
+	how := k.Text(Project, "open it with {peek} and choose a session")
 	if r.open {
 		how = "choose one of them below it"
 	}
@@ -322,7 +322,7 @@ func (v *ProjectView) SelectedGroup() (advice string, ok bool) {
 	if !ok {
 		return "", false
 	}
-	return r.advice(), true
+	return r.advice(v.keys), true
 }
 
 // setGroupOpen opens or closes group id's row.
@@ -409,7 +409,7 @@ func (v *ProjectView) selectRelated(was Row) {
 // ticket, each session's state with what it waits on, and what is left to
 // do once all are Done, since no pull request of a group closes its ticket
 // (Phase 3 plan decision 13).
-func groupPeek(r groupRow, width int) []string {
+func groupPeek(k Keys, r groupRow, width int) []string {
 	glyph, style := stateGlyph(r.g.status().State)
 	lines := []string{
 		ansi.Truncate(style.Render(glyph+" "+r.stateText()), width, "…"),
@@ -437,7 +437,7 @@ func groupPeek(r groupRow, width int) []string {
 	if r.open {
 		muted("Choose a session below the group to work on it.")
 	} else {
-		muted("Enter opens the group to its sessions.")
+		muted(k.Text(Project, "{peek} opens the group to its sessions."))
 	}
 	return lines
 }

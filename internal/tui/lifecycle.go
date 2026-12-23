@@ -29,14 +29,15 @@ const LifecycleTimeout = 2 * time.Minute
 // %s is the session.
 const ArchiveQuestion = "Archive %s? This stops its agent; its worktree and branch stay. [y/N] "
 
-// The texts of the Archived page and of the panel.
+// The texts of the Archived page and of the panel; Keys.Text fills in the
+// keys.
 const (
 	// NoArchivedText is what the Archived page says when it is empty.
-	NoArchivedText = "No archived sessions. A on the Sessions page archives the selected one, which then shows here."
+	NoArchivedText = "No archived sessions. {archive} on the Sessions page archives the selected one, which then shows here."
 	// ArchivedText is under what an archived session shows in the panel.
-	ArchivedText = "Archived: A brings it back, X removes it."
+	ArchivedText = "Archived: {archive} brings it back, {remove} removes it."
 	// CleanUpText is under a Done session's output while it has a worktree.
-	CleanUpText = "c cleans up its worktree and branch; the session stays, as Done."
+	CleanUpText = "{clean-up} cleans up its worktree and branch; the session stays, as Done."
 	// CleanedUpText is what the panel says of a session that was cleaned up.
 	CleanedUpText = "Cleaned up: its worktree is gone."
 )
@@ -84,12 +85,6 @@ func (v *ProjectView) archiveHint() string {
 		return "bring back"
 	}
 	return ""
-}
-
-// archivedRefusal says how to get to a key that archived session name
-// doesn't take.
-func archivedRefusal(name string) string {
-	return name + " is archived: A brings it back first"
 }
 
 // cleanedUp reports whether session r is Done and its worktree was cleaned
@@ -226,7 +221,7 @@ func (v *ProjectView) remove(m *Model) tea.Cmd {
 // session, which stays in the list (US4.5, FR-049).
 func (v *ProjectView) cleanUp(m *Model) tea.Cmd {
 	r, ok := v.target(m, "clean up after")
-	if !ok || refuse(m, "clean-up", r) {
+	if !ok || v.refuse(m, "clean-up", r) {
 		return nil
 	}
 	return v.checkRemoval(m, removal{id: r.sd.session.ID, name: label(r.sd.session), clean: true})
@@ -254,7 +249,7 @@ func (v *ProjectView) receiveLifecycle(m *Model, msg tea.Msg) tea.Cmd {
 	case archiveChecked:
 		delete(v.busy, msg.id)
 		if !v.stillOn(m, msg.id) {
-			m.Inform(fmt.Sprintf("Didn't archive %s: you moved on while Focus checked it. A tries again.", msg.name))
+			m.Inform(v.text("Didn't archive %s: you moved on while Focus checked it. {archive} tries again.", msg.name))
 			return nil
 		}
 		return v.askArchive(m, msg.id, msg.name)
@@ -292,12 +287,12 @@ func (v *ProjectView) askArchive(m *Model, id, name string) tea.Cmd {
 	})
 }
 
-// key is the key that starts the job.
-func (j removal) key() string {
+// action is the action that starts the job.
+func (j removal) action() string {
 	if j.clean {
-		return "c"
+		return "clean-up"
 	}
-	return "X"
+	return "remove"
 }
 
 // nothing is the message of a job the developer called off.
@@ -323,10 +318,10 @@ func (v *ProjectView) removalFound(m *Model, msg removalChecked) tea.Cmd {
 		m.Fail(fmt.Sprintf("Can't %s %s: %s", verb, j.name, oneLine(msg.err.Error())))
 		return nil
 	case !on:
-		m.Inform(fmt.Sprintf("Didn't %s %s: you moved on while Focus checked it. %s tries again.", verb, j.name, j.key()))
+		m.Inform(fmt.Sprintf("Didn't %s %s: you moved on while Focus checked it. %s tries again.", verb, j.name, v.keys.Label(Project, j.action())))
 		return nil
 	case msg.found.Work.HasUncommitted():
-		m.Inform(j.uncommitted(msg.found))
+		m.Inform(j.uncommitted(v.keys, msg.found))
 		return nil
 	}
 	return m.StartInput(Prompt{
@@ -348,16 +343,16 @@ func (v *ProjectView) removalFound(m *Model, msg removalChecked) tea.Cmd {
 
 // uncommitted says that the session has work Focus never deletes, and what
 // to do instead (US13.3). A narrow status line cuts the end off, so that the
-// session was kept, and A, come first.
-func (j removal) uncommitted(found core.Removal) string {
+// session was kept, and the key that archives it, come first.
+func (j removal) uncommitted(k Keys, found core.Removal) string {
 	why := oneLine(found.Work.UncommittedText()) + ", so nothing was removed"
 	switch {
 	case j.clean:
-		return fmt.Sprintf("Kept %s: %s; c cleans it up once that is committed or gone", j.name, why)
+		return k.Text(Project, "Kept %s: %s; {clean-up} cleans it up once that is committed or gone", j.name, why)
 	case found.Session.Archived:
 		return fmt.Sprintf("Kept %s: %s", j.name, why)
 	}
-	return fmt.Sprintf("Kept %s: A archives it. It has %s", j.name, why)
+	return fmt.Sprintf("Kept %s: %s archives it. It has %s", j.name, k.Tight(Project, "archive"), why)
 }
 
 // branchGoes reports whether the job deletes a branch: there is one, and no

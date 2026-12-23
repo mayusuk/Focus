@@ -271,14 +271,17 @@ func (a *agent) bash(ctx context.Context, label, name string, args ...string) {
 }
 
 // commit adds a line to fakeagent.txt and commits everything in the
-// working directory, as a Bash tool call.
+// working directory, as a Bash tool call. The message's body names the
+// session, so that two sessions that commit on the same base within the same
+// second don't make the same commit, with the same hash (#208).
 func (a *agent) commit(ctx context.Context) {
 	a.commits++
 	n := a.commits
 	msg := fmt.Sprintf("fake agent commit %d", n)
+	body := "Session: " + a.opts.SessionID
 	a.out.line("commit")
 	input := a.s.bashInput(
-		fmt.Sprintf("echo 'commit %d' >> fakeagent.txt && git add -A && git commit -m '%s'", n, msg),
+		fmt.Sprintf("echo 'commit %d' >> fakeagent.txt && git add -A && git commit -m '%s' -m '%s'", n, msg, body),
 		"Fake agent commit")
 	a.tool(ctx, "Bash", input, func() (string, string) {
 		f, err := os.OpenFile(filepath.Join(a.cwd, "fakeagent.txt"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
@@ -295,7 +298,7 @@ func (a *agent) commit(ctx context.Context) {
 		var stdout, stderr strings.Builder
 		for _, args := range [][]string{
 			{"add", "-A"},
-			{"-c", "user.name=Fake Agent", "-c", "user.email=fakeagent@example.invalid", "commit", "-m", msg},
+			{"-c", "user.name=Fake Agent", "-c", "user.email=fakeagent@example.invalid", "commit", "-m", msg, "-m", body},
 		} {
 			out, errOut, err := a.exec(ctx, "git", args...)
 			stdout.WriteString(out)

@@ -177,7 +177,8 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	// stops it. u resumes it with a prompt, which the resumed agent's own
 	// script takes. Then m marks it done, which a session still stopped would
 	// not show (the spec's state rules, 1 before 2), and asks whether to clean
-	// it up. Ctrl-D asks before a second session; Esc cancels the picker.
+	// it up. Ctrl-D asks before a second session; the picker's keys go through
+	// its fields, agents and note, and Esc cancels it.
 	u.find("#7 Add the store")
 	u.press("s")
 	u.waitText("Stop #7? Its worktree and branch stay. [y/N]")
@@ -242,6 +243,20 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	u.typeText("y")
 	u.press("enter")
 	u.waitText("Dispatch #7 again")
+	u.waitText("Agent", "Claude Code", "✓ ready")
+	u.press("l")
+	u.waitText("Agent", "Codex", "✓ ready")
+	u.press("h")
+	u.waitText("Agent", "Claude Code", "✓ ready")
+	u.press("j")
+	u.waitText("› Model")
+	u.press("k")
+	u.waitText("› Agent")
+	u.press("i")
+	u.waitStatus("INSERT")
+	u.typeText("Keep it small.")
+	u.press("esc")
+	u.waitText("› Note", "Keep it small.")
 	u.press("esc")
 	u.waitStatus("Dispatch cancelled")
 
