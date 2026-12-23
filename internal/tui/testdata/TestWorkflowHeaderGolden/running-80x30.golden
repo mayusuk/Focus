@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────╮
+│ Sessions │ Archived (0)                      ││ Peek                         │
+│ ship-feature starts your tickets · 1 of 1    ││ Enter peeks at the selected  │
+│ running                                      ││ session: its latest output,  │
+│   Working (1)                                ││ or the question or           │
+│ › ◐ Working  #40 Taken by the workflow       ││ permission it waits on.      │
+│   Backlog (2)                                ││                              │
+│   ○ #3 Show the board's order       acme/api ││                              │
+│   ○ #2 Handle a closed board        acme/api ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+Enter peek  b next blocked  m mark done  s stop  f filter backlog  ? help
+ NORMAL  api                                                Blocked 0 · Review 0
