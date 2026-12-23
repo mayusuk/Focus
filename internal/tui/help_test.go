@@ -460,6 +460,63 @@ func TestBlockedWhileHelpIsOpen(t *testing.T) {
 	}
 }
 
+// TestJumpClosesWhatIsOpenWhenItLands: b reads the sessions off the UI
+// goroutine, so what is open when they come may not be what b was pressed in.
+// The jump closes it all the same, with the line being typed in it; with
+// nothing to jump to, it stays.
+func TestJumpClosesWhatIsOpenWhenItLands(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// before runs before b, and after between b and its result.
+		before, after func(r *router)
+	}{
+		{"help closed over the picker",
+			func(r *router) { r.openPicker(); r.press("?") },
+			func(r *router) { r.press("q") }},
+		{"a note begun in the picker",
+			func(r *router) { r.openPicker(); r.press("?") },
+			func(r *router) { r.press("q", "i") }},
+		{"a picker opened from the view",
+			func(*router) {},
+			func(r *router) { r.openPicker() }},
+	} {
+		for _, blocked := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, blocked %v", tc.name, blocked), func(t *testing.T) {
+				st := newStore(t)
+				if blocked {
+					seedProjects(t, st, inProject{id: "w-ask", project: "web",
+						status: rules.Status{State: rules.Blocked, Reason: rules.Question}, since: time.Minute})
+				}
+				r := newRouter(t, st, nil)
+				tc.before(r)
+				_, cmd := r.m.Update(keyMsg("b"))
+				if cmd == nil {
+					t.Fatal("b started nothing")
+				}
+				tc.after(r)
+				pk, mode := r.project.picker, r.m.Mode()
+				if pk == nil || r.m.Overlay() != Overlay(pk) {
+					t.Fatalf("before the jump lands, overlay %v; want the picker", r.m.Overlay())
+				}
+				r.m.Update(cmd())
+				if !blocked {
+					if r.said() != NothingBlockedText || r.m.Overlay() != Overlay(pk) || r.m.Mode() != mode {
+						t.Errorf("message %q, overlay %v, mode %v; want the picker as it was", r.said(), r.m.Overlay(), r.m.Mode())
+					}
+					return
+				}
+				r.load()
+				if r.m.Overlay() != nil || r.project.picker != nil || r.m.Mode() != Normal {
+					t.Errorf("overlay %v, picker %v, mode %v; want all closed", r.m.Overlay(), r.project.picker, r.m.Mode())
+				}
+				if s, ok := r.project.SelectedSession(); !ok || s.ID != "w-ask" || r.project.Project() != "web" || !r.project.PeekOpen() {
+					t.Errorf("b landed on %q in %s, the panel open: %v", s.ID, r.project.Project(), r.project.PeekOpen())
+				}
+			})
+		}
+	}
+}
+
 // TestHelpGolden snapshots help over the Project view and the picker.
 func TestHelpGolden(t *testing.T) {
 	st := newStore(t)

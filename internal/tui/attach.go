@@ -204,8 +204,10 @@ func (v *ProjectView) receiveJump(m *Model, msg jumpFound) tea.Cmd {
 		m.Inform(NothingBlockedText)
 		return nil
 	}
-	if _, ok := m.overlay.(*help); ok {
-		// b goes from help to the session, and leaves a picker under it too.
+	if m.overlay != nil {
+		// Whatever is open now closes, not only the help b was pressed in: by
+		// the time the list came, help may have closed over the picker, or a
+		// picker opened. The line being typed in it goes with it.
 		m.cancelInput()
 		m.closeOverlays()
 	}
