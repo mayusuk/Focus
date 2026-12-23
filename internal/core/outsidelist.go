@@ -1,0 +1,198 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/mayusuk/focus/internal/config"
+	"github.com/mayusuk/focus/internal/process"
+	"github.com/mayusuk/focus/internal/rules"
+	"github.com/mayusuk/focus/internal/store"
+	"github.com/mayusuk/focus/internal/terminal"
+	"github.com/mayusuk/focus/internal/text"
+)
+
+// What Focus does, while it is open, with the outside sessions its hooks
+// recorded: which project each is in, whether it still runs, and its place in
+// the jump order (Phase 4 plan decisions 8, 9, 12 and 26).
+
+// ProcessReader reads one process: process.Table, narrowed. It returns
+// process.ErrGone when there is none with that ID.
+type ProcessReader interface {
+	Process(pid int) (process.Process, error)
+}
+
+// OutsideProject is the name of the project an outside session is in: the
+// first of projects with a repository at the session's main checkout, or at
+// the very worktree it works in, compared as folders on disk. It is empty for
+// none.
+func OutsideProject(projects []config.Project, o store.OutsideSession) string {
+	if o.CheckoutPath == "" {
+		return ""
+	}
+	for _, p := range projects {
+		for _, r := range p.Repos {
+			if r.Path == "" {
+				continue
+			}
+			if config.SamePath(r.Path, o.CheckoutPath) ||
+				o.WorktreePath != o.CheckoutPath && config.SamePath(r.Path, o.WorktreePath) {
+				return p.Name
+			}
+		}
+	}
+	return ""
+}
+
+// assignedFrom is what a pass over the outside sessions went by: the store at
+// a value of its change counter, and the projects of a call of SetProjects.
+type assignedFrom struct {
+	changes     int64
+	projectsSet int
+}
+
+// assignOutside puts each outside session in its project, unless neither the
+// store nor the projects have changed since the last pass.
+func (p *Poller) assignOutside(ctx context.Context) error {
+	p.mu.Lock()
+	projects, configured, from := p.Projects, p.Configured, assignedFrom{projectsSet: p.projectsSet}
+	p.mu.Unlock()
+	if !configured {
+		return nil
+	}
+	var err error
+	if from.changes, err = p.Store.Changes(ctx); err != nil {
+		return err
+	}
+	if p.assigned != nil && *p.assigned == from {
+		return nil
+	}
+	sessions, err := p.Store.OutsideSessions(ctx)
+	if err != nil {
+		return err
+	}
+	var places []store.OutsidePlace
+	for _, o := range sessions {
+		project := OutsideProject(projects, o)
+		if project == o.Project && (o.TicketProject == "" || o.TicketProject == project) {
+			continue
+		}
+		places = append(places, store.OutsidePlace{Agent: o.Agent, AgentSessionID: o.AgentSessionID,
+			WorktreePath: o.WorktreePath, CheckoutPath: o.CheckoutPath, Project: project})
+	}
+	if err := p.Store.AssignOutside(ctx, places); err != nil {
+		return err
+	}
+	p.assigned = &from
+	return nil
+}
+
+// dropEnded deletes the row of each outside session whose agent's process is
+// gone, or whose process ID is another process's by now: a crash, a closed tab
+// or a restart of the Mac, none of which runs a hook. A look-up that fails
+// deletes nothing. Its error comes back once, and again when it changes, since
+// this runs every few seconds.
+func (p *Poller) dropEnded(ctx context.Context) error {
+	if p.Processes == nil {
+		return nil
+	}
+	sessions, err := p.Store.OutsideSessions(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	failed := ""
+	for _, o := range sessions {
+		if o.PID <= 0 || o.PIDStarted.IsZero() {
+			continue // no process is known, so nothing can be said about it
+		}
+		proc, err := p.Processes.Process(o.PID)
+		switch {
+		case err == nil && proc.Same(o.PID, o.PIDStarted):
+			continue
+		case err != nil && !errors.Is(err, process.ErrGone):
+			if failed == "" {
+				failed = fmt.Sprintf("check whether the outside sessions still run: %v", err)
+			}
+			continue
+		}
+		// By its process, not its session ID: the conversation may go on in a
+		// new process by now, and that one's row stays.
+		_, err = p.Store.DeleteOutsideProcess(ctx, o.Agent, store.OutsideProcess{PID: o.PID, Started: o.PIDStarted})
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			errs = append(errs, err)
+		}
+	}
+	if failed != "" && failed != p.processErr {
+		errs = append(errs, errors.New(failed))
+	}
+	p.processErr = failed
+	return errors.Join(errs...)
+}
+
+// OutsideNeedYou are the outside sessions that are Blocked, the longest waiting
+// first. The jump key takes them after every session of NeedYou, which Focus
+// can answer for (Phase 4 plan decision 12).
+func OutsideNeedYou(sessions []store.OutsideSession) []store.OutsideSession {
+	var out []store.OutsideSession
+	for _, o := range sessions {
+		if o.State == StateName(rules.Blocked) {
+			out = append(out, o)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b store.OutsideSession) int {
+		if c := outsideSince(a).Compare(outsideSince(b)); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Agent+" "+a.AgentSessionID, b.Agent+" "+b.AgentSessionID)
+	})
+	return out
+}
+
+// outsideSince is StateSince for an outside session.
+func outsideSince(o store.OutsideSession) time.Time {
+	if !o.StateSince.IsZero() {
+		return o.StateSince
+	}
+	return o.Updated
+}
+
+// OutsideWhere says where an outside session runs, safe to draw: "in iTerm2
+// (ttys004), in ~/code/shop".
+func OutsideWhere(o store.OutsideSession) string {
+	app := text.OneLine(o.Terminal)
+	switch o.Terminal {
+	case terminal.AppITerm2:
+		app = "iTerm2"
+	case terminal.AppTerminal:
+		app = "Terminal.app"
+	case "":
+		app = "another terminal"
+	}
+	out := "in " + app
+	if o.TTY != "" {
+		out += " (" + text.OneLine(strings.TrimPrefix(o.TTY, "/dev/")) + ")"
+	}
+	if o.Folder != "" {
+		out += ", in " + text.OneLine(shortPath(o.Folder))
+	}
+	return out
+}
+
+// shortPath is path with the home folder as ~.
+func shortPath(path string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return path
+	}
+	if rel, err := filepath.Rel(home, path); err == nil && filepath.IsLocal(rel) {
+		return filepath.Join("~", rel)
+	}
+	return path
+}

@@ -566,16 +566,16 @@ func TestSamePath(t *testing.T) {
 		{"missing and present", missing, a, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := samePath(tt.x, tt.y); got != tt.want {
-				t.Errorf("samePath(%q, %q) = %v, want %v", tt.x, tt.y, got, tt.want)
+			if got := SamePath(tt.x, tt.y); got != tt.want {
+				t.Errorf("SamePath(%q, %q) = %v, want %v", tt.x, tt.y, got, tt.want)
 			}
 		})
 	}
 	// On a case-insensitive filesystem, a path in other case is the same folder.
 	upper := filepath.Join(dir, "A")
 	if _, err := os.Stat(upper); err == nil {
-		if !samePath(upper, a) {
-			t.Errorf("samePath(%q, %q) = false on a case-insensitive filesystem", upper, a)
+		if !SamePath(upper, a) {
+			t.Errorf("SamePath(%q, %q) = false on a case-insensitive filesystem", upper, a)
 		}
 	}
 }

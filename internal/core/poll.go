@@ -32,6 +32,9 @@ const (
 	// MaxBackoff caps the wait after GitHub's rate limit, which doubles on
 	// each rate-limited pass.
 	MaxBackoff = 10 * time.Minute
+	// OutsideEvery is how often Focus looks for outside sessions to assign to
+	// a project. A look with nothing new reads only the change counter.
+	OutsideEvery = time.Second
 	// PollTimeout bounds each tracker or code host call.
 	PollTimeout = 30 * time.Second
 )
@@ -55,7 +58,7 @@ type Panes interface {
 // Intervals overrides the poller's timings; a zero field takes its
 // default. Tests shorten them.
 type Intervals struct {
-	Tickets, PRs, Time, MaxBackoff, Timeout time.Duration
+	Tickets, PRs, Time, Outside, MaxBackoff, Timeout time.Duration
 }
 
 // Poller polls GitHub, and the clock, while the TUI runs (plan.md K3): the
@@ -64,8 +67,8 @@ type Intervals struct {
 //
 //   - Tickets: every TicketsEvery, and at once on Refresh, each project's
 //     list goes into the store in one replace; a failed list keeps the last
-//     one, marked stale with its error. A session's ticket that left the
-//     list is read once with Tracker.Get and kept off-list, so its row
+//     one, marked stale with its error. A session's ticket, or one an
+//     outside session is linked to, that left the list is read once with Tracker.Get and kept off-list, so its row
 //     shows the ticket closed (US2.7).
 //   - Pull requests: every PRsEvery, each unarchived session's branch. A
 //     change is stored and its sessions recomputed, so a merge makes them
@@ -73,6 +76,9 @@ type Intervals struct {
 //   - Time: every TimeEvery, the sessions in a prompt's mid-turn window are
 //     recomputed, so they leave Working on time, and so are those in a wait
 //     nobody has dealt with, such as one whose finish check never ended.
+//     Outside sessions whose agent's process is gone lose their rows.
+//   - Outside sessions: every OutsideEvery, and at once on SetProjects, each
+//     is assigned to the project whose repository it works in.
 //   - Start-up: before the loops, every session not Done has its pane
 //     checked; one lost or dead with no exit recorded gets one, and every
 //     session is recomputed (US2.9, FR-016).
@@ -87,6 +93,13 @@ type Poller struct {
 	// Projects are the projects whose tickets are listed. Once the poller
 	// has started, only SetProjects changes them.
 	Projects []config.Project
+	// Configured says that Projects come from a config that loaded. Until then
+	// the outside sessions stay in the projects they are in. SetProjects sets
+	// it.
+	Configured bool
+	// Processes tells whether the outside sessions' agents still run; nil
+	// skips the check.
+	Processes ProcessReader
 	// Panes checks the sessions' panes at start-up; nil skips the check.
 	Panes Panes
 	// Signals are the finish signals checked when the start-up check finds
@@ -109,15 +122,26 @@ type Poller struct {
 	// on the poller's goroutines, so it must not wait. Nil does nothing.
 	Passed func()
 
-	// mu guards Projects, cancel and refresh.
-	mu      sync.Mutex
-	cancel  context.CancelFunc
-	refresh chan struct{}
-	wg      sync.WaitGroup
+	// mu guards Projects, Configured, projectsSet, cancel, refresh and
+	// reassign.
+	mu     sync.Mutex
+	cancel context.CancelFunc
+	// refresh asks for a ticket pass, and reassign for one over the outside
+	// sessions.
+	refresh, reassign chan struct{}
+	// projectsSet counts the calls of SetProjects.
+	projectsSet int
+	wg          sync.WaitGroup
 
 	// inWindow are the sessions the last time pass found in a prompt's
 	// mid-turn window; only the time loop uses it.
 	inWindow map[string]bool
+	// processErr is the last time pass's failure to read processes; only the
+	// time loop uses it.
+	processErr string
+	// assigned is what the last good pass over the outside sessions went by;
+	// only that loop uses it.
+	assigned *assignedFrom
 }
 
 // Start starts polling in the background, with the start-up check first,
@@ -130,8 +154,8 @@ func (p *Poller) Start(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	p.cancel = cancel
-	p.refresh = make(chan struct{}, 1)
-	refresh := p.refresh
+	p.refresh, p.reassign = make(chan struct{}, 1), make(chan struct{}, 1)
+	refresh, reassign := p.refresh, p.reassign
 	p.wg.Add(1)
 	go func() {
 		defer p.wg.Done()
@@ -139,10 +163,11 @@ func (p *Poller) Start(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return
 		}
-		p.wg.Add(3)
+		p.wg.Add(4)
 		go p.loop(ctx, p.every().Tickets, refresh, p.thenPassed(p.pollTickets))
 		go p.loop(ctx, p.every().PRs, nil, p.pollPRs)
 		go p.loop(ctx, p.every().Time, nil, p.thenPassed(p.pollTime))
+		go p.loop(ctx, p.every().Outside, reassign, p.assignOutside)
 	}()
 	return nil
 }
@@ -164,7 +189,7 @@ func (p *Poller) thenPassed(pass func(context.Context) error) func(context.Conte
 func (p *Poller) Stop() {
 	p.mu.Lock()
 	cancel := p.cancel
-	p.cancel, p.refresh = nil, nil
+	p.cancel, p.refresh, p.reassign = nil, nil, nil
 	p.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -177,11 +202,12 @@ func (p *Poller) Stop() {
 func (p *Poller) Refresh() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.kick()
+	kick(p.refresh)
 }
 
 // SetProjects changes the projects whose tickets are listed, as when the
-// developer edited the config, and lists them at once. A pass that is running
+// developer edited the config, and lists them at once. The outside sessions
+// are assigned to the new ones at once too. A pass that is running
 // ends with the projects it started with, and another follows it. Projects
 // that are polled as before start no pass. It never blocks, and it works
 // whether or not the poller runs.
@@ -190,8 +216,11 @@ func (p *Poller) SetProjects(projects []config.Project) {
 	defer p.mu.Unlock()
 	same := slices.EqualFunc(p.Projects, projects, polledAlike)
 	p.Projects = slices.Clone(projects)
+	p.Configured = true
+	p.projectsSet++
+	kick(p.reassign)
 	if !same {
-		p.kick()
+		kick(p.refresh)
 	}
 }
 
@@ -208,14 +237,12 @@ func (p *Poller) projects() []config.Project {
 	return p.Projects
 }
 
-// kick asks for a ticket pass, now or after the one running. The caller
+// kick asks the loop that c belongs to for a pass, now or after the one
+// running. A nil c, of a poller that doesn't run, asks nobody. The caller
 // holds p.mu.
-func (p *Poller) kick() {
-	if p.refresh == nil {
-		return
-	}
+func kick(c chan<- struct{}) {
 	select {
-	case p.refresh <- struct{}{}:
+	case c <- struct{}{}:
 	default:
 	}
 }
@@ -287,6 +314,9 @@ func (p *Poller) every() Intervals {
 	if e.Time <= 0 {
 		e.Time = TimeEvery
 	}
+	if e.Outside <= 0 {
+		e.Outside = OutsideEvery
+	}
 	if e.MaxBackoff <= 0 {
 		e.MaxBackoff = MaxBackoff
 	}
@@ -306,7 +336,7 @@ func (p *Poller) now() time.Time {
 // pollTickets refreshes every project's tickets. After a rate limit the
 // projects left are not asked; they are marked stale with its error.
 func (p *Poller) pollTickets(ctx context.Context) error {
-	sessions, err := p.Store.ActiveSessions(ctx)
+	wanted, err := p.wantedTickets(ctx)
 	if err != nil {
 		return err
 	}
@@ -319,7 +349,7 @@ func (p *Poller) pollTickets(ctx context.Context) error {
 			}
 			continue
 		}
-		if err := p.refreshTickets(ctx, proj, sessions); err != nil {
+		if err := p.refreshTickets(ctx, proj, wanted[proj.Name]); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -342,10 +372,37 @@ func keyOf(repo string, number int) ticketKey {
 	return ticketKey{repo: strings.ToLower(repo), number: number}
 }
 
+// wantedTickets are the tickets that sessions' rows show, by project: those of
+// the unarchived sessions, then those outside sessions are linked to.
+func (p *Poller) wantedTickets(ctx context.Context) (map[string][]tracker.TicketID, error) {
+	sessions, err := p.Store.ActiveSessions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	outside, err := p.Store.OutsideSessions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]tracker.TicketID{}
+	add := func(project, repo string, number int) {
+		if repo != "" && number > 0 {
+			out[project] = append(out[project], tracker.TicketID{Repo: repo, Number: number})
+		}
+	}
+	for _, s := range sessions {
+		// The ticket may be in another repo than the session's worktree.
+		add(s.Project, s.TicketRepoName(), s.TicketNumber)
+	}
+	for _, o := range outside {
+		add(o.TicketProject, o.TicketRepo, o.TicketNumber)
+	}
+	return out, nil
+}
+
 // refreshTickets lists one project's tickets and replaces its cached set
-// with them, followed by its sessions' tickets that left the list. A
+// with them, followed by the wanted ones that left the list. A
 // failed list keeps the cached set, marked stale with the error.
-func (p *Poller) refreshTickets(ctx context.Context, proj config.Project, sessions []store.Session) error {
+func (p *Poller) refreshTickets(ctx context.Context, proj config.Project, wanted []tracker.TicketID) error {
 	fetched := p.now()
 	cctx, cancel := context.WithTimeout(ctx, p.every().Timeout)
 	list, err := p.Tracker.List(cctx, proj)
@@ -379,12 +436,9 @@ func (p *Poller) refreshTickets(ctx context.Context, proj config.Project, sessio
 	}
 	var errs []error
 	limited := false
-	for _, s := range sessions {
-		// The session's ticket, which may be in another repo than its
-		// worktree.
-		repo := s.TicketRepoName()
-		k := keyOf(repo, s.TicketNumber)
-		if s.Project != proj.Name || repo == "" || s.TicketNumber <= 0 || have[k] {
+	for _, id := range wanted {
+		k := keyOf(id.Repo, id.Number)
+		if have[k] {
 			continue
 		}
 		have[k] = true
@@ -404,7 +458,7 @@ func (p *Poller) refreshTickets(ctx context.Context, proj config.Project, sessio
 			continue // read on a later pass
 		}
 		cctx, cancel := context.WithTimeout(ctx, p.every().Timeout)
-		t, err := p.Tracker.Get(cctx, proj, tracker.TicketID{Repo: repo, Number: s.TicketNumber})
+		t, err := p.Tracker.Get(cctx, proj, id)
 		cancel()
 		if err != nil {
 			if ctx.Err() != nil {
@@ -415,7 +469,7 @@ func (p *Poller) refreshTickets(ctx context.Context, proj config.Project, sessio
 			if ok {
 				set = append(set, prev)
 			}
-			errs = append(errs, fmt.Errorf("read ticket %s#%d of %s: %w", repo, s.TicketNumber, proj.Name, err))
+			errs = append(errs, fmt.Errorf("read ticket %s#%d of %s: %w", id.Repo, id.Number, proj.Name, err))
 			limited = rateLimited(err)
 			continue
 		}
@@ -597,8 +651,13 @@ func checksJSON(b []byte) []byte {
 // and those the last pass found there, so a session whose window just
 // closed (or closed while the machine slept) leaves Working. With Alerts, it
 // also recomputes the sessions in a wait nobody has dealt with, such as one
-// whose hook was killed during the finish check, so they notify.
+// whose hook was killed during the finish check, so they notify. Last, it drops
+// the outside sessions that ended without a word.
 func (p *Poller) pollTime(ctx context.Context) error {
+	return errors.Join(p.pollWindows(ctx), p.dropEnded(ctx))
+}
+
+func (p *Poller) pollWindows(ctx context.Context) error {
 	sessions, err := p.Store.ActiveSessions(ctx)
 	if err != nil {
 		return err
