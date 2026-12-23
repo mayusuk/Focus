@@ -143,6 +143,14 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **The summary isn't read at tool events,** though it is for Focus's own sessions. It changes with each message between two tools, which would reload the TUI all through a turn.
     - **Claude Code's idle reminder doesn't replace the question** of a turn that has ended.
     - **The log gets a line only when the row changes in sight, or something went wrong,** since these calls come from every agent on the Mac.
+25. **The release (`homebrew-release`).** These came up while building `packaging/`. The owner decided the first on issue #204.
+    - **The workflows are in `packaging/workflows/`,** since agent-loop's app may not push files under `.github/workflows/`. The owner copies them there, and a unit test fails when the copies differ.
+    - **The formula downloads an archive the workflow made,** not GitHub's own source archive, whose checksum GitHub doesn't promise to keep.
+    - **A release is a draft until it has its archive and checksum.** A second run keeps an uploaded archive, and refuses to go on when it was made from another commit, as after a tag was moved.
+    - **The tests of a release run in a job that can't write.** Only the job that publishes can, and it runs on GitHub's Ubuntu machine.
+    - **The release refuses a tap with formulae at its root,** which Homebrew would no longer find once the release adds `Formula/`.
+    - **The formula names the licence by its SPDX identifier.** The script knows MIT and Apache 2.0 by their text; another needs an `SPDX-License-Identifier` line in `LICENSE`.
+    - **Installing the formula in CI is a job of its own,** `formula.yml`, which also runs when `go.mod` changes, since Homebrew builds with its own Go.
 
 ## Left out
 
