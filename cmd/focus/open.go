@@ -53,7 +53,7 @@ func (a *app) open(session string) int {
 
 	known := false
 	if session != "" {
-		if known, err = sessionKnown(ctx, st, session); err != nil {
+		if known, err = a.sessionKnown(ctx, st, session); err != nil {
 			return r.fail(paths, err)
 		}
 	}
@@ -67,9 +67,11 @@ func (a *app) open(session string) int {
 	switch {
 	case session == "":
 		r.outcome = "not-running"
-	case !known:
+	case !known && !isOutside(session):
 		r.outcome = "unknown-session"
 	default:
+		// An outside session often ends before the click, as its row goes with
+		// it, so Focus opens to say that it did.
 		return a.openWindow(r, paths, session)
 	}
 	r.log(core.Result{}, nil)
@@ -77,13 +79,33 @@ func (a *app) open(session string) int {
 }
 
 // sessionKnown reports whether Focus has the session and opens it. It
-// doesn't open an archived one: a running TUI only says where that is.
-func sessionKnown(ctx context.Context, st *store.Store, id string) (bool, error) {
+// doesn't open an archived one: a running TUI only says where that is. id may
+// be an outside session's, which has ended when its agent's process is gone,
+// though its row may still be there.
+func (a *app) sessionKnown(ctx context.Context, st *store.Store, id string) (bool, error) {
+	if agent, agentSessionID, ok := store.ParseOutsideID(id); ok {
+		o, err := st.GetOutside(ctx, agent, agentSessionID)
+		if errors.Is(err, store.ErrNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		// A look-up that fails says nothing, so the row counts.
+		ended, _ := core.OutsideEnded(a.processTable(), o)
+		return !ended, nil
+	}
 	s, err := st.GetSession(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
 		return false, nil
 	}
 	return err == nil && !s.Archived, err
+}
+
+// isOutside reports whether id is an outside session's.
+func isOutside(id string) bool {
+	_, _, ok := store.ParseOutsideID(id)
+	return ok
 }
 
 // handOver is focus --open <session> when another Focus, pid, holds the
@@ -97,7 +119,7 @@ func (a *app) handOver(paths config.Paths, session string, pid int) int {
 		return r.fail(paths, fmt.Errorf("open the store: %w", err))
 	}
 	defer st.Close()
-	known, err := sessionKnown(ctx, st, session)
+	known, err := a.sessionKnown(ctx, st, session)
 	if err != nil {
 		return r.fail(paths, err)
 	}

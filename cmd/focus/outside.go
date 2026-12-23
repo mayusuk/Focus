@@ -66,10 +66,7 @@ func (a *app) recordOutside(r *run, paths config.Paths, drv agent.AgentDriver) (
 		return core.OutsideResult{}, err
 	}
 	r.session, r.event = e.AgentSessionID, e.Hook
-	table := a.processes
-	if table == nil {
-		table = process.System{}
-	}
+	table := a.processTable()
 	// Looked up before the store is opened: an agent with no terminal is never
 	// recorded (Phase 4 plan decision 6), and opening the database costs it far
 	// more than this look-up. A look-up that failed is Record's to judge, as
@@ -98,6 +95,7 @@ func (a *app) recordOutside(r *run, paths config.Paths, drv agent.AgentDriver) (
 			return core.OutsideTerminal{Program: t.Program, BundleID: t.BundleID, TTY: tty, ITermSession: t.ITermSession}, nil
 		},
 		Places: workspace.New(paths.Worktrees()),
+		Alerts: a.alerts(st, paths),
 		Now:    a.now,
 	}
 	return o.Record(ctx, drv.Name(), e)

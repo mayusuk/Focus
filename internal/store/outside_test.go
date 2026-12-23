@@ -35,7 +35,8 @@ func TestOutsideRoundTrip(t *testing.T) {
 		Folder: "/r/w/sub", WorktreePath: "/r/w", CheckoutPath: "/r", Branch: "side", PlaceUnread: true,
 		State: "blocked", Reason: "question", Waiting: json.RawMessage(`{"question":"Which?"}`), Summary: "sum",
 		LastOutput: "Which?", Events: json.RawMessage(`[{"kind":"turn-ended"}]`),
-		TicketProject: "demo", TicketRepo: "acme/demo", TicketNumber: 7, Created: t0, Updated: t0, StateSince: t0}
+		TicketProject: "demo", TicketRepo: "acme/demo", TicketNumber: 7, Created: t0, Updated: t0, StateSince: t0,
+		WaitKey: "w2", NotifiedKey: "w1", NotifiedAt: t0.Add(-time.Minute)}
 	got, changed := upsert(t, s, "a", OutsideProcess{PID: want.PID, Started: want.PIDStarted}, func(o *OutsideSession) {
 		created := want
 		created.Created, created.Updated, created.StateSince = time.Time{}, time.Time{}, time.Time{}

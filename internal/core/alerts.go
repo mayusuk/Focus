@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -34,7 +35,8 @@ const (
 	// AlertPostTimeout bounds posting, reposts for sessions that raced this
 	// one included: an agent waits for its hooks.
 	AlertPostTimeout = notify.DefaultTimeout
-	// AlertProbeTimeout bounds asking macOS whether Focus is in front.
+	// AlertProbeTimeout bounds asking macOS whether Focus, or an outside
+	// session's own tab, is in front: both questions together.
 	AlertProbeTimeout = time.Second
 	// FinishCheckLimit is how long after a turn ended its finish check may
 	// still be running: the pr signal's code host call, and the hook's work
@@ -55,15 +57,19 @@ const (
 type Alerts struct {
 	Store    *store.Store
 	Notifier notify.Notifier
-	// Front asks the system whether the TUI's window and tab are in front,
-	// where its terminal hasn't said; terminal.Mac's Front does. Nil never
-	// asks, so Focus then counts as not in front.
+	// Front asks the system whether a window and tab are in front:
+	// the TUI's, where its terminal hasn't said, and an outside session's.
+	// terminal.Mac's Front does. Nil never asks, so neither then counts as in
+	// front.
 	Front func(ctx context.Context, w terminal.WindowRef) (terminal.Placement, error)
 	// Group is the notifications' group: config.Paths.NotifyGroup.
 	Group string
+	// Processes tells which outside sessions' agents have died without a hook,
+	// so that a group doesn't count them. Nil counts them all.
+	Processes ProcessReader
 	// Click is the command a click on a session's notification runs:
-	// notify.ClickCommand. Without one, or when it fails, a click does
-	// nothing.
+	// notify.ClickCommand, with a session's ID or an outside session's.
+	// Without one, or when it fails, a click does nothing.
 	Click func(session string) (string, error)
 	// HeartbeatEvery is how often the TUI renews its heartbeat, which tells
 	// whether it is running.
@@ -101,21 +107,44 @@ func waitsUnnotified(s store.Session) bool {
 
 // notify is Notify for a wait no finish check can change.
 func (a *Alerts) notify(ctx context.Context, s store.Session) {
-	if a == nil || !waitsUnnotified(s) {
-		return
+	if a != nil && waitsUnnotified(s) {
+		a.settle(ctx, s.ID, nil)
 	}
+}
+
+// NotifyOutside is Notify for a session started outside Focus, as its hook or
+// the poller just read it (Phase 4 plan decisions 7 and 27). The developer also
+// sees its wait when the session's own tab is in front.
+func (a *Alerts) NotifyOutside(ctx context.Context, o store.OutsideSession) {
+	if a != nil && outsideUnnotified(o) {
+		// By its tty, which is the agent's own. iTerm2's session UUID comes from
+		// the environment, which a tmux or screen inside a tab hands on to panes
+		// that tab may not show.
+		a.settle(ctx, o.ID(), &terminal.WindowRef{App: o.Terminal, BundleID: o.TerminalBundle, TTY: o.TTY})
+	}
+}
+
+// outsideUnnotified is waitsUnnotified for an outside session.
+func outsideUnnotified(o store.OutsideSession) bool {
+	return o.WaitKey != "" && o.WaitKey != o.NotifiedKey
+}
+
+// settle deals with the wait of the session with ID id: the developer sees it
+// already, with Focus or tab, the session's own if it has one, in front; or it
+// joins the group and is posted.
+func (a *Alerts) settle(ctx context.Context, id string, tab *terminal.WindowRef) {
 	if ctx.Err() != nil {
 		return // quitting; the session's next recompute deals with it
 	}
 	// Once taken, a wait must reach the developer even if ctx ends.
 	ctx = context.WithoutCancel(ctx)
-	if a.inFront(ctx) {
-		if _, err := a.Store.SeeWait(ctx, s.ID, a.now()); err != nil {
+	if a.inSight(ctx, tab) {
+		if _, err := a.Store.SeeWait(ctx, id, a.now()); err != nil {
 			a.report(err)
 		}
 		return
 	}
-	taken, err := a.Store.StartNotification(ctx, s.ID, a.now(), AlertGroupWindow)
+	taken, err := a.Store.StartNotification(ctx, id, a.now(), AlertGroupWindow)
 	if err != nil {
 		a.report(err)
 		return
@@ -136,6 +165,30 @@ func (a *Alerts) report(err error) {
 	if err != nil && a.Errors != nil {
 		a.Errors(err)
 	}
+}
+
+// inSight reports whether the developer sees Focus, or tab unless it is nil.
+// Both checks share AlertProbeTimeout, so an outside session's agent waits no
+// longer for its hook than one of Focus's own.
+func (a *Alerts) inSight(ctx context.Context, tab *terminal.WindowRef) bool {
+	ctx, cancel := context.WithTimeout(ctx, AlertProbeTimeout)
+	defer cancel()
+	return a.inFront(ctx) || tab != nil && a.tabInFront(ctx, *tab)
+}
+
+// tabInFront reports whether an outside session's tab is in front. Any doubt
+// counts as not, as in inFront.
+func (a *Alerts) tabInFront(ctx context.Context, tab terminal.WindowRef) bool {
+	if a.Front == nil || tab.TTY == "" {
+		return false
+	}
+	where, err := a.Front(ctx, tab)
+	// A session in a terminal Focus can't ask always ends so, which is no news
+	// for the log.
+	if err != nil && !errors.Is(err, terminal.ErrUnsupported) {
+		a.report(fmt.Errorf("ask whether the session's tab is in front, so notifying: %w", err))
+	}
+	return where == terminal.InFront
 }
 
 // inFront reports whether the developer sees Focus, so its counts tell them
@@ -167,8 +220,6 @@ func (a *Alerts) inFront(ctx context.Context) bool {
 	case a.Front == nil:
 		return false
 	}
-	ctx, cancel := context.WithTimeout(ctx, AlertProbeTimeout)
-	defer cancel()
 	where, err := a.Front(ctx, terminal.WindowRef{App: u.TermProgram, BundleID: u.TermBundleID, TTY: u.TTY, ITermSession: u.ITermSession})
 	if err != nil {
 		a.report(fmt.Errorf("ask whether Focus is in front, so notifying: %w", err))
@@ -191,7 +242,7 @@ func (a *Alerts) post(ctx context.Context) error {
 		return err
 	}
 	for {
-		if n, ok := alertFor(NeedYou(g.Members)); ok {
+		if n, ok := alertFor(NeedYou(g.Members), OutsideNeedYou(a.running(g.Outside))); ok {
 			if err := a.send(n, deadline, timeout); err != nil {
 				return fmt.Errorf("notify: %w", err)
 			}
@@ -208,6 +259,19 @@ func (a *Alerts) post(ctx context.Context) error {
 		}
 		g = latest
 	}
+}
+
+// running are the outside sessions whose agent's process isn't known to be
+// gone: one that was killed, or whose tab was closed, may have run no hook, and
+// Focus, which drops its row, may be closed.
+func (a *Alerts) running(sessions []store.OutsideSession) []store.OutsideSession {
+	if a.Processes == nil {
+		return sessions
+	}
+	return slices.DeleteFunc(slices.Clone(sessions), func(o store.OutsideSession) bool {
+		ended, _ := OutsideEnded(a.Processes, o)
+		return ended
+	})
 }
 
 // send posts n, waiting for the notifier until deadline. When that passes, the
@@ -273,18 +337,61 @@ type alert struct {
 }
 
 // alertFor is the notification for the sessions that wait, longest first,
-// and false for none.
-func alertFor(waiting []store.Session) (alert, bool) {
-	if len(waiting) == 0 {
+// and false for none. It names the first, and a click opens it: as with the
+// jump key, the outside ones come after those Focus can answer for (Phase 4
+// plan decision 12).
+func alertFor(waiting []store.Session, outside []store.OutsideSession) (alert, bool) {
+	var n alert
+	switch {
+	case len(waiting) > 0:
+		s := waiting[0]
+		n = alert{session: s.ID, title: trim(alertName(s), alertTitleMax), body: trim(alertWaitsOn(s), alertMessageMax)}
+	case len(outside) > 0:
+		o := outside[0]
+		n = alert{session: o.ID(), title: outsideAlertName(o), body: trim(alertWaitsOn(outsideStatus(o)), alertMessageMax)}
+	default:
 		return alert{}, false
 	}
-	s := waiting[0]
-	n := alert{session: s.ID, title: trim(alertName(s), alertTitleMax), body: trim(alertWaitsOn(s), alertMessageMax)}
-	if more := len(waiting) - 1; more > 0 {
-		n.body = fmt.Sprintf("%s, and %d more", n.title, more)
-		n.title = fmt.Sprintf("Focus: %d sessions need you", len(waiting))
+	if all := len(waiting) + len(outside); all > 1 {
+		n.body = fmt.Sprintf("%s, and %d more", n.title, all-1)
+		n.title = fmt.Sprintf("Focus: %d sessions need you", all)
 	}
 	return n, true
+}
+
+// outsideAlertName names an outside session: "<project> · Claude Code outside
+// Focus, in iTerm2", with its folder's name while it is in no project. A long
+// name is cut, so that where it runs still shows.
+func outsideAlertName(o store.OutsideSession) string {
+	where := AgentLabel(text.OneLine(o.Agent)) + " outside Focus, in " + outsideApp(o)
+	name := text.OneLine(o.Project)
+	if name == "" && o.Folder != "" {
+		name = text.OneLine(filepath.Base(ShortPath(o.Folder)))
+	}
+	if name != "" {
+		const sep = " · "
+		left := alertTitleMax - ansi.StringWidth(sep+where)
+		where = trim(name, max(left, alertTitleMax/4)) + sep + where
+	}
+	return trim(where, alertTitleMax)
+}
+
+// outsideStatus is what an outside session's status and its wait are read
+// from, as a Session, so that both kinds follow the same rules.
+func outsideStatus(o store.OutsideSession) store.Session {
+	return store.Session{State: o.State, Reason: o.Reason, Waiting: o.Waiting, Summary: o.Summary, LastOutput: o.LastOutput,
+		WaitKey: o.WaitKey, NotifiedKey: o.NotifiedKey}
+}
+
+// outsideWaitKey is waitKey for an outside session that an event moved from was
+// to is. Focus holds none of its permission requests; the one it waits on
+// counts as held.
+func outsideWaitKey(was, is store.OutsideSession, now time.Time) string {
+	var asked []store.Request
+	if w, _ := ReadWaiting(is.Waiting); w.RequestID != "" {
+		asked = []store.Request{{ID: w.RequestID}}
+	}
+	return waitKey(outsideStatus(was), outsideStatus(is), asked, false, now)
 }
 
 // trim cuts text to n characters' width, ending it with an ellipsis.

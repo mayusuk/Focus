@@ -8,6 +8,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/mayusuk/focus/internal/core"
+	"github.com/mayusuk/focus/internal/rules"
 	"github.com/mayusuk/focus/internal/store"
 )
 
@@ -30,6 +32,11 @@ type asked struct {
 	// when there is no such session. err is a failure to look it up.
 	session string
 	found   *store.Session
+	// outside is found for an outside session's ID, nil also when its agent's
+	// process is gone, and agent, which only such a request has, its agent's
+	// name.
+	outside *store.OutsideSession
+	agent   string
 	err     error
 }
 
@@ -39,8 +46,10 @@ type SessionOpener interface {
 }
 
 // takeAsked claims what focus open asked, and looks up its session. A click
-// made while the TUI was away still counts. It runs off the UI goroutine.
-func takeAsked(ctx context.Context, st *store.Store, now time.Time, away store.Away) ([]asked, error) {
+// made while the TUI was away still counts. An outside session killed without
+// a hook keeps its row until the poller's next pass, so procs, which may be
+// nil, tells whether it still runs. It runs off the UI goroutine.
+func takeAsked(ctx context.Context, st *store.Store, procs core.ProcessReader, now time.Time, away store.Away) ([]asked, error) {
 	reqs, err := st.TakeUIRequests(ctx, now, away)
 	if err != nil {
 		return nil, err
@@ -52,6 +61,21 @@ func takeAsked(ctx context.Context, st *store.Store, now time.Time, away store.A
 			continue
 		}
 		a := asked{session: r.Payload}
+		if agent, agentSessionID, ok := store.ParseOutsideID(r.Payload); ok {
+			a.agent = agent
+			o, err := st.GetOutside(ctx, agent, agentSessionID)
+			switch {
+			case err == nil:
+				// A look-up that fails says nothing, so the row counts.
+				if ended, _ := core.OutsideEnded(procs, o); !ended {
+					a.outside = &o
+				}
+			case !errors.Is(err, store.ErrNotFound):
+				a.err = err
+			}
+			out = append(out, a)
+			continue
+		}
 		s, err := st.GetSession(ctx, r.Payload)
 		switch {
 		case err == nil:
@@ -80,6 +104,13 @@ func (m *Model) answer(r readDone) tea.Cmd {
 			m.msg.until = m.now().Add(NoticeFor)
 		case a.err != nil:
 			m.Fail(fmt.Sprintf("Couldn't open session %s: %v", oneLine(a.session), a.err))
+		case a.agent != "" && a.outside == nil:
+			m.Fail(fmt.Sprintf("That %s session outside Focus has ended", oneLine(core.AgentLabel(a.agent))))
+		case a.outside != nil:
+			// No view lists the outside sessions yet, so this says where it runs,
+			// as b does.
+			m.Inform(outsideText(*a.outside))
+			m.msg.until = m.now().Add(NoticeFor)
 		case a.found == nil:
 			// There is nowhere to go, so what the developer is doing stays.
 			m.Fail(fmt.Sprintf("Session %s no longer exists", oneLine(a.session)))
@@ -91,6 +122,15 @@ func (m *Model) answer(r readDone) tea.Cmd {
 		}
 	}
 	return tea.Batch(cmds...)
+}
+
+// outsideText says that an outside session waits, or runs, and where.
+func outsideText(o store.OutsideSession) string {
+	does := "runs"
+	if o.State == core.StateName(rules.Blocked) {
+		does = "waits for you"
+	}
+	return fmt.Sprintf("%s %s %s", oneLine(core.AgentLabel(o.Agent)), does, core.OutsideWhere(o))
 }
 
 // openSession leaves Insert mode and any overlay as Esc would, and opens s

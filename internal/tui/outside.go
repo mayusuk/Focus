@@ -19,7 +19,7 @@ import (
 )
 
 // Sessions started outside Focus (spec.md, US8, FR-036 to FR-038, What works
-// per session origin; Phase 4 plan decisions 7, 8, 11, 12 and 27). They share
+// per session origin; Phase 4 plan decisions 7, 8, 11, 12 and 28). They share
 // the look of a session's row, but are rows of their own type, so no steering
 // or lifecycle command can reach one: selectedSession is false on them.
 
