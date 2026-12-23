@@ -524,6 +524,42 @@ exit
 	}
 }
 
+// TestCommitsOfTwoSessionsDiffer: two sessions that make the same change on
+// the same base in the same second make two commits. With one hash, pushing
+// one session's branch would put the other's commit on the remote too.
+func TestCommitsOfTwoSessionsDiffer(t *testing.T) {
+	for _, agent := range []string{"claude", "codex"} {
+		t.Run(agent, func(t *testing.T) {
+			f := newFixture(t, "commit\nexit\n")
+			git(t, f.cwd, "init", "-b", "main")
+			git(t, f.cwd, "commit", "--allow-empty", "-m", "initial")
+			base := git(t, f.cwd, "rev-parse", "HEAD")
+			const date = "2026-12-01T10:00:00+00:00"
+			f.setenv("CODEX_HOME=", "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
+
+			var heads, trees []string
+			for _, branch := range []string{"one", "two"} {
+				git(t, f.cwd, "checkout", "-b", branch, base)
+				p := f.run("", "--agent", agent)
+				if code := p.wait(); code != 0 || !slices.Contains(p.lines(), "commit: ok") {
+					t.Fatalf("exit code %d\nstdout:\n%s\nstderr:\n%s", code, p.stdout, p.stderr)
+				}
+				if got := git(t, f.cwd, "log", "-1", "--format=%P %at %ct"); got != base+" 1796119200 1796119200" {
+					t.Fatalf("%s's parent and dates are %q, want base %s at %s", branch, got, base, date)
+				}
+				heads = append(heads, git(t, f.cwd, "rev-parse", "HEAD"))
+				trees = append(trees, git(t, f.cwd, "rev-parse", "HEAD^{tree}"))
+			}
+			if trees[0] != trees[1] {
+				t.Fatalf("the sessions' changes differ: trees %v", trees)
+			}
+			if heads[0] == heads[1] {
+				t.Errorf("both sessions made commit %s", heads[0])
+			}
+		})
+	}
+}
+
 func boolInt(b bool) int {
 	if b {
 		return 1
