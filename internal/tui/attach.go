@@ -72,7 +72,7 @@ func (v *ProjectView) attachActions() []Action {
 // second a is ignored, so a double tap attaches once.
 func (v *ProjectView) attach(m *Model) tea.Cmd {
 	r, ok := v.target(m, "attach to")
-	if !ok || refuse(m, "attach", r) {
+	if !ok || v.refuse(m, "attach", r) {
 		return nil
 	}
 	a := v.opts.Attach
@@ -126,7 +126,7 @@ func (v *ProjectView) receiveAttach(m *Model, msg tea.Msg) tea.Cmd {
 		}
 		v.attaching = ""
 		if msg.err == nil && !v.stillOn(m, msg.id) {
-			m.Inform(fmt.Sprintf("Didn't attach to %s: you moved on while Focus checked it. a tries again.", msg.name))
+			m.Inform(v.text("Didn't attach to %s: you moved on while Focus checked it. {attach} tries again.", msg.name))
 			return nil
 		}
 		if msg.err != nil {

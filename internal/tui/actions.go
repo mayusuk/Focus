@@ -84,7 +84,7 @@ func (m *Model) openSearch() tea.Cmd {
 // before.
 func (m *Model) findNext(forward bool) tea.Cmd {
 	if m.query == "" {
-		m.Inform("Nothing searched yet: press / to search")
+		m.Inform(m.keys().Text(m.Current().ID(), "Nothing searched yet: press {search} to search"))
 		return nil
 	}
 	l := m.FocusedList()

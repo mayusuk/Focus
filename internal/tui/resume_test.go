@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/golden"
 
@@ -130,9 +129,10 @@ func TestResumeStartOver(t *testing.T) {
 // blankOverlay is an open overlay that draws nothing.
 type blankOverlay struct{}
 
-func (blankOverlay) Key(*Model, tea.KeyPressMsg) tea.Cmd { return nil }
-func (blankOverlay) Render(int, int) string              { return "" }
-func (blankOverlay) Hints() []KeyHint                    { return nil }
+func (blankOverlay) Scope() ViewID          { return Picker }
+func (blankOverlay) Cancel(*Model)          {}
+func (blankOverlay) Render(int, int) string { return "" }
+func (blankOverlay) Hints() []KeyHint       { return nil }
 
 // TestResumeStartOverMovedOn: a refusal that comes back after the developer
 // moved on or started typing asks nothing, and leaves what they type alone.
@@ -247,7 +247,7 @@ func TestResumePanelForgetsTheOldAgent(t *testing.T) {
 	close(f.hold)
 	waitScreen(p, "of focus-new-stopped")
 	waitState(p, v, "stopped", rules.Working)
-	if text := peekText(p); strings.Contains(text, "of focus-stopped") || strings.Contains(text, ResumeText) {
+	if text := peekText(p); strings.Contains(text, "of focus-stopped") || strings.Contains(text, byDefault(Project, ResumeText)) {
 		t.Errorf("the panel still shows the old agent's:\n%s", text)
 	}
 	if got := f.recorded(); len(got) != 1 {
@@ -290,7 +290,7 @@ func TestResumeTextShowsUnderLongOutput(t *testing.T) {
 	p, v, _, _ := startPeek(t, peekSetup{sessions: s})
 	selectRow(p, v, "session:failed")
 	p.keys("enter")
-	if text := peekText(p); !strings.Contains(text, "the last line") || !strings.Contains(text, ResumeText) {
+	if text := peekText(p); !strings.Contains(text, "the last line") || !strings.Contains(text, byDefault(Project, ResumeText)) {
 		t.Errorf("want the end of the output and how to resume:\n%s", text)
 	}
 }

@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
-
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/store"
 )
@@ -23,12 +21,14 @@ func requestOpen(t *testing.T, st *store.Store, session string) {
 	}
 }
 
-// stuckOverlay is an overlay that ignores every key, Esc too.
+// stuckOverlay is an overlay that ignores every key, and doesn't close when
+// it is cancelled.
 type stuckOverlay struct{}
 
-func (stuckOverlay) Key(*Model, tea.KeyPressMsg) tea.Cmd { return nil }
-func (stuckOverlay) Render(int, int) string              { return "help" }
-func (stuckOverlay) Hints() []KeyHint                    { return nil }
+func (stuckOverlay) Scope() ViewID          { return Picker }
+func (stuckOverlay) Cancel(*Model)          {}
+func (stuckOverlay) Render(int, int) string { return "help" }
+func (stuckOverlay) Hints() []KeyHint       { return nil }
 
 // TestOpenRequest: a click lands on its session with the peek panel open,
 // from any view and mode (US9.2, plan decision 10). a-done shows it works

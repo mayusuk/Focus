@@ -172,6 +172,7 @@ func startProject(t *testing.T, st *store.Store, opts ProjectOptions, size ...in
 	v := NewProjectView(opts)
 	v.ShowProject("api")
 	p := start(t, Options{Store: st, Views: []View{v}}, size...)
+	p.look(func(m *Model) { v.SetKeys(defaultKeys()) })
 	p.waitFor(5*time.Second, "the Project view to load", func(m *Model) bool { return v.loaded })
 	return p, v
 }
@@ -601,7 +602,7 @@ func TestProjectFilter(t *testing.T) {
 	p.keys("f")
 	p.typeText("nothing-has-this")
 	p.keys("enter")
-	if s := p.screen(); !strings.Contains(s, NoMatchText) {
+	if s := p.screen(); !strings.Contains(s, byDefault(Project, NoMatchText)) {
 		t.Errorf("a filter matching nothing doesn't say so:\n%s", s)
 	}
 }
