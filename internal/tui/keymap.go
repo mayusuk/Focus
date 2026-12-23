@@ -8,24 +8,18 @@ import (
 	"github.com/mayusuk/focus/internal/config"
 )
 
-// helpScope is the scope of keymap.toml's [help], the keys of the help
-// overlay. No action works there until that overlay is built.
-const helpScope ViewID = "help"
-
 // sectionScopes are the scopes of keymap.toml's sections. The peek panel is a
 // pane of the Project view, so its keys live there (Phase 4, decision 3).
 var sectionScopes = map[string]ViewID{
 	"global": global, "projects": Projects, "project": Project, "peek": Project,
-	"diff": Diff, "picker": Picker, "help": helpScope,
+	"diff": Diff, "picker": Picker, "help": Help,
 }
 
-// keepsKey are the actions that must have a key in every view they work in
-// (Phase 4, decision 4): from them the developer finds all the others.
-var keepsKey = []string{"command-line", "help"}
-
-// notYet are actions that plan.md's example of keymap.toml names, so a file
-// may too, before Focus has them. Until then their keys do nothing.
-var notYet = []string{"help"}
+// keepsKey are the actions that must have a key in every view and overlay they
+// work in (Phase 4, decisions 4 and 22). From the first two the developer finds
+// all the others. An overlay takes every key, so each also needs one that
+// closes it: picker-cancel in the picker, and help itself in help.
+var keepsKey = []string{"command-line", "help", "picker-cancel"}
 
 // KeymapShower is a view that shows what is wrong with keymap.toml.
 type KeymapShower interface {
@@ -72,9 +66,6 @@ func withKeymap(def *Registry, views []ViewID, km *config.Keymap) (*Registry, in
 		if msg, fix := def.checkLine(kl, views); msg != "" {
 			problems = append(problems, l.Problem(km.File, msg, fix))
 			continue
-		}
-		if _, ok := def.byName[kl.Action]; !ok {
-			kl.Action = "" // one of notYet
 		}
 		lines = append(lines, kl)
 	}
@@ -151,7 +142,7 @@ func (r *Registry) checkLine(l *keyLine, views []ViewID) (msg, fix string) {
 	if slices.Contains(strokes[1:], "esc") {
 		return "Esc drops the keys typed before it, so no longer key can have it", "use another key"
 	}
-	if l.Action == "" || slices.Contains(notYet, l.Action) && r.byName[l.Action] == nil {
+	if l.Action == "" {
 		return "", ""
 	}
 	a, ok := r.byName[l.Action]
@@ -251,14 +242,15 @@ func clashes(file string, own, inherited map[ViewID][]binding, views []ViewID) c
 	return out
 }
 
-// leftWithoutKey finds the views in which lines leave an action of keepsKey
-// with no key, and names the line that did it.
+// leftWithoutKey finds the views and overlays in which lines leave an action
+// of keepsKey with no key, and names the line that did it.
 func (r *Registry) leftWithoutKey(def *Registry, views []ViewID, lines []*keyLine, file string) config.Problems {
 	var out config.Problems
+	scopes := slices.Concat(views, []ViewID{Picker, Help})
 	for _, name := range keepsKey {
 		var order []*keyLine
 		in := map[*keyLine][]string{}
-		for _, v := range views {
+		for _, v := range scopes {
 			had := def.KeysIn(v, name)
 			if len(had) == 0 || len(r.KeysIn(v, name)) > 0 {
 				continue
@@ -282,20 +274,22 @@ func (r *Registry) leftWithoutKey(def *Registry, views []ViewID, lines []*keyLin
 	return out
 }
 
-// blame is the line that left action name with no key in view v: one of the
-// view's own that takes one of its keys, one that moves it, or one of every
-// view's that takes its default key. had are the keys it had.
+// blame is the line that left action name with no key in v, a view or an
+// overlay: one of v's own that takes one of its keys, one that moves it, or one
+// of every view's that takes its default key. The lines of every view don't
+// reach an overlay. had are the keys it had.
 func blame(name string, v ViewID, had []string, lines []*keyLine) *keyLine {
+	reaches := func(l *keyLine) bool { return l.scope == v || l.scope == global && !v.isOverlay() }
 	keys := slices.Clone(had)
 	for _, l := range lines {
-		if l.Action == name {
+		if reaches(l) && l.Action == name {
 			keys = append(keys, l.Key)
 		}
 	}
 	for _, is := range []func(l *keyLine) bool{
 		func(l *keyLine) bool { return l.scope == v && l.Action != name && slices.Contains(keys, l.Key) },
-		func(l *keyLine) bool { return (l.scope == v || l.scope == global) && l.Action == name },
-		func(l *keyLine) bool { return l.scope == global && slices.Contains(keys, l.Key) },
+		func(l *keyLine) bool { return reaches(l) && l.Action == name },
+		func(l *keyLine) bool { return reaches(l) && slices.Contains(keys, l.Key) },
 	} {
 		if i := slices.IndexFunc(lines, is); i >= 0 {
 			return lines[i]

@@ -74,7 +74,7 @@ detach_window_ms = 400      # how quick they must be
 - The names are the command line's: press `:` in a view, then Tab, to list them. The picker's are `picker-start`, `picker-cancel`, `picker-next-field`, `picker-prev-field`, `picker-next-choice`, `picker-prev-choice`, `picker-toggle-repo` and `picker-type`.
 - An action you name in a section has only the keys you give it there. A key you give to one action is taken from the one that had it.
 - Keys are written `x`, `X`, `enter`, `space`, `up`, `f5`, `ctrl-w`, `alt-x`, `shift-tab` or, one after another, `g g`.
-- The command line must keep a key in every view. While you type, Esc, Enter, Tab and Ctrl-C can't be changed.
+- The command line and help must each keep a key in every view and in help itself, and help in the picker too. `picker-cancel` must keep one in the picker, so that you can always leave it. While you type, Esc, Enter, Tab and Ctrl-C can't be changed.
 
 With any mistake in the file, Focus starts on the default keys and lists what to fix on the Projects view, as `focus doctor` does. `[attached]` in `config.toml` still works, but `keymap.toml` wins.
 

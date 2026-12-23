@@ -123,7 +123,8 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **An action named in `[global]` loses its default keys in every view,** unless a view's section names it too: `"Q" = "quit"` there frees `q` on the Projects view. One named in a view's section loses, in that view, the keys it has everywhere.
     - **A key that starts a longer one is a problem across the two as well,** such as `"g" = "diff"` under `[project]`, which would hide `g g`.
     - **Ctrl-C can't be given to an action in a view,** where it says how to leave Focus, nor can Esc come later in a longer key, since it drops the keys typed before it. The picker's own Ctrl-C can move.
-    - **`help` may be named before it is built,** since plan.md's example does. Until then its key does nothing. The rule that it keeps a key is there, and starts to hold once the action is.
+    - **The rule that `help` and `command-line` keep a key holds in the overlays too:** `help` in the picker and in help, and `command-line` in help. A line under `[global]` doesn't reach an overlay.
+    - **Each overlay keeps a key that closes it,** since it takes every key while it is open. In the picker that is `picker-cancel`. In help, the key `help` must keep closes it, so `close-help` may lose all of its own.
     - **Problems are warnings in `focus doctor`,** which still exits 0: Focus works without the file.
     - **With a problem anywhere in the file, its `[attached]` doesn't count either,** and `config.toml`'s does.
 
