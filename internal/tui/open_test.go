@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,8 @@ import (
 	"time"
 
 	"github.com/mayusuk/focus/internal/config"
+	"github.com/mayusuk/focus/internal/core"
+	"github.com/mayusuk/focus/internal/process"
 	"github.com/mayusuk/focus/internal/store"
 )
 
@@ -238,5 +241,73 @@ func TestOpenRequestWaitingAtStart(t *testing.T) {
 	waitJump(p, v, "api", "a-limit")
 	if s := p.screen(); !strings.Contains(s, "Blocked: limit") {
 		t.Errorf("the peek panel doesn't show the session:\n%s", s)
+	}
+}
+
+// processes holds when each running process started; err fails every look-up.
+type processes struct {
+	running map[int]time.Time
+	err     error
+}
+
+func (p processes) Process(pid int) (process.Process, error) {
+	if p.err != nil {
+		return process.Process{}, p.err
+	}
+	started, ok := p.running[pid]
+	if !ok {
+		return process.Process{}, process.ErrGone
+	}
+	return process.Process{PID: pid, Started: started}, nil
+}
+
+// TestOpenRequestForAnOutsideSession: until a view lists them, the status line
+// says where it runs, or that it ended, and what the developer was doing stays.
+// One that was killed ran no hook, so its row is still there.
+func TestOpenRequestForAnOutsideSession(t *testing.T) {
+	t.Setenv("HOME", "/Users/dev")
+	const (
+		waits = "Claude Code waits for you in iTerm2 (ttys004), in ~/shop"
+		runs  = "Claude Code runs in iTerm2 (ttys004), in ~/shop"
+		ended = "That Claude Code session outside Focus has ended"
+	)
+	alive := processes{running: map[int]time.Time{7: tNow}}
+	for name, c := range map[string]struct {
+		state, says string
+		failure     bool
+		procs       core.ProcessReader
+	}{
+		"blocked":                   {"blocked", waits, false, alive},
+		"working":                   {"working", runs, false, alive},
+		"ended":                     {"", ended, true, alive},
+		"killed":                    {"blocked", ended, true, processes{}},
+		"killed, its pid reused":    {"blocked", ended, true, processes{running: map[int]time.Time{7: tNow.Add(time.Second)}}},
+		"processes can't be read":   {"blocked", waits, false, processes{err: errors.New("operation not permitted")}},
+		"nothing to read them with": {"blocked", waits, false, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := newStore(t)
+			seedProjects(t, st, jumpSessions...)
+			o := store.OutsideSession{Agent: "claude", AgentSessionID: "a b"}
+			if c.state != "" {
+				if _, _, err := st.UpsertOutside(ctx, o.Agent, o.AgentSessionID, store.OutsideProcess{PID: 7, Started: tNow},
+					func(o *store.OutsideSession, _ store.OutsideBefore) error {
+						o.State, o.Terminal, o.TTY, o.Folder = c.state, "iTerm.app", "/dev/ttys004", "/Users/dev/shop"
+						return nil
+					}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p, _ := startRouterWith(t, Options{Store: st, Processes: c.procs})
+			requestOpen(t, st, o.ID())
+			if failure := waitMessage(p, c.says); failure != c.failure {
+				t.Errorf("shown as an error: %v, want %v", failure, c.failure)
+			}
+			p.look(func(m *Model) {
+				if m.Current().ID() != Projects {
+					t.Errorf("moved to the %s view", m.Current().ID())
+				}
+			})
+		})
 	}
 }

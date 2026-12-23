@@ -157,17 +157,11 @@ func (p *Poller) dropEnded(ctx context.Context) error {
 	var errs []error
 	failed := ""
 	for _, o := range sessions {
-		if o.PID <= 0 || o.PIDStarted.IsZero() {
-			continue // no process is known, so nothing can be said about it
+		ended, err := OutsideEnded(p.Processes, o)
+		if err != nil && failed == "" {
+			failed = fmt.Sprintf("check whether the outside sessions still run: %v", err)
 		}
-		proc, err := p.Processes.Process(o.PID)
-		switch {
-		case err == nil && proc.Same(o.PID, o.PIDStarted):
-			continue
-		case err != nil && !errors.Is(err, process.ErrGone):
-			if failed == "" {
-				failed = fmt.Sprintf("check whether the outside sessions still run: %v", err)
-			}
+		if !ended {
 			continue
 		}
 		// By its process, not its session ID: the conversation may go on in a
@@ -182,6 +176,36 @@ func (p *Poller) dropEnded(ctx context.Context) error {
 	}
 	p.processErr = failed
 	return errors.Join(errs...)
+}
+
+// OutsideEnded reports whether the agent's process of an outside session is
+// gone. It is false when no process is known or r is nil, since nothing can be
+// said then, and with the error of a look-up that failed.
+func OutsideEnded(r ProcessReader, o store.OutsideSession) (bool, error) {
+	if r == nil || o.PID <= 0 || o.PIDStarted.IsZero() {
+		return false, nil
+	}
+	proc, err := r.Process(o.PID)
+	if errors.Is(err, process.ErrGone) {
+		return true, nil
+	}
+	return err == nil && !proc.Same(o.PID, o.PIDStarted), err
+}
+
+// notifyOutside deals with the waits of outside sessions that nobody has dealt
+// with, as when the hook that recorded one was killed before it could notify.
+func (p *Poller) notifyOutside(ctx context.Context) error {
+	if p.Alerts == nil {
+		return nil
+	}
+	sessions, err := p.Store.OutsideSessions(ctx)
+	if err != nil {
+		return err
+	}
+	for _, o := range sessions {
+		p.Alerts.NotifyOutside(ctx, o)
+	}
+	return nil
 }
 
 // OutsideNeedYou are the outside sessions that are Blocked, the longest waiting
@@ -214,16 +238,7 @@ func outsideSince(o store.OutsideSession) time.Time {
 // OutsideWhere says where an outside session runs, safe to draw: "in iTerm2
 // (ttys004), in ~/code/shop".
 func OutsideWhere(o store.OutsideSession) string {
-	app := text.OneLine(o.Terminal)
-	switch o.Terminal {
-	case terminal.AppITerm2:
-		app = "iTerm2"
-	case terminal.AppTerminal:
-		app = "Terminal.app"
-	case "":
-		app = "another terminal"
-	}
-	out := "in " + app
+	out := "in " + outsideApp(o)
 	if o.TTY != "" {
 		out += " (" + text.OneLine(strings.TrimPrefix(o.TTY, "/dev/")) + ")"
 	}
@@ -231,6 +246,19 @@ func OutsideWhere(o store.OutsideSession) string {
 		out += ", in " + text.OneLine(shortPath(o.Folder))
 	}
 	return out
+}
+
+// outsideApp names the terminal app an outside session runs in, safe to draw.
+func outsideApp(o store.OutsideSession) string {
+	switch o.Terminal {
+	case terminal.AppITerm2:
+		return "iTerm2"
+	case terminal.AppTerminal:
+		return "Terminal.app"
+	case "":
+		return "another terminal"
+	}
+	return text.OneLine(o.Terminal)
 }
 
 // shortPath is path with the home folder as ~.

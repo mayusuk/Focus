@@ -13,7 +13,6 @@ import (
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/host"
 	"github.com/mayusuk/focus/internal/host/tmux"
-	"github.com/mayusuk/focus/internal/process"
 	"github.com/mayusuk/focus/internal/store"
 	trackergh "github.com/mayusuk/focus/internal/tracker/github"
 	"github.com/mayusuk/focus/internal/workspace"
@@ -183,10 +182,6 @@ func (a *app) buildPoller(paths config.Paths, st *store.Store, drivers core.Driv
 	} else {
 		projects = cfg.Projects
 	}
-	table := a.processes
-	if table == nil {
-		table = process.System{}
-	}
 	gh := a.ghClient()
 	codeHost := a.gitHubHost(gh)
 	p := &core.Poller{
@@ -197,7 +192,7 @@ func (a *app) buildPoller(paths config.Paths, st *store.Store, drivers core.Driv
 		Projects: projects,
 		// Without a config that loaded, no outside session moves.
 		Configured: err == nil,
-		Processes:  table,
+		Processes:  a.processTable(),
 		Signals: map[config.Finish]core.FinishSignal{
 			config.FinishPR:   &core.PRSignal{Host: codeHost, Store: st, Now: a.now},
 			config.FinishPush: core.PushSignal{Heads: workspace.New(paths.Worktrees())},
