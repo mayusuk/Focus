@@ -314,8 +314,13 @@ func TestKeymapProblemsOnProjects(t *testing.T) {
 			t.Errorf("the screen doesn't show %q:\n%s", want, s)
 		}
 	}
-	v.checks, v.showWarnings = []core.Check{{Name: core.CheckKeymap, Status: core.CheckWarning}}, true
-	if ps := v.problems(); len(ps) != 0 {
+	// The program still renders the view, so only its goroutine may change it.
+	var ps []core.Check
+	p.look(func(*Model) {
+		v.checks, v.showWarnings = []core.Check{{Name: core.CheckKeymap, Status: core.CheckWarning}}, true
+		ps = v.problems()
+	})
+	if len(ps) != 0 {
 		t.Errorf("the checks list the keymap too: %v", ps)
 	}
 }
