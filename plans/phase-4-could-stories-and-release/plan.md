@@ -1,0 +1,111 @@
+# Phase 4 · Could stories and release
+
+This plan covers the next part of the source of truth that no plan covers yet: **Phase 4 · Could stories and release** in `specs/001-focus-v1/plan.md`, under Delivery phases. It is the last phase of version 1. Phases 1 to 3 are built; the owner's manual checks for all of them are still to run.
+
+## Goal
+
+| Story | What the developer can do at the end of Phase 4 |
+| --- | --- |
+| US7 · Fix code in my editor | Open the file under the cursor in the Diff view at its line, read-only while the session is Working, and come back to the same place in a refreshed diff |
+| US8 · See sessions started elsewhere | See Claude Code and Codex sessions started in another terminal, in their project or under Other sessions, with their state and latest output; be notified about them; link one to a ticket; read its diff; and be told which terminal it runs in |
+| US11 · Learn and change the keys | Press `?` in any view for all its keys, and change any of them in `keymap.toml` |
+| US14 · Let a workflow start sessions | Let a workflow take the developer's own tickets, one after another, within its limit, while Focus is open |
+| Release | Install Focus with `brew install` from a tap, which also installs tmux and terminal-notifier |
+
+Phase 4 is done when SC-008 passes on a fresh Mac (plan.md, Delivery phases): a first-time user who knows vim, with one project configured, dispatches and unblocks an agent using only the on-screen key hints.
+
+The spec requirements in scope are FR-024, FR-028, FR-029, FR-035, FR-036 and FR-037, and the parts of FR-011, FR-015, FR-038 and FR-039 that are about sessions Focus didn't dispatch. FR-026's modes, motions and command line are built (Phase 1, decision 12) and only need tests here.
+
+## Before this phase starts
+
+Only the owner can do these.
+
+- **Mark issues `ready` first:** none. No follow-up or bug issue is open.
+- **Issue #131 (`spec`):** please rule on D7 and confirm the rest. Nothing here depends on D7. D4 (a session's ticket can be in another repo than its work) also shapes linking an outside session to a ticket; if you reject it, `outside-lists` and `workflow-starts-core` change.
+- **For the release** (decision 20):
+  - make a public repository `mayusuk/homebrew-tap`, with a README;
+  - add a fine-grained token that can write to that repository only, as the secret `HOMEBREW_TAP_TOKEN` of `mayusuk/Focus`. Without it the release still works, and you copy the formula over by hand;
+  - choose a licence: the repository is public and has none, so nobody else has permission to use the code. The formula names one once `LICENSE` exists;
+  - check that agent-loop's coder app may push changes under `.github/workflows/`. If not, `homebrew-release` can't push its workflow, and you add the file from its pull request yourself.
+- **Try in a scratch folder what outside sessions rest on:** start `claude` and `codex` in an ordinary terminal tab, with a temporary hook that runs `ps -o pid,ppid,tty,command -p $PPID`, and send a prompt. Decision 6 needs the hook's ancestors to lead to the agent and its tty. If one agent detaches its hooks from itself, `outside-hooks` must find that agent's terminal another way.
+- **Unticked manual checks this phase relies on.** No box in `docs/release-check-phase-1.md`, `-2.md` or `-3.md`, nor in `spikes/`, is ticked.
+  - SC-006 and SC-007 (your checkout is untouched, sessions outlive Focus): fix a failure before `workflow-starts-core`, which starts sessions with nobody watching.
+  - Phase 2's US9.4 (notified while the editor is open): `tui-edit-file` makes that common. A failure is a Phase 2 bug to file; nothing here changes.
+  - Phase 2's US9.2 and R4, and `spikes/r3` and `r4` (raising and recognising the right tab): `outside-notify` uses the same check to stay quiet about a tab you are looking at. Where it can't tell tabs apart, you get extra notifications.
+  - `spikes/r2` (double Ctrl-C and the detach key, in both terminals): `keymap-file` moves these settings but not how they work.
+  - `spikes/r1` and `r5` don't affect this phase.
+
+## Approach
+
+- **The registry already is the keymap.** Actions, keys and scopes are data. What is missing: the dispatch picker's own keys, some 40 texts that name a key literally, the file, and the overlay. `registry-keys` does the first two, so that a remapped key is right wherever it is shown.
+- **Outside sessions stay a separate entity,** as the spec says, in the `outside_sessions` table that exists and is empty. The hooks that are already installed report them, so nobody installs anything again (decision 5). They share the rules, the drivers and the row's look, not the steering commands.
+- **A hook in the developer's own terminal must never get in the way.** For an outside session it prints nothing, holds nothing and always exits 0.
+- **A workflow start is an ordinary dispatch** by another caller. The scheduler decides only when and which ticket.
+- **The release builds from source,** so nothing has to be signed, and one formula serves Apple Silicon and Intel.
+- **Close with an acceptance task:** end-to-end tests, and `docs/release-check-phase-4.md` for a fresh Mac.
+
+## Tasks
+
+| Key | What | Depends on |
+| --- | --- | --- |
+| `tui-edit-file` | US7: open the file under the cursor at its line, read-only while Working | — |
+| `registry-keys` | The picker's keys in the registry, and every text takes its keys from there | — |
+| `help-overlay` | US11.1: `?` lists every key of the view, and is always in the hints | registry-keys |
+| `keymap-file` | US11.5: `keymap.toml` remaps any key, and takes over `[attached]` | registry-keys |
+| `workflow-starts-core` | US14: the scheduler, its limit, and sessions of origin workflow | — |
+| `workflow-starts-ui` | Run it while Focus is open, and say what it does | workflow-starts-core |
+| `outside-hooks` | US8: record outside sessions from the hooks, with state, output and terminal | — |
+| `outside-lists` | Their project, counts, links to tickets, and ends | outside-hooks |
+| `outside-notify` | Notifications about them | outside-lists |
+| `tui-outside` | Unlinked, Other sessions, peek, link, the jump key, and where one runs | outside-lists, registry-keys |
+| `outside-diff` | Their diff, with a warning in your own checkout | tui-outside, tui-edit-file |
+| `homebrew-release` | The formula, the release workflow and the version | — |
+| `phase-4-acceptance` | End-to-end tests, SC-008 on a fresh Mac, and the README | all of the above |
+
+`tui-edit-file`, `registry-keys`, `workflow-starts-core`, `outside-hooks` and `homebrew-release` can start at once. `workflow-starts-core` and `outside-hooks` each add a database migration: whichever merges second takes the next number.
+
+## Decisions the source of truth leaves open
+
+These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
+
+### The editor
+
+1. **The key is `e`, action `edit-file`,** in the Diff view. On a line of a hunk it opens that line of the new file; on a removed line, the next line that is still there; on a hunk's header, its first changed line; in the file list, the file's first change. From a pull request's diff it opens the worktree's file at the same number, and says so when the worktree is ahead, since the line may have moved. A deleted or binary file is refused with a reason.
+2. **Editors other than vim.** Today only vi, vim and nvim get a line. Focus also learns nano, emacs, emacsclient, kak, micro, hx, code, cursor, zed and subl. An unknown editor gets the file alone. An editor for which Focus knows no read-only flag gets a read-only copy while the session is Working, since FR-024 is a MUST; the message says it is a copy.
+
+### Keys
+
+3. **What `keymap.toml` means.** Sections are `[global]`, `[projects]`, `[project]`, `[diff]`, `[picker]`, `[help]` and `[attached]`; `[peek]`, which plan.md's example uses, means the same as `[project]`, where the panel's keys live. A line is `"key" = "action"`. An action named in a section has there only the keys the file gives it, so its default key is free; a key given to another action is taken from its old one. `"key" = ""` turns a key off. A clash or a mistake is a problem with its fix on the Projects view, and Focus then runs on the default keys, never on half a file. The file is read when Focus starts (US11.5).
+4. **What can't be remapped:** Esc, Enter, Tab and Ctrl-C while typing (FR-026 names Esc), and double Ctrl-C while attached (FR-019). The command line and help must each keep a key. `[attached]` in `config.toml` still works, with a warning that it moved; `keymap.toml` wins.
+
+### Outside sessions
+
+5. **A session appears at its first prompt, not when the agent opens** (check first). None of the installed hooks fires before it. Adding `SessionStart` would make every developer install the hooks again, and trust the new one in Codex, and an agent nobody has asked anything has nothing to show. US8.1, read strictly, wants it at once.
+6. **Only sessions in a terminal count.** An agent with no tty among the hook's ancestors, such as `claude -p` in a background script, an editor's extension or agent-loop's own runs, is not recorded: nobody can go to it and answer.
+7. **Idle outside sessions show Blocked: question, and count** (check first). They have no workflow, so no finish signal, and rule 10 applies; Ready for review and Done never show. The status line's count includes them, as FR-015 says "across all projects". Focus doesn't notify about one whose own tab is in front, since you are looking at it. If this is too noisy, the change is to leave outside sessions out of the counts and notifications, which needs a spec change.
+8. **A session that ends leaves the list** (check first), linked or not, and its linked ticket returns to the backlog. The spec has no way to resume, archive or remove one, so a Stopped row could never go away. Focus notices a killed agent by its process while it is open.
+9. **Which project.** The folder's repository, a worktree included, is matched to the projects' repos; the first in the config wins. Any other shows under Other sessions on the Projects view.
+10. **What Focus stores** is what it shows: state, summary, the question or permission, the agent's last message, the folder and the terminal. Not the raw payloads, unlike for its own sessions, since these conversations may have nothing to do with Focus.
+11. **Linking is `L`,** in the Project view, with a list of the project's open tickets to search; choosing "No ticket" unlinks. One ticket per session, as the spec's entity has it. It then shows in state order among the sessions, not under Unlinked. Its pull request isn't looked up.
+12. **The jump key reaches them too,** after every session Focus can answer for, and the panel says where to go. SC-003 promises an answer only for Focus's own; a count that `b` can't reach would look broken.
+
+### Workflow starts
+
+13. **What frees a slot** (check first). Working and Blocked sessions the workflow started take one, and so does a Failed one, until it is resumed and finishes, or is archived or removed. The spec says "until one of them finishes or ends", and a crash is an end; but an agent that fails at launch would otherwise run through your whole backlog. Ready for review, Stopped, Done and archived free it. The limit holds across all projects that use the workflow.
+14. **"Tickets the developer created"** means the issue's author is the login `gh` uses. When Focus can't tell the login, or the last ticket refresh failed, nothing starts.
+15. **A workflow takes a ticket once** (check first). A ticket that ever had a session, started by hand or by a workflow, is not taken again, even after that session is archived or removed and the ticket is back in the backlog. Otherwise archiving would start it over at once. Dispatch it by hand to try again.
+16. **It starts in the ticket's own repo, on the project's agent and model,** in backlog order. A change to the workflow file counts once Focus reads its config again: after `e`, or at the next start.
+17. **Comments by others reach these agents** as they do any other (FR-009, and the clarification of 2026-11-05), though nobody reads them first. On a public repository that is text from strangers. The README says so beside `auto_start`.
+
+### Help and hints
+
+18. **Help is an overlay,** as FR-028 calls it, opened by `?` with `j`, `k`, `gg`, `G` and `/` working in it. It lists the view's keys, then those of every view, then the attached ones, each with its action's name for the command line.
+19. **The hint line always ends with `? help`,** however narrow the terminal; other hints give way.
+
+### Release
+
+20. **A formula that builds from source** (check first), in `mayusuk/homebrew-tap`: `brew install mayusuk/tap/focus`. It depends on Go to build, and on tmux, terminal-notifier and, beyond plan.md, gh, without which Focus has no backlog to show. A cask with ready-made binaries would install faster, but macOS blocks one that isn't signed and notarised, which needs a paid Apple developer account. Pushing a tag `v*` makes the release; you choose the first version, and this plan suggests `v0.9.0` for the fresh-Mac check and `v1.0.0` once it passes.
+
+## Left out
+
+Not in version 1: answering or attaching to outside sessions, and raising their window; workflow starts across several repos; reloading the keymap while Focus runs; and everything in spec.md's Out of scope, such as Linux and Windows builds.
