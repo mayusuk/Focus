@@ -3,12 +3,14 @@
 package e2e
 
 import (
+	"context"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/mayusuk/focus/internal/store"
 	"github.com/mayusuk/focus/internal/tui"
 )
 
@@ -75,6 +77,7 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	u.waitText("Backlog (2)")
 	u.press("R")
 	u.waitStatus("Refreshing the backlog")
+	linkByKey(u)
 	u.dispatch(7, "Add the store")
 	id := w.session("api", 7)
 
@@ -314,6 +317,48 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 		t.Errorf("no key ran these actions of the registry: %s", strings.Join(missing, ", "))
 	}
 	t.Logf("%d actions in the registry, every one run by its key", len(m.Registry().Actions()))
+}
+
+// linkByKey has a session started outside Focus show up in the open project
+// shop, whose backlog has two tickets, with no key pressed (US8.1). L then
+// opens the list of tickets, Esc closes it, Enter links the session, and "No
+// ticket" unlinks it (US8.3). It ends before linkByKey returns. No process is
+// recorded for it, so Focus can't take it for one that has ended.
+func linkByKey(u *focusTUI) {
+	t, w := u.t, u.w
+	t.Helper()
+	st, ctx := w.openStore(), context.Background()
+	checkout := w.repos["api"].path
+	if _, _, err := st.UpsertOutside(ctx, "claude", "outside-1", store.OutsideProcess{},
+		func(o *store.OutsideSession, _ store.OutsideBefore) error {
+			o.State, o.Summary, o.Branch = "working", "Tidy the readme", "wip"
+			o.Terminal, o.TTY = "iTerm.app", "/dev/ttys042"
+			o.Folder, o.WorktreePath, o.CheckoutPath = checkout, checkout, checkout
+			return nil
+		}); err != nil {
+		t.Fatal(err)
+	}
+	u.waitText("Unlinked (1)")
+	u.find("Tidy the readme")
+	u.press("L")
+	u.waitText("Link the Claude Code session to a ticket")
+	u.press("esc")
+	u.waitStatus("Nothing changed")
+	u.press("L", "enter")
+	u.waitStatus("Linked the Claude Code session to #")
+	u.waitGone("Unlinked (")
+	u.waitText("Backlog (1)")
+	u.press("L")
+	u.waitText("No ticket")
+	u.press("g", "g", "enter")
+	u.waitStatus("Unlinked the Claude Code session from #")
+	u.waitText("Unlinked (1)")
+	u.waitText("Backlog (2)")
+	if err := st.DeleteOutside(ctx, "claude", "outside-1"); err != nil {
+		t.Fatal(err)
+	}
+	u.waitStatus("ended")
+	u.waitGone("Unlinked (")
 }
 
 // TestSC006CheckoutsUnchanged is SC-006: after the whole suite, each of the
