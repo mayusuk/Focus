@@ -78,6 +78,7 @@ func TestSessionsOfBothOrigins(t *testing.T) {
 		{"Resume", testResume},
 		{"ResumeHintEndsWithTheAgentsFirstEvent", testResumeHintEndsWithTheAgentsFirstEvent},
 		{"ResumeWithAPromptNeedsTheFinishSignalAgain", testResumeWithAPromptNeedsTheFinishSignalAgain},
+		{"ResumeAfterATurnCutShortKeepsThePushedHead", testResumeAfterATurnCutShortKeepsThePushedHead},
 		{"ResumeClearsMarkedDone", testResumeClearsMarkedDone},
 		{"ResumeRefusals", testResumeRefusals},
 		{"ResumeAfterAnEarlierPromptsConversation", testResumeAfterAnEarlierPromptsConversation},

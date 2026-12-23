@@ -257,6 +257,26 @@ func testResumeWithAPromptNeedsTheFinishSignalAgain(t *testing.T) {
 	f.wantStatus(ready)
 }
 
+// testResumeAfterATurnCutShortKeepsThePushedHead: the pull request the agent
+// opened in the turn that was cut short counts for the prompt it resumes with.
+func testResumeAfterATurnCutShortKeepsThePushedHead(t *testing.T) {
+	for name, end := range map[string]func(f *resumeFixture){"stopped": (*resumeFixture).stop, "crashed": (*resumeFixture).crash} {
+		for how, opts := range map[string]ResumeOptions{"prompt": {Prompt: "continue"}, "no prompt": {}} {
+			t.Run(name+"/"+how, func(t *testing.T) {
+				f := newResumeFixture(t, claude.Name)
+				f.firstTurn()
+				f.heads.set("abc", "abc")
+				f.codes.setPR(openPRWithChecks("abc"))
+				end(f)
+				f.resume(opts)
+				f.agent(turnStarted("continue"))
+				f.agent(stop("The PR is open."))
+				f.wantStatus(ready)
+			})
+		}
+	}
+}
+
 // testResumeClearsMarkedDone: a session marked done and then stopped is
 // Stopped, and its resumed agent counts.
 func testResumeClearsMarkedDone(t *testing.T) {
