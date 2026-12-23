@@ -8,6 +8,11 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$here/../.."
 
+# Homebrew would otherwise end the uninstall, and now and then an install, by
+# removing every formula that was installed only as a dependency and that
+# nothing needs any more, also those that have nothing to do with Focus.
+export HOMEBREW_NO_AUTOREMOVE=1
+
 tag="v0.0.1-rc.1"
 tap="focus-check/local"
 version="$("$here/render-formula.sh" --version "$tag")"

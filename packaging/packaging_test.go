@@ -300,6 +300,30 @@ func TestReleaseChecksForMainBeforeItRunsTheCommit(t *testing.T) {
 	}
 }
 
+// The install check turns off Homebrew's removal of the formulae that nothing
+// needs any more, since the developer's own may be among them.
+func TestCheckInstallLeavesOtherFormulaeAlone(t *testing.T) {
+	bin, err := filepath.Abs("testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := t.TempDir()
+	env := append(gitEnv(), "BREW_FAKE="+fake, "HOMEBREW_NO_AUTOREMOVE=", "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if stdout, stderr, err := script(t, ".", env, "homebrew/check-install.sh"); err != nil {
+		t.Fatalf("%v\n%s%s", err, stdout, stderr)
+	}
+	log := readFile(t, filepath.Join(fake, "log"))
+	for _, want := range []string{
+		"\ninstall --formula focus-check/local/focus (no autoremove: 1)\n",
+		"\nuninstall --formula focus-check/local/focus (no autoremove: 1)\n",
+		"\nuntap focus-check/local (no autoremove: 1)\n",
+	} {
+		if !strings.Contains(log, want) {
+			t.Errorf("brew didn't run %q, but:\n%s", want, log)
+		}
+	}
+}
+
 // Only the job that makes the release may write, and only to contents. The
 // job that runs the tests can't.
 func TestWorkflowPermissions(t *testing.T) {

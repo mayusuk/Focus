@@ -66,7 +66,7 @@ A pre-release goes to the tap too, where it replaces the version before it: `bre
    focus doctor
    ```
 
-To try the formula before a release, `packaging/homebrew/check-install.sh` installs it from a throwaway tap, against the commit checked out, and takes it away again. CI's job "install the formula" runs the same.
+To try the formula before a release, `packaging/homebrew/check-install.sh` installs it from a throwaway tap, against the commit checked out, and takes it away again. The tools it depends on, Go among them, stay installed. CI's job "install the formula" runs the same.
 
 ## Take a bad release back
 
