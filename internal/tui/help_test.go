@@ -645,6 +645,38 @@ func TestHintLinesGolden(t *testing.T) {
 	golden.RequireEqual(t, out.String())
 }
 
+// TestHelpHintsSayHowToClose: help's hints name a key that closes it, that of
+// help itself when keymap.toml leaves close-help none.
+func TestHelpHintsSayHowToClose(t *testing.T) {
+	const off = "[help]\n\"q\" = \"\"\n\"esc\" = \"\"\n\"ctrl-c\" = \"\"\n"
+	for _, tc := range []struct{ name, keymap, key, label string }{
+		{"default", "", "q", "q"},
+		{"moved", "[help]\n\"x\" = \"close-help\"\n", "x", "x"},
+		{"one left", "[help]\n\"q\" = \"\"\n\"ctrl-c\" = \"\"\n", "esc", "Esc"},
+		{"none", off, "?", "?"},
+		{"none, help moved", off + "\";\" = \"help\"\n", ";", ";"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := mapped(t, tc.keymap)
+			requireNoProblems(t, m)
+			for _, width := range []int{80, 40} {
+				m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+				m.Update(keyMsg("?"))
+				if _, ok := m.Overlay().(*help); !ok {
+					t.Fatal("? opened no help")
+				}
+				if line := ansi.Strip(m.renderLine()); !strings.HasPrefix(line, tc.label+" close  ") {
+					t.Errorf("at %d columns the hints are %q, want them to start with %q", width, line, tc.label+" close")
+				}
+				m.Update(keyMsg(tc.key))
+				if m.Overlay() != nil {
+					t.Fatalf("%s didn't close help", tc.key)
+				}
+			}
+		})
+	}
+}
+
 // TestFirstUseByTheHints walks SC-008's path at 80 by 24: each key a
 // first-time user needs is in the hints on the screen before it is pressed.
 func TestFirstUseByTheHints(t *testing.T) {

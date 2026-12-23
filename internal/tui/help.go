@@ -32,6 +32,8 @@ type help struct {
 	// when help closes.
 	under Overlay
 	list  *List
+	// closes is the action whose key the hints show for closing help.
+	closes string
 }
 
 // toggleHelp is ?: it opens help on the view or the picker shown, and closes
@@ -45,9 +47,13 @@ func (m *Model) toggleHelp() tea.Cmd {
 	if of.isOverlay() {
 		title = "dispatch " + string(of)
 	}
-	h := &help{of: of, title: strings.ToUpper(title[:1]) + title[1:], under: m.overlay, list: &List{}}
+	h := &help{of: of, title: strings.ToUpper(title[:1]) + title[1:], under: m.overlay, list: &List{}, closes: "close-help"}
 	h.list.SetRows(m.helpRows(h))
 	h.list.Select(0)
+	// close-help may lose every key, since the key of help closes it too.
+	if _, ok := m.reg.Key(Help, h.closes); !ok {
+		h.closes = "help"
+	}
 	m.OpenOverlay(h)
 	return nil
 }
@@ -148,7 +154,7 @@ func (h *help) List() *List { return h.list }
 // Hints implements Overlay.
 func (h *help) Hints() []KeyHint {
 	return []KeyHint{
-		{[]string{"close-help"}, "close"},
+		{[]string{h.closes}, "close"},
 		{[]string{"down", "up"}, "move"},
 		{[]string{"search"}, "search"},
 		{[]string{"top", "bottom"}, "top/bottom"},
