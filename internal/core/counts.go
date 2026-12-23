@@ -20,20 +20,27 @@ type Count struct {
 }
 
 // ProjectCount is one project's Count, how many unarchived sessions it has
-// in any state, and its backlog: the cached tickets none of them works on.
+// in any state, those started outside Focus included, and its backlog: the
+// cached tickets none of them works on or is linked to.
 type ProjectCount struct {
 	Project string
 	Count
 	Sessions int
-	Backlog  int
+	// Outside is how many of Sessions were started outside Focus.
+	Outside int
+	Backlog int
 }
 
-// Totals is the Count across all projects, and each project's own.
+// Totals is the Count across all projects and Other, and each one's own, which
+// add up to it.
 type Totals struct {
 	Count
-	// Projects holds each project that has an unarchived session or a
-	// cached ticket, by name.
+	// Projects holds each project that has an unarchived session, an outside
+	// session or a cached ticket, by name.
 	Projects []ProjectCount
+	// Other counts the outside sessions in no project, Other sessions in the
+	// Projects view. Its Project is empty.
+	Other ProjectCount
 }
 
 // Project returns the named project's counts, zero when it has nothing.
@@ -46,7 +53,8 @@ func (t Totals) Project(name string) ProjectCount {
 	return ProjectCount{Project: name}
 }
 
-// Counts reads the counts from the sessions' stored states and the cached
+// Counts reads the counts from the sessions' stored states, those started
+// outside Focus included (Phase 4 plan decision 7), and the cached
 // tickets, in one query, so it is cheap enough to run every second.
 // Archived sessions don't count, and their tickets count toward the
 // backlog again.
@@ -65,8 +73,19 @@ func Counts(ctx context.Context, st *store.Store) (Totals, error) {
 		for _, n := range t.States {
 			p.Sessions += n
 		}
-		out.Projects = append(out.Projects, p)
+		// An outside session is only ever Working or Blocked.
+		p.Working += t.Outside[StateName(rules.Working)]
+		p.Blocked += t.Outside[StateName(rules.Blocked)]
+		for _, n := range t.Outside {
+			p.Outside += n
+		}
+		p.Sessions += p.Outside
 		out.add(p.Count)
+		if t.Project == "" {
+			out.Other = p
+			continue
+		}
+		out.Projects = append(out.Projects, p)
 	}
 	return out, nil
 }

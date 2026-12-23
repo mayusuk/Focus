@@ -119,12 +119,14 @@ func (o *Outside) Record(ctx context.Context, name string, e agent.Event) (Outsi
 		folder = cur.Folder
 	}
 	var place workspace.Place
-	readPlace := folder != "" && (moved || endsTurn(e.Kind))
+	readPlace, unread := folder != "" && (moved || endsTurn(e.Kind)), false
 	if readPlace {
 		if place, err = o.Places.Place(folder); err != nil {
 			res.Problems = append(res.Problems, "read the folder's git worktree: "+err.Error())
-			// A folder it has moved to must not show the last one's branch.
-			readPlace = moved
+			// A folder it has moved to must not show the last one's branch, but
+			// the session stays in its project until git can be read there
+			// (OutsideProject).
+			readPlace, unread = moved, true
 		}
 	}
 	summary := ""
@@ -154,6 +156,7 @@ func (o *Outside) Record(ctx context.Context, name string, e agent.Event) (Outsi
 			}
 			if readPlace {
 				s.Folder, s.WorktreePath, s.CheckoutPath, s.Branch = folder, place.Worktree, place.Checkout, place.Branch
+				s.PlaceUnread = unread
 			}
 			if summary != "" {
 				s.Summary = summary

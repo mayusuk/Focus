@@ -7,22 +7,27 @@ import (
 )
 
 // Tally is one project's counts as stored: its unarchived sessions by
-// stored state, and its backlog.
+// stored state, its outside sessions the same way, and its backlog.
 type Tally struct {
+	// Project is empty for the outside sessions in no project.
 	Project string
 	// States counts the project's unarchived sessions by their stored state
 	// name; a session not yet recomputed counts under "".
 	States map[string]int
+	// Outside counts its outside sessions by their stored state name; nil when
+	// it has none.
+	Outside map[string]int
 	// Backlog counts the project's cached tickets that no unarchived session
-	// works on (FR-003): a dispatched ticket shows under its session instead,
-	// and returns to the backlog when that session is archived. Tickets kept
+	// works on and no outside session is linked to (FR-003): such a ticket
+	// shows under its session instead, and returns to the backlog when that
+	// session is archived, or its link ends. Tickets kept
 	// only for a session's row (OffList) never count. Store.Backlog lists
 	// the same tickets.
 	Backlog int
 }
 
-// Tallies returns every project's Tally that has an unarchived session or a
-// cached ticket, by project name. It is one statement, so it reads one
+// Tallies returns every project's Tally that has an unarchived session, an
+// outside session or a cached ticket, by project name. It is one statement, so it reads one
 // snapshot, and reads only the sessions' stored states, so it is cheap
 // enough for focus status to run every second.
 func (s *Store) Tallies(ctx context.Context) ([]Tally, error) {
@@ -31,7 +36,9 @@ func (s *Store) Tallies(ctx context.Context) ([]Tally, error) {
 		UNION ALL
 		SELECT t.project, 1, '', COUNT(*) FROM tickets t
 		WHERE `+inBacklog+`
-		GROUP BY t.project`)
+		GROUP BY t.project
+		UNION ALL
+		SELECT project, 2, state, COUNT(*) FROM outside_sessions GROUP BY project, state`)
 	if err != nil {
 		return nil, fmt.Errorf("store: counts: %w", err)
 	}
@@ -40,10 +47,9 @@ func (s *Store) Tallies(ctx context.Context) ([]Tally, error) {
 	for rows.Next() {
 		var (
 			project, state string
-			ticket         bool
-			n              int
+			what, n        int
 		)
-		if err := rows.Scan(&project, &ticket, &state, &n); err != nil {
+		if err := rows.Scan(&project, &what, &state, &n); err != nil {
 			return nil, fmt.Errorf("store: counts: %w", err)
 		}
 		t := byProject[project]
@@ -51,10 +57,16 @@ func (s *Store) Tallies(ctx context.Context) ([]Tally, error) {
 			t = &Tally{Project: project, States: map[string]int{}}
 			byProject[project] = t
 		}
-		if ticket {
-			t.Backlog += n
-		} else {
+		switch what {
+		case 0:
 			t.States[state] += n
+		case 1:
+			t.Backlog += n
+		case 2:
+			if t.Outside == nil {
+				t.Outside = map[string]int{}
+			}
+			t.Outside[state] += n
 		}
 	}
 	if err := rows.Err(); err != nil {
