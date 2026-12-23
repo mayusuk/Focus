@@ -153,6 +153,9 @@ type OutsideProcess struct {
 	Started time.Time
 }
 
+// ofProcess selects the rows of an agent's process, by its ID and start time.
+const ofProcess = `WHERE agent = ? AND pid = ? AND pid_started IS ?`
+
 // OutsideBefore is what UpsertOutside found before its change.
 type OutsideBefore struct {
 	// Found says the session has a row already.
@@ -191,7 +194,7 @@ func (s *Store) UpsertOutside(ctx context.Context, agent, agentSessionID string,
 		o.Waiting, o.Events = bytes.Clone(before.Waiting), bytes.Clone(before.Events)
 		var others []OutsideSession
 		if p.PID != 0 {
-			others, err = outsideWhere(ctx, tx, `WHERE agent = ? AND pid = ? AND pid_started IS ? AND agent_session_id <> ?`,
+			others, err = outsideWhere(ctx, tx, ofProcess+` AND agent_session_id <> ?`,
 				agent, p.PID, stamp(p.Started), agentSessionID)
 			if err != nil {
 				return false, err
@@ -251,6 +254,28 @@ func (s *Store) DeleteOutside(ctx context.Context, agent, agentSessionID string)
 		return fmt.Errorf("store: delete outside %s session %s: %w", agent, agentSessionID, err)
 	}
 	return nil
+}
+
+// DeleteOutsideProcess deletes the outside session that agent's process p
+// runs, whatever its session ID, and returns it as it was. When there is none
+// it returns ErrNotFound and leaves the change counter.
+func (s *Store) DeleteOutsideProcess(ctx context.Context, agent string, p OutsideProcess) (OutsideSession, error) {
+	var gone OutsideSession
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		rows, err := outsideWhere(ctx, tx, ofProcess, agent, p.PID, stamp(p.Started))
+		if err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			return ErrNotFound
+		}
+		gone = rows[0] // the only one: UpsertOutside keeps one row per process
+		return deleteOutside(ctx, tx, agent, gone.AgentSessionID)
+	})
+	if err != nil {
+		return OutsideSession{}, fmt.Errorf("store: delete the outside %s session of process %d: %w", agent, p.PID, err)
+	}
+	return gone, nil
 }
 
 func deleteOutside(ctx context.Context, tx *sql.Tx, agent, id string) error {

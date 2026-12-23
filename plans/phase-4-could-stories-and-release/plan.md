@@ -138,7 +138,7 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **The agent is the hook's first ancestor that isn't a shell,** whatever its name: an agent can run under node, or from a file named after its version. The tty that counts is the agent's own.
     - **An agent that a script runs from a terminal tab is recorded,** as it has that tab's tty. That includes agent-loop's own runs when agent-loop itself was started in a tab: decision 6 leaves out only an agent with no tty, and the process table can't tell the two apart.
     - **A session Focus first hears of in the middle of a turn is recorded at that event,** as when the hooks are installed while an agent works, and not only at a prompt.
-    - **After `/clear` or `/resume` the old row stays until the next prompt,** since no installed hook tells the new session ID before it. A late hook of the old conversation doesn't bring its row back.
+    - **After `/clear` or `/resume` the old row stays until the next prompt,** since no installed hook tells the new session ID before it. An exit before that prompt names the new ID, so an exit deletes the row of the agent's process, whatever session ID the row has. A late hook of the old conversation doesn't bring its row back.
     - **At most three events are kept:** the turn's start, a limit it hit, and the latest event. The rules need no more, and an answered permission's input goes with its answer. No prompt is stored, not even the latest.
     - **The summary isn't read at tool events,** though it is for Focus's own sessions. It changes with each message between two tools, which would reload the TUI all through a turn.
     - **Claude Code's idle reminder doesn't replace the question** of a turn that has ended.

@@ -154,6 +154,34 @@ func TestOutsideOneRowPerProcess(t *testing.T) {
 	}
 }
 
+// TestDeleteOutsideProcess: only the row of that very process goes, and the
+// counter moves only when one did.
+func TestDeleteOutsideProcess(t *testing.T) {
+	s := newStore(t)
+	p := OutsideProcess{PID: 12, Started: t0}
+	upsert(t, s, "a", p, func(o *OutsideSession) { o.TicketNumber = 7 })
+	upsert(t, s, "reused", OutsideProcess{PID: 12, Started: t0.Add(-time.Hour)}, nil)
+	if _, _, err := s.UpsertOutside(ctx, "codex", "a", p, func(*OutsideSession, OutsideBefore) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	before := changes(t, s)
+	if o, err := s.DeleteOutsideProcess(ctx, "claude", p); err != nil || o.AgentSessionID != "a" || o.TicketNumber != 7 {
+		t.Errorf("deleted %+v, %v; want session a", o, err)
+	}
+	if _, err := s.DeleteOutsideProcess(ctx, "claude", p); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a second delete: %v, want ErrNotFound", err)
+	}
+	if got := changes(t, s) - before; got != 1 {
+		t.Errorf("two deletes of one row moved the counter by %d, want 1", got)
+	}
+	if _, err := s.GetOutside(ctx, "claude", "reused"); err != nil {
+		t.Errorf("the row of an earlier process with that ID: %v", err)
+	}
+	if _, err := s.GetOutside(ctx, "codex", "a"); err != nil {
+		t.Errorf("the other agent's row: %v", err)
+	}
+}
+
 func TestOutsideRefusesBadRows(t *testing.T) {
 	s := newStore(t)
 	none := func(*OutsideSession, OutsideBefore) error { return nil }

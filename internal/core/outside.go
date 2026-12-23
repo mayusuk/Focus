@@ -62,7 +62,8 @@ type OutsideResult struct {
 // is its first prompt unless Focus was installed meanwhile, and loses it when
 // the agent exits. After /clear or /resume the same process goes on under
 // another session ID: the first prompt there replaces the row, and the link to
-// a ticket stays (store.UpsertOutside).
+// a ticket stays (store.UpsertOutside). An exit before that prompt deletes the
+// row too, though it names the new ID.
 func (o *Outside) Record(ctx context.Context, name string, e agent.Event) (OutsideResult, error) {
 	var res OutsideResult
 	if e.Kind == 0 {
@@ -72,9 +73,6 @@ func (o *Outside) Record(ctx context.Context, name string, e agent.Event) (Outsi
 	found := err == nil
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return res, err
-	}
-	if !found && e.Kind == rules.KindExit {
-		return res, nil
 	}
 
 	p, err := o.Agent()
@@ -88,20 +86,27 @@ func (o *Outside) Record(ctx context.Context, name string, e agent.Event) (Outsi
 	case p.TTY == 0:
 		return res, nil
 	}
-	same := found && (!known || p.Same(cur.PID, cur.PIDStarted))
 
 	if e.Kind == rules.KindExit {
-		if !same {
-			return res, nil // another process that had the same conversation open
+		if known {
+			// The process's row goes whatever its session ID: after /clear or
+			// /resume it has the old one until the next prompt. A row with
+			// this session ID may be another process's, with the same
+			// conversation open, and stays.
+			cur, err = o.Store.DeleteOutsideProcess(ctx, name, store.OutsideProcess{PID: p.PID, Started: p.Started})
+		} else {
+			err = o.Store.DeleteOutside(ctx, name, e.AgentSessionID)
 		}
-		err := o.Store.DeleteOutside(ctx, name, e.AgentSessionID)
 		if errors.Is(err, store.ErrNotFound) {
 			return res, nil
 		}
-		res.Session, res.Ended = cur, err == nil
+		if err == nil {
+			res.Session, res.Ended = cur, true
+		}
 		return res, err
 	}
 
+	same := found && (!known || p.Same(cur.PID, cur.PIDStarted))
 	var term OutsideTerminal
 	if !same {
 		if term, err = o.Terminal(p); err != nil {

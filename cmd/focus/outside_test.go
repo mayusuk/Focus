@@ -476,6 +476,49 @@ func TestOutsideClearAndResume(t *testing.T) {
 	}
 }
 
+// TestOutsideExitBeforeTheNextPrompt: an agent that exits after /clear or
+// /resume and before another prompt names a session with no row of its own.
+// The row its process still has under the old ID goes.
+func TestOutsideExitBeforeTheNextPrompt(t *testing.T) {
+	next := map[string]any{"session_id": "next"}
+	another := process.Process{PPID: 4000, Name: "claude", TTY: testTTY, Started: agentStarted.Add(time.Hour)}
+	for _, reason := range []string{"clear", "resume"} {
+		t.Run(reason, func(t *testing.T) {
+			o := newOutside(t, "claude")
+			o.call(o.recorded("user-prompt-submit.json", nil))
+			o.call(o.recorded("stop.json", nil))
+			o.call(o.recorded("session-end.json", map[string]any{"reason": reason}))
+
+			// The exit of another process leaves the row.
+			mine, before := o.tree[agentPID], o.h.changes()
+			o.tree[agentPID] = another
+			o.call(o.recorded("session-end.json", next))
+			o.one()
+			if got := o.h.changes(); got != before {
+				t.Errorf("another process's exit moved the change counter by %d", got-before)
+			}
+
+			o.tree[agentPID] = mine
+			o.call(o.recorded("session-end.json", next))
+			if got := o.h.outside(); len(got) != 0 {
+				t.Errorf("rows after the exit: %+v, want none", got)
+			}
+		})
+	}
+	t.Run("resumed one that is open elsewhere", func(t *testing.T) {
+		o := newOutside(t, "claude")
+		o.call(o.recorded("user-prompt-submit.json", nil))
+		mine := o.tree[agentPID]
+		o.tree[agentPID] = another
+		o.call(o.recorded("user-prompt-submit.json", next))
+		o.tree[agentPID] = mine
+		o.call(o.recorded("session-end.json", next))
+		if got := o.one(); got.AgentSessionID != "next" || !got.PIDStarted.Equal(another.Started) {
+			t.Errorf("left %+v, want only the other process's", got)
+		}
+	})
+}
+
 // panickyDriver stands for a bug.
 type panickyDriver struct{ agent.AgentDriver }
 
