@@ -542,7 +542,7 @@ func (d *doctor) agentRows(ctx context.Context, c agentCheck, all []agentCheck) 
 }
 
 // hookProblems are what is wrong with Focus's hooks in the agent. They are only
-// warnings when no project uses the agent and another one is ready, hooks and
+// warnings when no project in the config uses the agent and another one is ready, hooks and
 // all: the developer may never want them there, so the TUI doesn't bring them
 // up at every start.
 func (d *doctor) hookProblems(c agentCheck, all []agentCheck) []agent.Problem {
@@ -556,7 +556,7 @@ func (d *doctor) hookProblems(c agentCheck, all []agentCheck) []agent.Problem {
 	ps = slices.Clone(ps)
 	for i := range ps {
 		ps[i].Warning = true
-		ps[i].Message += "; no project uses " + c.label
+		ps[i].Message += "; no project in the config uses " + c.label
 	}
 	return ps
 }

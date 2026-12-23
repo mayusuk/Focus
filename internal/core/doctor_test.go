@@ -820,7 +820,7 @@ func TestDoctorNotices(t *testing.T) {
 // Hooks missing from an agent that no project uses are only a warning, which
 // the TUI doesn't show at start, while another agent is ready.
 func TestDoctorHooksOfAnUnusedAgent(t *testing.T) {
-	const unused = "; no project uses Codex"
+	const unused = "; no project in the config uses Codex"
 	for _, tc := range []struct {
 		name     string
 		setup    func(f *doctorFake)

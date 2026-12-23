@@ -140,6 +140,7 @@ func TestPRSignalAfterABackgroundTask(t *testing.T) {
 func TestPRSignalAfterATurnCutShort(t *testing.T) {
 	idle := agent.Event{Hook: "Notification", Kind: rules.KindIdlePrompt, Message: "Claude is waiting for your input"}
 	typed := func(f *fixture) { f.agent(turnStarted("continue")) }
+	crash := agent.Event{Hook: "pane-died", Kind: rules.KindExit, Exit: rules.Exit{Kind: rules.ExitedCrashed, Status: 1}}
 	for name, tt := range map[string]struct {
 		cut  []agent.Event
 		then func(f *fixture)
@@ -150,6 +151,8 @@ func TestPRSignalAfterATurnCutShort(t *testing.T) {
 		"a usage limit":         {[]agent.Event{limit(rules.UsageLimit, "limit reached")}, typed},
 		"twice":                 {nil, func(f *fixture) { typed(f); typed(f) }},
 		"from the panel":        {[]agent.Event{idle}, func(f *fixture) { f.prompt(); typed(f) }},
+		"the agent crashed":     {[]agent.Event{crash}, func(f *fixture) { f.prompt(); typed(f) }},
+		"the agent was quit":    {[]agent.Event{sessionEnd()}, func(f *fixture) { f.prompt(); typed(f) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t, config.FinishPR)
@@ -168,6 +171,43 @@ func TestPRSignalAfterATurnCutShort(t *testing.T) {
 			// The next request is a new one.
 			f.agent(turnStarted("also rename Foo"))
 			f.agent(stop("To what?"))
+			f.wantStatus(question)
+		})
+	}
+}
+
+// A turn the agent started by itself can be cut short too. Before the finish
+// signal it was still on the prompt's work; after it, that work was finished,
+// and a new request needs new commits.
+func TestPRSignalAfterABackgroundTurnCutShort(t *testing.T) {
+	note := turnStarted("<task-notification>done</task-notification>")
+	note.Kind = rules.KindTurnContinued
+	idle := agent.Event{Hook: "Notification", Kind: rules.KindIdlePrompt, Message: "Claude is waiting for your input"}
+	for name, tt := range map[string]struct {
+		cut  agent.Event
+		then func(f *fixture)
+	}{
+		"typed":         {idle, func(f *fixture) { f.agent(turnStarted("continue")) }},
+		"panel":         {idle, func(f *fixture) { f.prompt(); f.agent(turnStarted("continue")) }},
+		"a usage limit": {limit(rules.UsageLimit, "limit reached"), func(f *fixture) { f.agent(turnStarted("continue")) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, config.FinishPR)
+			f.prompt()
+			f.agent(turnStarted("go"))
+			f.agent(stop("The tests run in the background."))
+			f.agent(note)
+			f.heads.set("c1", "c1")
+			f.agent(tt.cut)
+			f.host.pr = func(context.Context) (*codehost.PullRequest, error) { return openPR("c1"), nil }
+			tt.then(f)
+			f.agent(stop("The PR is open."))
+			f.wantStatus(ready)
+
+			f.agent(note)
+			f.agent(tt.cut)
+			tt.then(f)
+			f.agent(stop("Which name?"))
 			f.wantStatus(question)
 		})
 	}

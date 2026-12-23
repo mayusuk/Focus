@@ -233,6 +233,25 @@ func TestFactsFromLimitOrLogin(t *testing.T) {
 	}
 }
 
+// A turn the agent starts by itself is mid-turn and clears what the agent waited
+// on, but keeps the finish signal, which a turn from a prompt doesn't.
+func TestFactsFromTurnContinued(t *testing.T) {
+	events := []Event{
+		at(0, KindPrompt),
+		at(1, KindTurnStarted),
+		at(5, KindFinishSignal),
+		{Time: secs(6), Kind: KindPermissionRequest, Tool: "Bash"},
+		{Time: secs(7), Kind: KindLimitOrLogin, Limit: UsageLimit},
+		at(8, KindTurnEnded),
+	}
+	for kind, signal := range map[Kind]bool{KindTurnContinued: true, KindTurnStarted: false} {
+		got := FactsFrom(append(events[:len(events):len(events)], at(20, kind)), Mark{At: t0}, secs(21))
+		if want := (Facts{MidTurn: true, FinishSignal: signal}); !reflect.DeepEqual(got, want) {
+			t.Errorf("kind %v: FactsFrom = %+v, want %+v", kind, got, want)
+		}
+	}
+}
+
 func TestFactsFromStopAndExit(t *testing.T) {
 	mark := Mark{At: t0}
 	crash := Event{Time: secs(10), Kind: KindExit, Exit: Exit{Kind: ExitedCrashed, Status: 1}}

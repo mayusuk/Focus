@@ -393,9 +393,7 @@ func (h *Hook) markTyped(ctx context.Context, id string, at time.Time, res *Resu
 			return nil
 		}
 	}
-	if cutShort(evs) {
-		pushed = s.PromptMark.PushedHead
-	}
+	pushed = markHead(s, evs, pushed)
 	_, err = h.Store.UpdateSession(ctx, id, func(ss *store.Session) error {
 		if ss.PromptMark.At.Equal(s.PromptMark.At) {
 			ss.PromptMark = store.PromptMark{At: at, PushedHead: pushed, LocalHead: local}
@@ -427,26 +425,39 @@ func focusPromptWaiting(evs []decoded) bool {
 }
 
 // cutShort reports whether the latest turn that a prompt started never came to
-// its end: the developer interrupted it or typed on while it ran, or it hit a
-// limit. evs are the events since the prompt mark. Such a turn shows as no
-// turn-ended event, or as one without a reply (Codex's Interrupt). An agent that
-// ended or was resumed starts over.
+// its end: the developer interrupted it, stopped the session or typed on while
+// it ran, it hit a limit, or the agent ended. evs are the events since the prompt
+// mark. Such a turn shows as no turn-ended event, or as one without a reply
+// (Codex's Interrupt). A turn the agent started by itself counts too, unless the
+// finish signal was given before it: the prompt's work was finished then.
 func cutShort(evs []decoded) bool {
-	cut := false
+	cut, finished := false, false
 	for _, e := range evs {
 		if !e.Read {
 			continue
 		}
 		switch e.Rules.Kind {
 		case rules.KindTurnStarted:
-			cut = true
+			cut, finished = true, false
+		case rules.KindTurnContinued:
+			cut = !finished
 		case rules.KindTurnEnded:
 			cut = cut && e.Details.Message == ""
-		case rules.KindFinishSignal, rules.KindExit, rules.KindResume:
-			cut = false
+		case rules.KindFinishSignal:
+			cut, finished = false, true
 		}
 	}
 	return cut
+}
+
+// markHead is the pushed head for a new prompt mark of s: the old mark's when
+// the turn before was cut short, and else pushed, the head now. evs are the
+// events since the old mark.
+func markHead(s store.Session, evs []decoded, pushed string) string {
+	if cutShort(evs) {
+		return s.PromptMark.PushedHead
+	}
+	return pushed
 }
 
 // prompted is Prompted, with the prompt's text kept in its event.
@@ -466,9 +477,7 @@ func prompted(ctx context.Context, st *store.Store, drivers Drivers, heads Heads
 	if err != nil {
 		return store.Session{}, err
 	}
-	if cutShort(decode(stored)) {
-		pushed = s.PromptMark.PushedHead // as markTyped does
-	}
+	pushed = markHead(s, decode(stored), pushed)
 	if _, err := st.UpdateSession(ctx, id, func(ss *store.Session) error {
 		ss.PromptMark = store.PromptMark{At: at, PushedHead: pushed, LocalHead: local}
 		return nil
