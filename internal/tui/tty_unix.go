@@ -5,10 +5,10 @@ package tui
 import (
 	"fmt"
 	"os"
-	"path/filepath"
-	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/mayusuk/focus/internal/process"
 )
 
 // TTYName returns the device path of the terminal f is open on, such as
@@ -23,22 +23,9 @@ func TTYName(f *os.File) (string, error) {
 	if st.Mode&unix.S_IFMT != unix.S_IFCHR {
 		return "", fmt.Errorf("%s is not a terminal", f.Name())
 	}
-	for _, dir := range []string{"/dev", "/dev/pts"} {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			continue
-		}
-		for _, e := range entries {
-			// /dev/tty is every process's own terminal, not this one's name.
-			if dir == "/dev" && (!strings.HasPrefix(e.Name(), "tty") || e.Name() == "tty") {
-				continue
-			}
-			p := filepath.Join(dir, e.Name())
-			var dst unix.Stat_t
-			if unix.Stat(p, &dst) == nil && dst.Mode&unix.S_IFMT == unix.S_IFCHR && dst.Rdev == st.Rdev {
-				return p, nil
-			}
-		}
+	name, err := process.TTYByDevice(uint64(st.Rdev))
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", f.Name(), err)
 	}
-	return "", fmt.Errorf("no device in /dev matches %s", f.Name())
+	return name, nil
 }

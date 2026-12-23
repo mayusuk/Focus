@@ -87,7 +87,8 @@ func (f notifierFunc) Notify(group, title, body, onClick string) error {
 }
 
 // testApp is an app with captured streams and stdin from in, whose
-// notifications go nowhere.
+// notifications go nowhere, and whose hooks are run by an agent with no
+// terminal, whatever runs the tests.
 func testApp(in string) (*app, *bytes.Buffer, *bytes.Buffer) {
 	var stdout, stderr bytes.Buffer
 	a := newApp()
@@ -97,6 +98,7 @@ func testApp(in string) (*app, *bytes.Buffer, *bytes.Buffer) {
 	a.paneState = func(string) core.PaneState { return core.PaneUnknown }
 	a.notifier = notifierFunc(func(_, _, _, _ string) error { return nil })
 	a.front = func(context.Context, terminal.WindowRef) (terminal.Placement, error) { return terminal.NotInFront, nil }
+	a.processes = processTree{os.Getppid(): {Name: "claude"}}
 	return a, &stdout, &stderr
 }
 
