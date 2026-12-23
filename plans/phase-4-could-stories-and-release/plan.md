@@ -134,6 +134,14 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **Each overlay keeps a key that closes it,** since it takes every key while it is open. In the picker that is `picker-cancel`. In help, the key `help` must keep closes it, so `close-help` may lose all of its own.
     - **Problems are warnings in `focus doctor`,** which still exits 0: Focus works without the file.
     - **With a problem anywhere in the file, its `[attached]` doesn't count either,** and `config.toml`'s does.
+25. **The release (`homebrew-release`).** These came up while building `packaging/`. The owner decided the first on issue #204.
+    - **The workflows are in `packaging/workflows/`,** since agent-loop's app may not push files under `.github/workflows/`. The owner copies them there, and a unit test fails when the copies differ.
+    - **The formula downloads an archive the workflow made,** not GitHub's own source archive, whose checksum GitHub doesn't promise to keep.
+    - **A release is a draft until it has its archive and checksum.** A second run keeps an uploaded archive, and refuses to go on when it was made from another commit, as after a tag was moved.
+    - **The tests of a release run in a job that can't write.** Only the job that publishes can, and it runs on GitHub's Ubuntu machine.
+    - **The release refuses a tap with formulae at its root,** which Homebrew would no longer find once the release adds `Formula/`.
+    - **The formula names the licence by its SPDX identifier.** The script knows MIT and Apache 2.0 by their text; another needs an `SPDX-License-Identifier` line in `LICENSE`.
+    - **Installing the formula in CI is a job of its own,** `formula.yml`, which also runs when `go.mod` changes, since Homebrew builds with its own Go.
 
 ## Left out
 

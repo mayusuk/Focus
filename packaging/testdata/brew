@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# A stand-in for Homebrew, for check-install.sh. It installs nothing: it logs
+# each command to $BREW_FAKE/log, with whether autoremove is off.
+set -euo pipefail
+echo "$* (no autoremove: ${HOMEBREW_NO_AUTOREMOVE:-})" >>"$BREW_FAKE/log"
+case "$1" in
+--repository) echo "$BREW_FAKE/tap" ;;
+--prefix) echo "$BREW_FAKE" ;;
+tap-new) mkdir -p "$BREW_FAKE/tap/Formula" ;;
+install)
+	mkdir -p "$BREW_FAKE/bin"
+	printf '#!/bin/sh\necho focus\n' >"$BREW_FAKE/bin/focus"
+	chmod +x "$BREW_FAKE/bin/focus"
+	;;
+esac

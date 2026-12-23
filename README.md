@@ -18,6 +18,8 @@ The project follows spec-driven development: the product spec says what version 
 | [plans/](plans) | The work plans, one per phase, each with one task file per issue | Phases 0 to 3 built, with the owner's manual checks pending |
 | [plans/phase-3-projects-and-lifecycle/](plans/phase-3-projects-and-lifecycle/plan.md) | Phase 3's plan: resume, archive, remove and clean up sessions, one ticket across several repos, and moving between projects | Built; the owner's release check pending |
 | [cmd/focus/](cmd/focus) and [internal/](internal) | Focus itself: the `focus` binary, its TUI, the state rules, the Claude Code and Codex drivers, notifications, tmux, git worktrees and GitHub | Phases 1 to 3 |
+| [packaging/](packaging) | The Homebrew formula's template, and the scripts and workflows of a release | Waiting for the owner's set-up |
+| [docs/releasing.md](docs/releasing.md) | How the owner sets up, makes, checks and takes back a release | For the owner to run |
 | [test/fakeagent/](test/fakeagent) | A stand-in for Claude Code or Codex that runs a script of steps and makes the same hook calls | Used by the integration tests |
 | [test/e2e/](test/e2e) | The end-to-end tests: the real `focus` TUI on a pseudo-terminal, one test per success criterion (SC-001 to SC-007), notifications with their clicks, and two projects, one across two repos, with resume, remove and archive | Runs in CI |
 | [docs/release-check-phase-1.md](docs/release-check-phase-1.md) | The owner's manual release check for Phase 1, with real Claude Code and GitHub | For the owner to run |
@@ -28,12 +30,16 @@ The project follows spec-driven development: the product spec says what version 
 
 Focus runs Claude Code and Codex on GitHub issues, on macOS, and notifies you when a session needs you.
 
-1. Install tmux and the GitHub CLI, and log in: `brew install tmux gh`, then `gh auth login`. Install the agents you use, either or both:
+1. Install Focus with [Homebrew](https://brew.sh):
+
+   ```sh
+   brew install mayusuk/tap/focus
+   ```
+
+   It builds Focus on your Mac, and also installs tmux, the GitHub CLI and terminal-notifier. If there is no release yet, or to run the newest code, [build it from source](#build-from-source) instead.
+2. Log in to GitHub with `gh auth login`, and install the agents you use, either or both:
    - Claude Code: run `claude` once to log in.
    - Codex, 0.124 or later: `npm install -g @openai/codex`, then `codex login`. Before 0.164 its hooks don't tell Focus about a usage limit or an expired login, nor, before 0.150, about an interrupted turn, and `focus doctor` warns about it.
-
-   For notifications, `brew install terminal-notifier`. Without it Focus still notifies, but a click doesn't open Focus and a new notification doesn't replace the last.
-2. Build Focus from this repository and put it on your `PATH`: `go install ./cmd/focus` puts `focus` in `$(go env GOPATH)/bin`. Install it before the next steps, since the hooks name the binary by its path.
 3. Run `focus doctor`. It checks git, tmux, the GitHub CLI login, Claude Code, Codex, terminal-notifier and the terminal a notification opens Focus in, and says how to fix what's missing. One of the two agents is enough. macOS may ask whether your terminal may control iTerm2 or Terminal: allow it, so that Focus can bring its window to the front. `focus doctor --notify` also posts a test notification and asks whether it appeared.
 4. Run `focus hooks install`. For each agent you have, it shows the change to its settings (`~/.claude/settings.json`, and `~/.codex/hooks.json` for Codex) and asks before it adds Focus's hooks beside your own. Codex then asks once to trust them: open Codex, run `/hooks` and trust Focus's entries. `focus hooks remove` takes them out.
 5. Add a project. Run `focus` and press `e` on the Projects view to open `config.toml` in your editor (or edit it yourself: it lives in `~/Library/Application Support/Focus/`, or in `$FOCUS_HOME` when that is set). Add a block like this, then save and quit:
@@ -53,6 +59,24 @@ Focus runs Claude Code and Codex on GitHub issues, on macOS, and notifies you wh
    A project you add with `e` while Focus runs gets its backlog without a restart.
 
 6. Run `focus`. `?` lists every key of the view you are in, or of the dispatch picker, with each action's name, which `:` runs. Enter opens a project; in its backlog, `d` then Enter dispatches a ticket to the project's agent in a new worktree; before Enter, `h` and `l` choose Claude Code or Codex, and `j` then `h` and `l` its model. In a project with several repos, `j` again reaches them: `h` and `l` move, and Space chooses or drops one, for a session in each. Those sessions share one row: Enter opens it to them and `h` closes it, and since their pull requests don't close the ticket, you close it once all have merged. `b` jumps to the next session that needs you, Enter peeks at it, `r` replies, `y` and `n` approve and deny, `a` attaches (two quick Ctrl-C or Ctrl-] come back), `D` shows the diff, where `e` opens the file under the cursor in your editor at its line, read-only while the session is Working, and `q` on the Projects view quits. `s` stops a session, and `u` resumes a Stopped or Failed one with its earlier conversation, also after the Mac restarted, with a prompt if you type one. `m` marks a session done and offers to clean up its worktree and branch, as `c` does later; `A` archives a session, which then shows on the Archived page (Tab), where `A` brings it back; `X` removes a session with its worktree and branch. None of them deletes uncommitted work, and Focus asks before it deletes a branch with unpushed commits. Sessions keep running when Focus is closed.
+
+### Build from source
+
+With Go installed, in a clone of this repository:
+
+```sh
+brew install tmux gh terminal-notifier
+go install ./cmd/focus
+```
+
+This puts `focus` in `$(go env GOPATH)/bin`, which must be on your `PATH`. Do it before `focus hooks install`, since the hooks name the binary by its path. Without terminal-notifier Focus still notifies, but a click doesn't open Focus and a new notification doesn't replace the last.
+
+If you change from one way to the other, run `focus hooks install` again: it points the hooks at the new binary.
+
+### Update and uninstall
+
+- **Update:** `brew update && brew upgrade focus`. The hooks stay as they are, and sessions keep running. From source, pull and run `go install ./cmd/focus` again.
+- **Uninstall:** run `focus hooks remove` first, which takes Focus's hooks out of the agents' settings, then `brew uninstall focus`, or delete the binary you built. Your config and sessions' history stay in `~/Library/Application Support/Focus/`.
 
 ### Change the keys
 

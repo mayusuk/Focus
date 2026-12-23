@@ -1,0 +1,42 @@
+#!/bin/bash
+# A gh for the tests of publish.sh. Its one release is the folder
+# $GH_FAKE/release: a file draft while it is one, and its files in assets, or
+# in partial when their upload was cut off. It logs its commands, and fails the
+# one named in $GH_FAKE/fail.
+set -eu
+r="$GH_FAKE/release"
+echo "$*" >>"$GH_FAKE/log"
+if [ -f "$GH_FAKE/fail" ] && [ "$(cat "$GH_FAKE/fail")" = "$2" ]; then
+	echo "HTTP 502" >&2
+	exit 1
+fi
+if [ "$2" != create ] && [ ! -d "$r" ]; then
+	echo "release not found" >&2
+	exit 1
+fi
+case "$2" in
+view)
+	if [ -f "$r/draft" ]; then echo "draft true"; else echo "draft false"; fi
+	for f in $(ls "$r/assets"); do echo "asset uploaded $f"; done
+	for f in $(ls "$r/partial"); do echo "asset starter $f"; done
+	;;
+create)
+	mkdir -p "$r/assets" "$r/partial"
+	touch "$r/draft"
+	;;
+upload)
+	name="$(basename "$4")"
+	if [ -e "$r/assets/$name" ] || [ -e "$r/partial/$name" ]; then
+		echo "asset under the same name already exists" >&2
+		exit 1
+	fi
+	cp "$4" "$r/assets/"
+	;;
+download) cp "$r/assets/$5" "$7/" ;;
+delete-asset) rm "$r/partial/$4" ;;
+edit) rm "$r/draft" ;;
+*)
+	echo "unexpected gh $*" >&2
+	exit 1
+	;;
+esac
