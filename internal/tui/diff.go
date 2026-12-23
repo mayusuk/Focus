@@ -384,6 +384,12 @@ func (v *DiffView) openSelected(m *Model) tea.Cmd {
 			return nil
 		}
 	}
+	if p, ok := pv.(OutsideSelector); ok {
+		if o, isOutside := p.SelectedOutside(); isOutside {
+			m.Inform(outsideRefusal("diff", o))
+			return nil
+		}
+	}
 	s, ok := sel.SelectedSession()
 	if !ok {
 		m.Inform("Select a session to see its diff")

@@ -56,7 +56,8 @@ type ProjectsOptions struct {
 // the config but still have sessions; above them, what focus doctor finds
 // missing (FR-043); and, with no projects or a config that doesn't load,
 // what to do next, with the config file a key away in the editor (FR-045,
-// US12.3, US12.4). Outside sessions ("Other sessions") are Phase 4's.
+// US12.3, US12.4). Below the projects are the Other sessions: those started
+// outside Focus in no configured project, each with its folder (FR-036).
 type ProjectsView struct {
 	opts  ProjectsOptions
 	list  *List
@@ -83,6 +84,12 @@ type ProjectsView struct {
 	data         projectsData
 	// selectName is the project to select once it has a row (SelectProject).
 	selectName string
+	// selectKey is one of the Other sessions to select once it has a row, and
+	// peekOpen whether the panel is open on them. gone is what became of the one
+	// that was selected, for Shown to say.
+	selectKey string
+	peekOpen  bool
+	gone      string
 	// hooks is the hooks change waiting for the developer's answer.
 	hooks *core.HookOffer
 	// hookNotes says how the last hooks install went, a line or more for
@@ -96,6 +103,8 @@ type ProjectsView struct {
 type projectsData struct {
 	totals    core.Totals
 	refreshes map[string]store.Refresh
+	// outside are all the sessions started outside Focus.
+	outside []store.OutsideSession
 }
 
 // NewProjectsView returns the Projects view.
@@ -110,7 +119,10 @@ func NewProjectsView(opts ProjectsOptions) *ProjectsView {
 		opts.Now = time.Now
 	}
 	v := &ProjectsView{opts: opts, list: &List{Empty: "Reading the config…"}}
-	v.panes = []*Pane{{Pages: []*Page{{Title: "Projects", List: v.list, Above: v.above}}}}
+	v.panes = []*Pane{
+		{Weight: 3, Pages: []*Page{{Title: "Projects", List: v.list, Above: v.above}}},
+		{Weight: 2, Pages: []*Page{{Title: "Peek", List: &List{}, Above: v.peekAbove}}, Hidden: v.peekHidden},
+	}
 	return v
 }
 
@@ -154,23 +166,36 @@ func (v *ProjectsView) List() *List { return v.list }
 func (v *ProjectsView) Actions() []Action {
 	in := []ViewID{Projects}
 	return []Action{
-		{Name: "open-project", Views: in, Keys: []string{"enter"}, Hint: "open", Run: v.openProject},
+		{Name: "open-project", Views: in, Keys: []string{"enter"}, Hint: "open", HintNow: v.openHint, Run: v.openProject},
 		{Name: "edit-config", Views: in, Keys: []string{"e"}, Hint: "edit config", Run: v.editConfig},
 		{Name: "doctor", Views: in, Keys: []string{"D"}, Hint: "check again", Run: v.runDoctor},
 		{Name: "hooks-install", Views: in, Keys: []string{"H"}, Hint: "add hooks", Run: v.installHooks},
 	}
 }
 
-// Hints puts first what the developer most likely needs next.
+// Hints puts first what the developer most likely needs next: the config
+// while it has no projects or doesn't load. The keys for panes show only while
+// the panel does, since they are refused without it.
 func (v *ProjectsView) Hints() []string {
 	var hints []string
 	if v.hooksMissing() {
 		hints = append(hints, "hooks-install")
 	}
-	if v.cfgErr != nil || (v.cfgRead && v.list.Len() == 0) {
-		return append(hints, "edit-config", "doctor", "command-line", "quit")
+	move := []string{"down", "up"}
+	if !v.peekHidden() {
+		move = append(move, "next-pane", "zoom")
 	}
-	return append(hints, "open-project", "jump-next-blocked", "down", "up", "edit-config", "doctor", "search", "command-line", "quit")
+	switch noProjects := v.cfgRead && len(v.projects()) == 0; {
+	case noProjects && v.list.Len() == 0:
+		return append(hints, "edit-config", "doctor", "command-line", "quit")
+	case noProjects:
+		hints = append(hints, "edit-config", "open-project", "jump-next-blocked", "doctor")
+		hints = append(hints, move...)
+	default:
+		hints = append(hints, "open-project", "jump-next-blocked")
+		hints = append(append(hints, move...), "edit-config", "doctor")
+	}
+	return append(hints, "search", "command-line", "quit")
 }
 
 // Load reads the counts and every project's backlog freshness.
@@ -184,6 +209,9 @@ func (v *ProjectsView) Load(ctx context.Context, st *store.Store) (any, error) {
 		return nil, err
 	}
 	d := projectsData{totals: totals, refreshes: map[string]store.Refresh{}}
+	if d.outside, err = st.OutsideSessions(ctx); err != nil {
+		return nil, err
+	}
 	for _, r := range refreshes {
 		d.refreshes[r.Project] = r
 	}
@@ -193,12 +221,24 @@ func (v *ProjectsView) Load(ctx context.Context, st *store.Store) (any, error) {
 // Show takes in what Load read.
 func (v *ProjectsView) Show(data any) {
 	if d, ok := data.(projectsData); ok {
-		v.data = d
-		v.setRows()
+		v.takeIn(func() { v.data = d })
 		if v.list.Len() > 0 {
 			// A project that has no row by now has none to wait for.
-			v.selectName = ""
+			v.selectName, v.selectKey = "", ""
 		}
+	}
+}
+
+// takeIn rebuilds the list after change, which sets what the view knows, and
+// keeps up with the selected one of the Other sessions: a read of the store or
+// a new config can take its row away.
+func (v *ProjectsView) takeIn(change func()) {
+	pending := v.selectKey != ""
+	was, isOther := v.selectedOther()
+	change()
+	v.setRows()
+	if isOther && !pending {
+		v.followOther(was)
 	}
 }
 
@@ -209,13 +249,19 @@ func (v *ProjectsView) SelectProject(name string) {
 	v.selectWanted()
 }
 
-// selectWanted selects the row SelectProject asked for, when there is one.
+// selectWanted selects the row SelectProject or openOther asked for, when there
+// is one.
 func (v *ProjectsView) selectWanted() {
-	if v.selectName == "" {
+	if v.selectName == "" && v.selectKey == "" {
 		return
 	}
 	for i, r := range v.list.Rows() {
-		if p, ok := r.(projectRow); ok && p.name == v.selectName {
+		if r.Key() == v.selectKey {
+			v.list.Select(i)
+			v.selectName, v.selectKey = "", ""
+			return
+		}
+		if p, ok := r.(projectRow); ok && v.selectKey == "" && p.name == v.selectName {
 			v.list.Select(i)
 			v.selectName = ""
 			return
@@ -258,8 +304,12 @@ type (
 func (v *ProjectsView) Receive(m *Model, msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case configRead:
-		v.cfgRead, v.cfg, v.cfgErr = true, msg.cfg, msg.err
-		v.setRows()
+		v.takeIn(func() { v.cfgRead, v.cfg, v.cfgErr = true, msg.cfg, msg.err })
+		if m.Current().ID() == Projects {
+			// In another view, what became of the session waits until this one
+			// shows again.
+			v.Shown(m)
+		}
 		if msg.err == nil && msg.cfg != nil && v.opts.Configured != nil {
 			v.opts.Configured(msg.cfg.Projects)
 		}
@@ -376,7 +426,8 @@ const NotInConfigText = "Not in the config"
 // setRows rebuilds the list from the config and the store's counts: one
 // row per configured project, in the config's order, then one for each other
 // project that has unarchived sessions, by name. Those need a config that
-// loaded: without one, Focus can't tell which they are.
+// loaded: without one, Focus can't tell which they are. The Other sessions come
+// last.
 func (v *ProjectsView) setRows() {
 	var rows []Row
 	configured := map[string]bool{}
@@ -398,6 +449,9 @@ func (v *ProjectsView) setRows() {
 			}
 			rows = append(rows, projectRow{name: c.Project, notInConfig: true, count: c, now: v.opts.Now})
 		}
+	}
+	if v.cfgRead {
+		rows = append(rows, v.otherRows()...)
 	}
 	v.list.SetRows(rows)
 	v.selectWanted()
@@ -466,11 +520,17 @@ func (v *ProjectsView) hooksMissing() bool {
 	return false
 }
 
-// openProject opens the selected project's Project view.
+// openProject opens the selected project's Project view. On one of the Other
+// sessions it opens the panel instead, or closes it.
 func (v *ProjectsView) openProject(m *Model) tea.Cmd {
 	r, ok := v.list.Selected()
 	if !ok {
 		m.Inform(v.text("There is no project to open yet: press {edit-config} to add one"))
+		return nil
+	}
+	if _, ok := r.(outsideRow); ok {
+		v.peekOpen = !v.peekOpen
+		resetPanes(m)
 		return nil
 	}
 	v.hookNotes, v.showWarnings = nil, false
@@ -741,8 +801,9 @@ func (v *ProjectsView) keymapLines(width int) []string {
 }
 
 func (v *ProjectsView) noProjectLines(width int) []string {
-	if v.list.Len() > 0 {
-		// Leave the room to the sessions of the projects taken out.
+	if slices.ContainsFunc(v.list.Rows(), func(r Row) bool { _, ok := r.(projectRow); return ok }) {
+		// Leave the room to the sessions of the projects taken out. The Other
+		// sessions don't count: on a first run the example matters more.
 		return wrapItem("", v.text("No projects in %s. Press {edit-config} to add one in your editor (%s).", v.ConfigFile(), v.editorName()), width)
 	}
 	lines := wrapItem("", "No projects yet. Add one to "+v.ConfigFile()+", such as:", width)

@@ -1,0 +1,24 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────╮
+│ Sessions │ Archived (0)                      ││ Peek                         │
+│   Working (1)                                ││ ◐ Working · Claude Code      │
+│ › ◐ Working                  #3 Show the bo… ││ #3 Show the board's order    │
+│   Unlinked (3)                               ││                              │
+│   ◆ Blocked: question <1m    ! Speeds up th… ││ It runs in iTerm2 (ttys004), │
+│     Asks: Shall I drop the old index?        ││ in /src/api-board.           │
+│   ◆ Blocked: permission <1m  Tries another … ││                              │
+│     Wants to use Bash: make test             ││ Summary:                     │
+│   ◐ Working                  Writes the docs ││ Reads the board              │
+│   Backlog (6)                                ││                              │
+│   ○ #12 Add the dispatch picker     acme/api ││ Its latest message:          │
+│   ○ #1 Fix the login redirect       acme/web ││ Reading the board.           │
+│   ○ #14 Rename the config key       acme/api ││                              │
+│   ○ #2 Handle a closed board        acme/api ││                              │
+│   ○ #4 Dark mode for the settings…  acme/web ││                              │
+│   ○ #21 Bump Go                     acme/api ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+Enter peek  L change ticket  b next blocked  f filter backlog  ? help
+ NORMAL  Projects › api                                     Blocked 3 · Review 0

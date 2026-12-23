@@ -12,29 +12,31 @@ import (
 // quitting. The views add theirs.
 func ShellActions() []Action {
 	inHelp := []ViewID{Help}
+	// The overlays that are lists.
+	inLists := []ViewID{Link, Help}
 	return []Action{
-		{Name: "down", Overlays: inHelp, Keys: []string{"j", "down"}, Hint: "down", Run: func(m *Model) tea.Cmd {
+		{Name: "down", Overlays: inLists, Keys: []string{"j", "down"}, Hint: "down", Run: func(m *Model) tea.Cmd {
 			return m.moveList(func(l *List) { l.Move(1) })
 		}},
-		{Name: "up", Overlays: inHelp, Keys: []string{"k", "up"}, Hint: "up", Run: func(m *Model) tea.Cmd {
+		{Name: "up", Overlays: inLists, Keys: []string{"k", "up"}, Hint: "up", Run: func(m *Model) tea.Cmd {
 			return m.moveList(func(l *List) { l.Move(-1) })
 		}},
-		{Name: "top", Overlays: inHelp, Keys: []string{"g g", "home"}, Hint: "top", Run: func(m *Model) tea.Cmd {
+		{Name: "top", Overlays: inLists, Keys: []string{"g g", "home"}, Hint: "top", Run: func(m *Model) tea.Cmd {
 			return m.moveList(func(l *List) { l.Select(0) })
 		}},
-		{Name: "bottom", Overlays: inHelp, Keys: []string{"G", "end"}, Hint: "bottom", Run: func(m *Model) tea.Cmd {
+		{Name: "bottom", Overlays: inLists, Keys: []string{"G", "end"}, Hint: "bottom", Run: func(m *Model) tea.Cmd {
 			return m.moveList(func(l *List) { l.Select(l.Len() - 1) })
 		}},
-		{Name: "search", Overlays: inHelp, Keys: []string{"/"}, Hint: "search", Run: (*Model).openSearch},
-		{Name: "search-next", Overlays: inHelp, Keys: []string{"n"}, Hint: "next match", Run: func(m *Model) tea.Cmd {
+		{Name: "search", Overlays: inLists, Keys: []string{"/"}, Hint: "search", Run: (*Model).openSearch},
+		{Name: "search-next", Overlays: inLists, Keys: []string{"n"}, Hint: "next match", Run: func(m *Model) tea.Cmd {
 			return m.findNext(true)
 		}},
-		{Name: "search-prev", Overlays: inHelp, Keys: []string{"N"}, Hint: "previous match", Run: func(m *Model) tea.Cmd {
+		{Name: "search-prev", Overlays: inLists, Keys: []string{"N"}, Hint: "previous match", Run: func(m *Model) tea.Cmd {
 			return m.findNext(false)
 		}},
 		{Name: "command-line", Overlays: inHelp, Keys: []string{":"}, Hint: "command", Run: (*Model).openCommandLine},
 		// The key that opens help closes it too.
-		{Name: "help", Overlays: []ViewID{Picker, Help}, Keys: []string{"?"}, Hint: "help", Run: (*Model).toggleHelp},
+		{Name: "help", Overlays: []ViewID{Picker, Link, Help}, Keys: []string{"?"}, Hint: "help", Run: (*Model).toggleHelp},
 		{Name: "close-help", Views: inHelp, Keys: []string{"q", "esc", "ctrl+c"}, Hint: "close help", Run: (*Model).closeHelp},
 		{Name: "next-page", Keys: []string{"tab"}, Hint: "next page", Run: func(m *Model) tea.Cmd {
 			return m.turnPage(1)
@@ -187,19 +189,23 @@ func (m *Model) turnPage(delta int) tea.Cmd {
 // view stays zoomed, on the newly focused pane.
 func (m *Model) nextPane() tea.Cmd {
 	v := m.Current()
-	n := len(v.Panes())
-	if n < 2 {
+	panes := v.Panes()
+	if shownPanes(panes) < 2 {
 		m.Inform("This view has one pane")
 		return nil
 	}
-	m.focus[v.ID()] = (m.focus[v.ID()] + 1) % n
+	at := (m.focused(v) + 1) % len(panes)
+	for panes[at].hidden() {
+		at = (at + 1) % len(panes)
+	}
+	m.focus[v.ID()] = at
 	return nil
 }
 
 // toggleZoom zooms the focused pane to the whole view, or back (FR-027).
 func (m *Model) toggleZoom() tea.Cmd {
 	v := m.Current()
-	if len(v.Panes()) < 2 {
+	if shownPanes(v.Panes()) < 2 {
 		m.Inform("This view has one pane")
 		return nil
 	}

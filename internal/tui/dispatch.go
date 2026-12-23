@@ -94,6 +94,7 @@ func (v *ProjectView) Receive(m *Model, msg tea.Msg) tea.Cmd {
 		return v.receivePeek(m, msg)
 	case configRead:
 		v.SetConfig(msg.cfg, msg.err)
+		return v.openHeld(m)
 	case agentChecked:
 		if v.picker != nil && v.picker.id == msg.picker {
 			v.picker.checks[msg.agent] = &agentCheck{status: msg.status, err: msg.err}
@@ -108,6 +109,8 @@ func (v *ProjectView) Receive(m *Model, msg tea.Msg) tea.Cmd {
 		return v.receiveAttach(m, msg)
 	case jumpFound:
 		return v.receiveJump(m, msg)
+	case linkDone:
+		return v.linked(m, msg)
 	}
 	return nil
 }
@@ -136,7 +139,7 @@ func (v *ProjectView) dispatch(m *Model) tea.Cmd {
 	switch r := r.(type) {
 	case ticketRow:
 		return v.openPicker(m, dispatchTicket{id: tracker.TicketID{Repo: r.t.Repo, Number: r.t.Number}, title: r.t.Title}, "", false)
-	case sessionRow, groupRow:
+	case sessionRow, groupRow, outsideRow:
 		return v.dispatchAgain(m)
 	}
 	m.Inform("Select a backlog ticket to dispatch it")
@@ -155,6 +158,9 @@ func (v *ProjectView) dispatchAgain(m *Model) tea.Cmd {
 			return nil
 		}
 		return v.askAgain(m, g.g.first())
+	}
+	if v.refuseOutside(m, "dispatch-again") {
+		return nil
 	}
 	row, ok := v.selectedSession()
 	if !ok {

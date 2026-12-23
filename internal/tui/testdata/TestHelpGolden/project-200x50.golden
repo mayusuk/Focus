@@ -1,6 +1,6 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
 │ Sessions │ Archived (0)                                    ╭────────────────────────────────────────────────────────────────────────────╮                                                            │
-│   Needs you (5)                                            │ Help                                                                  1/36 │e selected session: its latest output, or the question or   │
+│   Needs you (5)                                            │ Help                                                                  1/37 │e selected session: its latest output, or the question or   │
 │ › ✗ Failed 2h                    #17 Parse the new hook pay│   Project view                                                             │ts on.                                                      │
 │     Exited (exit status 3): panic: nil map                 │ › Esc           back               back                                    │                                                            │
 │   ◆ Blocked: unclear 30m         #16 Retry gh on a 502     │   Enter         peek               peek                                    │                                                            │
@@ -14,16 +14,17 @@
 │   Ready for review (1)                                     │   X             remove             remove                                  │                                                            │
 │   ● Ready for review             #18 Show the PR's checks  │   c             clean-up           clean up                                │                                                            │
 │   Working (1)                                              │   a             attach             attach                                  │                                                            │
-│   ◐ Working                      #19 Drop the old migration│   d             dispatch           dispatch                                │                                                            │
-│   Stopped (1)                                              │   Ctrl-D        dispatch-again     dispatch again                          │                                                            │
-│   ■ Stopped                      #20 Try the other parser  │   h  ←          close-group        close group                             │                                                            │
-│   Done (1)                                                 │   f             filter             filter backlog                          │                                                            │
-│   ✓ Done                         #21 Bump Go               │   R             refresh            refresh backlog                         │                                                            │
-│   Backlog (4)                                              │   D             diff               diff                                    │                                                            │
-│   ○ #3 Show the board's order                              │                                                                            │                                                            │
-│   ○ #1 Fix the login redirect                              │   Every view                                                               │                                                            │
-│   ○ #2 Handle a closed board                               │   j  ↓          down               down                                    │                                                            │
-│   ○ #4 Dark mode for the settings page                     │   k  ↑          up                 up                                      │                                                            │
+│   ◐ Working                      #19 Drop the old migration│   L             link               link to a ticket                        │                                                            │
+│   Stopped (1)                                              │   d             dispatch           dispatch                                │                                                            │
+│   ■ Stopped                      #20 Try the other parser  │   Ctrl-D        dispatch-again     dispatch again                          │                                                            │
+│   Done (1)                                                 │   h  ←          close-group        close group                             │                                                            │
+│   ✓ Done                         #21 Bump Go               │   f             filter             filter backlog                          │                                                            │
+│   Backlog (4)                                              │   R             refresh            refresh backlog                         │                                                            │
+│   ○ #3 Show the board's order                              │   D             diff               diff                                    │                                                            │
+│   ○ #1 Fix the login redirect                              │                                                                            │                                                            │
+│   ○ #2 Handle a closed board                               │   Every view                                                               │                                                            │
+│   ○ #4 Dark mode for the settings page                     │   j  ↓          down               down                                    │                                                            │
+│                                                            │   k  ↑          up                 up                                      │                                                            │
 │                                                            │   gg  Home      top                top                                     │                                                            │
 │                                                            │   G  End        bottom             bottom                                  │                                                            │
 │                                                            │   /             search             search                                  │                                                            │
@@ -43,7 +44,6 @@
 │                                                            │   Ctrl-C twice                     back to Focus                           │                                                            │
 │                                                            │   Ctrl-]                           back to Focus                           │                                                            │
 │                                                            ╰────────────────────────────────────────────────────────────────────────────╯                                                            │
-│                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
 q close  j/k move  / search  gg/G top/bottom  : command  b next blocked  ? help

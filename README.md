@@ -60,6 +60,15 @@ Focus runs Claude Code and Codex on GitHub issues, on macOS, and notifies you wh
 
 6. Run `focus`. `?` lists every key of the view you are in, or of the dispatch picker, with each action's name, which `:` runs. Enter opens a project; in its backlog, `d` then Enter dispatches a ticket to the project's agent in a new worktree; before Enter, `h` and `l` choose Claude Code or Codex, and `j` then `h` and `l` its model. In a project with several repos, `j` again reaches them: `h` and `l` move, and Space chooses or drops one, for a session in each. Those sessions share one row: Enter opens it to them and `h` closes it, and since their pull requests don't close the ticket, you close it once all have merged. `b` jumps to the next session that needs you, Enter peeks at it, `r` replies, `y` and `n` approve and deny, `a` attaches (two quick Ctrl-C or Ctrl-] come back), `D` shows the diff, where `e` opens the file under the cursor in your editor at its line, read-only while the session is Working, and `q` on the Projects view quits. `s` stops a session, and `u` resumes a Stopped or Failed one with its earlier conversation, also after the Mac restarted, with a prompt if you type one. `m` marks a session done and offers to clean up its worktree and branch, as `c` does later; `A` archives a session, which then shows on the Archived page (Tab), where `A` brings it back; `X` removes a session with its worktree and branch. None of them deletes uncommitted work, and Focus asks before it deletes a branch with unpushed commits. Sessions keep running when Focus is closed.
 
+### Sessions you start yourself
+
+Claude Code and Codex sessions you start in your own terminal show in Focus too, from their first prompt, once the hooks are installed. Focus only watches them. Enter shows what one is doing or waiting for, and which terminal and folder to go to; replying, approving, attaching and stopping happen there.
+
+- **In a project's repo,** a session shows under Unlinked, between the project's sessions and its backlog. `L` links it to one of the project's open tickets: it then shows among the sessions, and the ticket leaves the backlog. `L` again changes the link, and "No ticket" removes it.
+- **Anywhere else,** it shows under Other sessions, below the projects.
+- **`!` marks one that works in your own checkout,** beside your own changes, rather than in a worktree.
+- `b` reaches the ones that wait on you, after Focus's own sessions. A session leaves the list when it ends, and its ticket returns to the backlog.
+
 ### Build from source
 
 With Go installed, in a clone of this repository:
@@ -94,11 +103,11 @@ detach_key       = "ctrl-o" # beside two quick Ctrl-C, which always return to Fo
 detach_window_ms = 400      # how quick they must be
 ```
 
-- The sections are `[global]` for every view, `[projects]`, `[project]`, `[diff]`, `[picker]` for the dispatch picker, `[help]` and `[attached]`. A view's own key wins over the same key in `[global]`.
-- The names are the command line's: press `:` in a view, then Tab, to list them. The picker's are `picker-start`, `picker-cancel`, `picker-next-field`, `picker-prev-field`, `picker-next-choice`, `picker-prev-choice`, `picker-toggle-repo` and `picker-type`.
+- The sections are `[global]` for every view, `[projects]`, `[project]`, `[diff]`, `[picker]` for the dispatch picker, `[link]` for the list of tickets that `L` opens, `[help]` and `[attached]`. A view's own key wins over the same key in `[global]`.
+- The names are the command line's: press `:` in a view, then Tab, to list them. The picker's are `picker-start`, `picker-cancel`, `picker-next-field`, `picker-prev-field`, `picker-next-choice`, `picker-prev-choice`, `picker-toggle-repo` and `picker-type`; the ticket list's are `link-choose` and `link-cancel`.
 - An action you name in a section has only the keys you give it there. A key you give to one action is taken from the one that had it.
 - Keys are written `x`, `X`, `enter`, `space`, `up`, `f5`, `ctrl-w`, `alt-x`, `shift-tab` or, one after another, `g g`.
-- The command line and help must each keep a key in every view and in help itself, and help in the picker too. `picker-cancel` must keep one in the picker, so that you can always leave it. While you type, Esc, Enter, Tab and Ctrl-C can't be changed.
+- The command line and help must each keep a key in every view and in help itself, and help in the picker and the ticket list too. `picker-cancel` must keep one in the picker, and `link-cancel` in the ticket list, so that you can always leave them. While you type, Esc, Enter, Tab and Ctrl-C can't be changed.
 
 With any mistake in the file, Focus starts on the default keys and lists what to fix on the Projects view, as `focus doctor` does. `[attached]` in `config.toml` still works, but `keymap.toml` wins.
 

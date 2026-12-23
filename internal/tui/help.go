@@ -44,8 +44,11 @@ func (m *Model) toggleHelp() tea.Cmd {
 	}
 	of := m.scope()
 	title := string(of) + " view"
-	if of.isOverlay() {
-		title = "dispatch " + string(of)
+	switch of {
+	case Picker:
+		title = "dispatch picker"
+	case Link:
+		title = "link list"
 	}
 	h := &help{of: of, title: strings.ToUpper(title[:1]) + title[1:], under: m.overlay, list: &List{}, closes: "close-help"}
 	h.list.SetRows(m.helpRows(h))
@@ -163,35 +166,12 @@ func (h *help) Hints() []KeyHint {
 	}
 }
 
-// helpWidth is the widest help gets.
+// helpWidth is the widest help, or another list over a view, gets.
 const helpWidth = 78
 
-// Render implements Overlay: a title with the place in the list, which says
-// that there is more than shows, and the list.
+// Render implements Overlay.
 func (h *help) Render(width, height int) string {
-	w := min(width, helpWidth)
-	inner := max(w-paneChromeW, 1)
-	at, n, lines := 0, 0, 0
-	for i, r := range h.list.Rows() {
-		lines += lipgloss.Height(r.Render(max(inner-2, 0), false))
-		if selectable(r) {
-			n++
-			if i <= h.list.Index() {
-				at = n
-			}
-		}
-	}
-	// The borders and the title take three lines.
-	listH := min(lines, max(height-3, 1))
-	place := fmt.Sprintf("%d/%d", at, n)
-	title := ansi.Truncate("Help", max(inner-lipgloss.Width(place)-1, 0), "…")
-	gap := max(inner-lipgloss.Width(title)-lipgloss.Width(place), 1)
-	head := styles.pageOn.Render(title) + strings.Repeat(" ", gap) + styles.muted.Render(place)
-	body := strings.Split(h.list.Render(inner, listH), "\n")
-	for len(body) < listH {
-		body = append(body, "")
-	}
-	return styles.borderFocused.Width(w).Render(head + "\n" + strings.Join(body, "\n"))
+	return renderListPanel("Help", h.list, width, height)
 }
 
 // helpRow is one action: its keys, its name as the command line takes it, and

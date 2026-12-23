@@ -130,6 +130,14 @@ type ProjectView struct {
 	peek peekState
 	// openGroups holds the IDs of the ticket groups whose sessions show.
 	openGroups map[string]bool
+
+	// linker is the open list of tickets to link an outside session to, and gone
+	// what became of the outside session that was selected, for Shown to say.
+	linker *linker
+	gone   string
+	// openLater is the outside session to open once the config is read, nil for
+	// none.
+	openLater *store.OutsideSession
 }
 
 // projectData is what Load reads from the store for one project.
@@ -143,6 +151,19 @@ type projectData struct {
 	// ever dispatched, for how the workflow stands.
 	active []store.Session
 	taken  []store.TakenTicket
+	// outside are the project's sessions started outside Focus, allOutside those
+	// of every project and none, and tickets the project's cached tickets, to
+	// link one to.
+	outside    []outsideTicket
+	allOutside []store.OutsideSession
+	tickets    store.TicketSet
+}
+
+// outsideTicket is an outside session with the ticket it is linked to, nil when
+// it has none or the ticket isn't cached.
+type outsideTicket struct {
+	session store.OutsideSession
+	ticket  *store.Ticket
 }
 
 // sessionData is one session with what its row shows beside it: its
@@ -232,7 +253,7 @@ func (v *ProjectView) ShowProject(name string) {
 		return
 	}
 	v.data, v.loaded, v.filter, v.choosing = projectData{}, false, backlogFilter{}, false
-	v.openGroups = nil
+	v.openGroups, v.gone = nil, ""
 	v.closePeek()
 	for _, l := range []*List{v.list, v.archived} {
 		l.SetRows(nil)
@@ -243,13 +264,14 @@ func (v *ProjectView) ShowProject(name string) {
 
 // Actions are the view's own: dispatch a ticket, or a finished session's
 // ticket again; close a ticket group; filter and refresh the backlog; the
-// peek panel's; archive, remove and clean up; attach; and b, which jumps to
-// the next blocked session from any view. The dispatch picker's come with
-// them, in its own scope.
+// peek panel's; archive, remove and clean up; attach; link an outside session
+// to a ticket; and b, which jumps to the next blocked session from any view.
+// The dispatch picker's and the link list's come with them, in their own
+// scopes.
 func (v *ProjectView) Actions() []Action {
 	in := []ViewID{Project}
 	actions := append(append(v.peekActions(), v.lifecycleActions()...), v.attachActions()...)
-	actions = append(actions, v.pickerActions()...)
+	actions = append(append(actions, v.pickerActions()...), v.linkActions()...)
 	return append(actions,
 		Action{Name: "dispatch", Views: in, Keys: []string{"d"}, Hint: "dispatch", Run: v.dispatch},
 		Action{Name: "dispatch-again", Views: in, Keys: []string{"ctrl+d"}, Hint: "dispatch again", Run: v.dispatchAgain},
@@ -271,6 +293,7 @@ func (v *ProjectView) Actions() []Action {
 func (v *ProjectView) Hints() []string {
 	out := v.peekHints()
 	r, isSession := v.selectedSession()
+	_, isOutside := v.selectedOutside()
 	if v.onArchived() {
 		if isSession {
 			out = append(out, "archive", "remove")
@@ -282,7 +305,7 @@ func (v *ProjectView) Hints() []string {
 		return append(out, "down", "up", "search", "zoom", "back", "command-line")
 	}
 	tail := []string{"filter", "refresh"}
-	if g, isGroup := v.selectedGroup(); (isGroup && g.g.finished()) || (!isGroup && !isSession) {
+	if g, isGroup := v.selectedGroup(); (isGroup && g.g.finished()) || (!isGroup && !isSession && !isOutside) {
 		out = append(out, "dispatch")
 	}
 	out = append(out, "jump-next-blocked")
@@ -349,6 +372,17 @@ func (v *ProjectView) Load(ctx context.Context, st *store.Store) (any, error) {
 	if d.backlog, err = st.Backlog(ctx, name); err != nil {
 		return nil, err
 	}
+	if d.allOutside, err = st.OutsideSessions(ctx); err != nil {
+		return nil, err
+	}
+	if d.outside, err = loadOutside(ctx, st, name, d.allOutside); err != nil {
+		return nil, err
+	}
+	if len(d.outside) > 0 {
+		if d.tickets, err = st.Tickets(ctx, name); err != nil {
+			return nil, err
+		}
+	}
 	if v.opts.Scheduler != nil {
 		if d.active, err = st.ActiveSessions(ctx); err != nil {
 			return nil, err
@@ -358,6 +392,28 @@ func (v *ProjectView) Load(ctx context.Context, st *store.Store) (any, error) {
 		}
 	}
 	return d, nil
+}
+
+// loadOutside picks project's sessions out of all, and reads their tickets.
+func loadOutside(ctx context.Context, st *store.Store, project string, all []store.OutsideSession) ([]outsideTicket, error) {
+	var out []outsideTicket
+	for _, o := range all {
+		if o.Project != project {
+			continue
+		}
+		ot := outsideTicket{session: o}
+		if o.TicketNumber != 0 {
+			t, err := st.Ticket(ctx, project, o.TicketRepo, o.TicketNumber)
+			switch {
+			case err == nil:
+				ot.ticket = &t
+			case !errors.Is(err, store.ErrNotFound):
+				return nil, err
+			}
+		}
+		out = append(out, ot)
+	}
+	return out, nil
 }
 
 // loadSessions reads what the rows of sessions show beside them.
@@ -406,7 +462,13 @@ func (v *ProjectView) Show(data any) {
 	}
 	v.data, v.loaded = d, true
 	v.settleStarting()
+	// A row about to be selected leaves the last one behind.
+	pending := v.selectKey != ""
+	was, isOutside := v.selectedOutside()
 	v.setRows()
+	if isOutside && !pending {
+		v.followOutside(was)
+	}
 }
 
 // Clear closes the peek panel, or else clears an active filter, so Esc
@@ -710,7 +772,8 @@ func (v *ProjectView) repos() []config.Repo {
 }
 
 // setRows rebuilds the list: the sessions and ticket groups in their places,
-// each place under its heading, then the backlog under its own. An open
+// each place under its heading, then the outside sessions with no ticket under
+// Unlinked, then the backlog under its own. An open
 // group's sessions follow its row, whatever their own state.
 func (v *ProjectView) setRows() {
 	v.setArchived()
@@ -720,8 +783,9 @@ func (v *ProjectView) setRows() {
 		return
 	}
 	var rows []Row
-	entries := orderEntries(groupSessions(v.data.sessions, v.repos()))
-	if len(entries) == 0 {
+	linked, unlinked := v.outsideEntries()
+	entries := orderEntries(append(groupSessions(v.data.sessions, v.repos()), linked...))
+	if len(entries) == 0 && len(unlinked) == 0 {
 		text := NoSessionsText
 		if v.notInConfig() {
 			text = NoSessionsLeftText
@@ -738,6 +802,10 @@ func (v *ProjectView) setRows() {
 		if i == 0 || entries[i-1].place() != g {
 			rows = append(rows, NoteRow{ID: fmt.Sprint("heading:", g), Label: fmt.Sprintf("%s (%d)", groupNames[g], inPlace[g])})
 		}
+		if e.outside != nil {
+			rows = append(rows, v.outsideRowOf(e, cols))
+			continue
+		}
 		if e.group == nil {
 			r := newSessionRow(e.session, cols, v.opts.Now)
 			cols.measure(r)
@@ -752,6 +820,12 @@ func (v *ProjectView) setRows() {
 				cols.measure(m)
 				rows = append(rows, m)
 			}
+		}
+	}
+	if len(unlinked) > 0 {
+		rows = append(rows, NoteRow{ID: "heading:unlinked", Label: fmt.Sprintf("Unlinked (%d)", len(unlinked))})
+		for _, e := range unlinked {
+			rows = append(rows, v.outsideRowOf(e, cols))
 		}
 	}
 	rows = append(rows, v.backlogRows()...)

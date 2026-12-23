@@ -366,7 +366,7 @@ func outsideAlertName(o store.OutsideSession) string {
 	where := AgentLabel(text.OneLine(o.Agent)) + " outside Focus, in " + outsideApp(o)
 	name := text.OneLine(o.Project)
 	if name == "" && o.Folder != "" {
-		name = text.OneLine(filepath.Base(shortPath(o.Folder)))
+		name = text.OneLine(filepath.Base(ShortPath(o.Folder)))
 	}
 	if name != "" {
 		const sep = " · "

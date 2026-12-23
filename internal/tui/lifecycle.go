@@ -136,7 +136,7 @@ func (v *ProjectView) archive(m *Model) tea.Cmd {
 	if v.onArchived() {
 		verb = "restore"
 	}
-	r, ok := v.target(m, verb)
+	r, ok := v.target(m, "archive", verb)
 	if !ok || !v.canSteer(m) {
 		return nil
 	}
@@ -210,7 +210,7 @@ func isYes(text string) bool {
 // remove is X: it removes the selected session with its worktree and branch
 // (US13.3 to US13.5).
 func (v *ProjectView) remove(m *Model) tea.Cmd {
-	r, ok := v.target(m, "remove")
+	r, ok := v.target(m, "remove", "remove")
 	if !ok {
 		return nil
 	}
@@ -220,7 +220,7 @@ func (v *ProjectView) remove(m *Model) tea.Cmd {
 // cleanUp is c: it deletes the worktree and branch of the selected Done
 // session, which stays in the list (US4.5, FR-049).
 func (v *ProjectView) cleanUp(m *Model) tea.Cmd {
-	r, ok := v.target(m, "clean up after")
+	r, ok := v.target(m, "clean-up", "clean up after")
 	if !ok || v.refuse(m, "clean-up", r) {
 		return nil
 	}
