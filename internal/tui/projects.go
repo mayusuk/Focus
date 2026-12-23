@@ -63,6 +63,8 @@ type ProjectsView struct {
 	panes []*Pane
 	// keys names the keys in the view's texts.
 	keys Keys
+	// keymapProblems is why keymap.toml doesn't count, as read at the start.
+	keymapProblems config.Problems
 
 	// What the view knows, changed only on the UI goroutine.
 	cfgRead bool
@@ -409,14 +411,14 @@ func (v *ProjectsView) setRows() {
 }
 
 // problems are the checks the panel lists: every one that isn't ok, but
-// the config's, which the view shows itself. When Focus has all it needs,
+// the config's and the keymap's, which the view shows itself. When Focus has all it needs,
 // only the notices show, which name the agents that can't run (FR-032). The
 // other warnings then show only when the developer asked for the checks
 // (showWarnings), and so do, at any time, the checks that were skipped.
 func (v *ProjectsView) problems() []core.Check {
 	var out, notices []core.Check
 	for _, c := range v.checks {
-		if c.Name == core.CheckConfig || c.Status == core.CheckOK || (c.Status == core.CheckSkipped && !v.showWarnings) {
+		if c.Name == core.CheckConfig || c.Name == core.CheckKeymap || c.Status == core.CheckOK || (c.Status == core.CheckSkipped && !v.showWarnings) {
 			continue
 		}
 		out = append(out, c)
@@ -640,6 +642,9 @@ func (v *ProjectsView) above(width, _ int) string {
 	if ps := v.problems(); len(ps) > 0 {
 		blocks = append(blocks, v.problemLines(ps, width))
 	}
+	if len(v.keymapProblems) > 0 {
+		blocks = append(blocks, v.keymapLines(width))
+	}
 	switch {
 	case v.cfgErr != nil:
 		blocks = append(blocks, v.configErrorLines(width))
@@ -698,22 +703,41 @@ func (v *ProjectsView) configErrorLines(width int) []string {
 	lines := wrapItem("", styles.failure.Render("Focus can't show your projects: "+file+" has problems."), width)
 	var ps config.Problems
 	if errors.As(v.cfgErr, &ps) {
-		for _, p := range ps {
-			fix := p.Fix
-			p.Fix, p.File = "", ""
-			// Without its file, the problem reads "project "x": message".
-			text := strings.TrimPrefix(p.Error(), ": ")
-			lines = append(lines, wrapItem(styles.failure.Render("✗")+" ", text, width)...)
-			if fix != "" {
-				lines = append(lines, wrapItem("  ", styles.muted.Render("fix: ")+fix, width)...)
-			}
-		}
+		lines = append(lines, fileProblemLines(ps, width)...)
 	} else {
 		lines = append(lines, wrapItem(styles.failure.Render("✗")+" ", v.cfgErr.Error(), width)...)
 	}
 	lines = append(lines, "")
 	lines = append(lines, wrapItem("", v.text("Press {edit-config} to fix it in your editor (%s). Focus reads it again when you quit the editor.", v.editorName()), width)...)
 	return lines
+}
+
+// fileProblemLines lists a file's problems, each with its fix, under a line
+// that has named the file.
+func fileProblemLines(ps config.Problems, width int) []string {
+	var lines []string
+	for _, p := range ps {
+		fix := p.Fix
+		p.Fix, p.File = "", ""
+		// Without its file, the problem reads "project "x": message".
+		text := strings.TrimPrefix(p.Error(), ": ")
+		lines = append(lines, wrapItem(styles.failure.Render("✗")+" ", text, width)...)
+		if fix != "" {
+			lines = append(lines, wrapItem("  ", styles.muted.Render("fix: ")+fix, width)...)
+		}
+	}
+	return lines
+}
+
+// ShowKeymapProblems implements KeymapShower.
+func (v *ProjectsView) ShowKeymapProblems(ps config.Problems) { v.keymapProblems = ps }
+
+// keymapLines say why Focus runs on the default keys. The file is read only
+// when Focus starts, so they stay until then.
+func (v *ProjectsView) keymapLines(width int) []string {
+	lines := wrapItem("", styles.failure.Render("Every key is the default one: "+v.keymapProblems[0].File+" has problems."), width)
+	lines = append(lines, fileProblemLines(v.keymapProblems, width)...)
+	return append(lines, wrapItem("", "Once it is fixed, leave Focus and open it again. Sessions keep running.", width)...)
 }
 
 func (v *ProjectsView) noProjectLines(width int) []string {

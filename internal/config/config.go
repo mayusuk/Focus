@@ -59,8 +59,9 @@ type Defaults struct {
 	Terminal string
 }
 
-// Attached is [attached]: how the developer leaves an attached session. It
-// lives here until Phase 4's keymap.toml takes it over.
+// Attached is [attached]: how the developer leaves an attached session. Its
+// place is keymap.toml; config.toml's still works, with a warning. In a
+// Config it is config.toml's alone: MergeAttached gives the values in force.
 type Attached struct {
 	DetachWindowMS int
 	DetachKey      string
@@ -264,6 +265,11 @@ func (l *loader) build(raw rawConfig, md toml.MetaData) *Config {
 	}
 	if strings.TrimSpace(cfg.Attached.DetachKey) == "" {
 		l.add("", "[attached] detach_key is empty", `set it to a key such as "ctrl-]", or leave it out`)
+	}
+
+	if md.IsDefined(AttachedSection) {
+		l.warnings = append(l.warnings, Problem{File: l.file, Message: "[attached] has moved to keymap.toml, whose values win",
+			Fix: "move its lines to [attached] in " + l.paths.Keymap()})
 	}
 
 	names := map[string]bool{}

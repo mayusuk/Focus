@@ -78,6 +78,30 @@ If you change from one way to the other, run `focus hooks install` again: it poi
 - **Update:** `brew update && brew upgrade focus`. The hooks stay as they are, and sessions keep running. From source, pull and run `go install ./cmd/focus` again.
 - **Uninstall:** run `focus hooks remove` first, which takes Focus's hooks out of the agents' settings, then `brew uninstall focus`, or delete the binary you built. Your config and sessions' history stay in `~/Library/Application Support/Focus/`.
 
+### Change the keys
+
+Put a file `keymap.toml` beside `config.toml`, with only the keys you want to change. Focus reads it when it starts.
+
+```toml
+[project]                   # the Project view and its peek panel; [peek] means the same
+"x"         = "attach"      # x attaches, and a does nothing
+"g d"       = "diff"        # g, then d
+"ctrl-r"    = "refresh"
+"X"         = ""            # turns a key off
+
+[attached]                  # while you are attached to a session
+detach_key       = "ctrl-o" # beside two quick Ctrl-C, which always return to Focus
+detach_window_ms = 400      # how quick they must be
+```
+
+- The sections are `[global]` for every view, `[projects]`, `[project]`, `[diff]`, `[picker]` for the dispatch picker, `[help]` and `[attached]`. A view's own key wins over the same key in `[global]`.
+- The names are the command line's: press `:` in a view, then Tab, to list them. The picker's are `picker-start`, `picker-cancel`, `picker-next-field`, `picker-prev-field`, `picker-next-choice`, `picker-prev-choice`, `picker-toggle-repo` and `picker-type`.
+- An action you name in a section has only the keys you give it there. A key you give to one action is taken from the one that had it.
+- Keys are written `x`, `X`, `enter`, `space`, `up`, `f5`, `ctrl-w`, `alt-x`, `shift-tab` or, one after another, `g g`.
+- The command line and help must each keep a key in every view and in help itself, and help in the picker too. `picker-cancel` must keep one in the picker, so that you can always leave it. While you type, Esc, Enter, Tab and Ctrl-C can't be changed.
+
+With any mistake in the file, Focus starts on the default keys and lists what to fix on the Projects view, as `focus doctor` does. `[attached]` in `config.toml` still works, but `keymap.toml` wins.
+
 ### Let a workflow start sessions
 
 A project's workflow can take your tickets on its own, one after another, while Focus is open. Write it in `workflows/ship-feature.md`, beside `config.toml`, with `auto_start` between the `---` lines, and name it in the project with `workflow = "ship-feature"`:

@@ -176,13 +176,11 @@ func (a *app) newPoller(paths config.Paths, st *store.Store, drivers core.Driver
 // still polled.
 func (a *app) buildPoller(paths config.Paths, st *store.Store, drivers core.Drivers) *core.Poller {
 	cfg, err := config.Load(paths.Dir)
-	settings := tmux.Settings{DetachWindowMS: config.DefaultDetachWindowMS, DetachKey: config.DefaultDetachKey}
 	var projects []config.Project
 	if err != nil {
 		a.logLine(paths, "poll", fmt.Errorf("read the config, so the backlogs aren't polled: %w", err))
 	} else {
 		projects = cfg.Projects
-		settings.DetachWindowMS, settings.DetachKey = cfg.Attached.DetachWindowMS, cfg.Attached.DetachKey
 	}
 	gh := a.ghClient()
 	codeHost := a.gitHubHost(gh)
@@ -205,9 +203,8 @@ func (a *app) buildPoller(paths config.Paths, st *store.Store, drivers core.Driv
 	// focus binary.
 	bin, err := a.focusBin()
 	if err == nil {
-		settings.Focus = bin
 		var server *tmux.Server
-		server, err = tmux.ForDataDir(paths.Dir, settings)
+		server, err = tmux.ForDataDir(paths.Dir, a.tmuxSettings(bin, cfg))
 		if err == nil {
 			p.Panes = tmuxPanes{server}
 			p.Capture = func(target string, lines int) (string, error) {
