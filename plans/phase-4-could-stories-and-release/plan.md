@@ -171,7 +171,7 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **A session whose process is gone isn't counted,** though its row stays until Focus is open.
     - **While Focus is open it also notifies about a wait whose hook was killed** before it could, as for its own sessions.
     - **Waits from before the update stay quiet** (migration 14).
-    - **A click on a session that has ended opens Focus, which says so,** also when Focus was closed. For a session of Focus's own that was removed, a closed Focus stays closed.
+    - **A click on a session that has ended opens Focus, which says so,** also when Focus was closed, and when the agent was killed and its row is still there. For a session of Focus's own that was removed, a closed Focus stays closed.
     - **Until `tui-outside`, a click says in the status line where the session runs,** since no view lists it yet. `answer` in `internal/tui/open.go` is where that task connects the selection.
 
 ## Left out

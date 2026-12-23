@@ -157,7 +157,7 @@ func (p *Poller) dropEnded(ctx context.Context) error {
 	var errs []error
 	failed := ""
 	for _, o := range sessions {
-		ended, err := outsideEnded(p.Processes, o)
+		ended, err := OutsideEnded(p.Processes, o)
 		if err != nil && failed == "" {
 			failed = fmt.Sprintf("check whether the outside sessions still run: %v", err)
 		}
@@ -178,11 +178,11 @@ func (p *Poller) dropEnded(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// outsideEnded reports whether the agent's process of an outside session is
-// gone. It is false when no process is known, since nothing can be said then,
-// and with the error of a look-up that failed.
-func outsideEnded(r ProcessReader, o store.OutsideSession) (bool, error) {
-	if o.PID <= 0 || o.PIDStarted.IsZero() {
+// OutsideEnded reports whether the agent's process of an outside session is
+// gone. It is false when no process is known or r is nil, since nothing can be
+// said then, and with the error of a look-up that failed.
+func OutsideEnded(r ProcessReader, o store.OutsideSession) (bool, error) {
+	if r == nil || o.PID <= 0 || o.PIDStarted.IsZero() {
 		return false, nil
 	}
 	proc, err := r.Process(o.PID)

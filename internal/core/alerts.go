@@ -269,7 +269,7 @@ func (a *Alerts) running(sessions []store.OutsideSession) []store.OutsideSession
 		return sessions
 	}
 	return slices.DeleteFunc(slices.Clone(sessions), func(o store.OutsideSession) bool {
-		ended, _ := outsideEnded(a.Processes, o)
+		ended, _ := OutsideEnded(a.Processes, o)
 		return ended
 	})
 }

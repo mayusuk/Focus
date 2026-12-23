@@ -32,8 +32,9 @@ type asked struct {
 	// when there is no such session. err is a failure to look it up.
 	session string
 	found   *store.Session
-	// outside is found for an outside session's ID, and agent, which only such
-	// a request has, its agent's name.
+	// outside is found for an outside session's ID, nil also when its agent's
+	// process is gone, and agent, which only such a request has, its agent's
+	// name.
 	outside *store.OutsideSession
 	agent   string
 	err     error
@@ -45,8 +46,10 @@ type SessionOpener interface {
 }
 
 // takeAsked claims what focus open asked, and looks up its session. A click
-// made while the TUI was away still counts. It runs off the UI goroutine.
-func takeAsked(ctx context.Context, st *store.Store, now time.Time, away store.Away) ([]asked, error) {
+// made while the TUI was away still counts. An outside session killed without
+// a hook keeps its row until the poller's next pass, so procs, which may be
+// nil, tells whether it still runs. It runs off the UI goroutine.
+func takeAsked(ctx context.Context, st *store.Store, procs core.ProcessReader, now time.Time, away store.Away) ([]asked, error) {
 	reqs, err := st.TakeUIRequests(ctx, now, away)
 	if err != nil {
 		return nil, err
@@ -63,7 +66,10 @@ func takeAsked(ctx context.Context, st *store.Store, now time.Time, away store.A
 			o, err := st.GetOutside(ctx, agent, agentSessionID)
 			switch {
 			case err == nil:
-				a.outside = &o
+				// A look-up that fails says nothing, so the row counts.
+				if ended, _ := core.OutsideEnded(procs, o); !ended {
+					a.outside = &o
+				}
 			case !errors.Is(err, store.ErrNotFound):
 				a.err = err
 			}

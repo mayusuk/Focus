@@ -13,6 +13,7 @@ import (
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/notify"
+	"github.com/mayusuk/focus/internal/process"
 	"github.com/mayusuk/focus/internal/rules"
 	"github.com/mayusuk/focus/internal/store"
 )
@@ -107,21 +108,24 @@ func TestABrokenNotifierLeavesAnOutsideHookAlone(t *testing.T) {
 }
 
 // TestOpenAnOutsideSession: focus open takes its ID as it takes a session's.
-// One that has ended, Focus opens too, to say so.
+// One that has ended, Focus opens too, to say so. One that was killed ran no
+// hook, so its row is still there.
 func TestOpenAnOutsideSession(t *testing.T) {
 	for name, c := range map[string]struct {
-		running, ended, detaches bool
-		log                      string
+		running, ended, killed, detaches bool
+		log                              string
 	}{
-		"Focus open":               {running: true, detaches: true, log: "outcome=requested,detached,raised"},
-		"Focus open, it ended":     {running: true, ended: true, log: "outcome=unknown-session,requested,raised"},
-		"Focus closed":             {log: "outcome=opened"},
-		"Focus closed, and it too": {ended: true, log: "outcome=opened"},
+		"Focus open":                  {running: true, detaches: true, log: "outcome=requested,detached,raised"},
+		"Focus open, it ended":        {running: true, ended: true, log: "outcome=unknown-session,requested,raised"},
+		"Focus open, it was killed":   {running: true, killed: true, log: "outcome=unknown-session,requested,raised"},
+		"Focus closed, it was killed": {killed: true, log: "outcome=opened"},
+		"Focus closed":                {log: "outcome=opened"},
+		"Focus closed, and it too":    {ended: true, log: "outcome=opened"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHome(t)
 			st := h.open()
-			o, _, err := st.UpsertOutside(context.Background(), "claude", "a b", store.OutsideProcess{},
+			o, _, err := st.UpsertOutside(context.Background(), "claude", "a b", store.OutsideProcess{PID: agentPID, Started: agentStarted},
 				func(o *store.OutsideSession, _ store.OutsideBefore) error { o.State = "blocked"; return nil })
 			if err == nil && c.ended {
 				err = st.DeleteOutside(context.Background(), "claude", "a b")
@@ -139,6 +143,11 @@ func TestOpenAnOutsideSession(t *testing.T) {
 				opened = [][]string{{"env", "FOCUS_HOME=" + h.dir, testFocusBin, "--open", "outside:claude:a+b"}}
 			}
 			a, _, stderr := testApp("")
+			tree := processTree{}
+			if !c.killed {
+				tree[agentPID] = process.Process{Name: "claude", Started: agentStarted}
+			}
+			a.processes = tree
 			f := &fakeTerminal{}
 			f.use(a)
 			if code := a.run([]string{"open", o.ID()}); code != exitOK {

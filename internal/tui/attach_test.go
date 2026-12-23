@@ -41,10 +41,17 @@ func seedProjects(t *testing.T, st *store.Store, sessions ...inProject) {
 // the Projects view.
 func startRouter(t *testing.T, st *store.Store) (*program, *ProjectView) {
 	t.Helper()
+	return startRouterWith(t, Options{Store: st})
+}
+
+// startRouterWith is startRouter with opts, whose Views it sets.
+func startRouterWith(t *testing.T, opts Options) (*program, *ProjectView) {
+	t.Helper()
 	projects := NewProjectsView(ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1, "web", 1),
 		Getenv: func(string) string { return "" }, Now: func() time.Time { return tNow }})
 	pv := NewProjectView(ProjectOptions{Now: func() time.Time { return tNow }, PeekEvery: time.Hour})
-	p := start(t, Options{Store: st, Views: Views(projects, pv, nil)}, 160, 30)
+	opts.Views = Views(projects, pv, nil)
+	p := start(t, opts, 160, 30)
 	p.waitSettled(projects)
 	return p, pv
 }
