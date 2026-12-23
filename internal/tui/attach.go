@@ -20,7 +20,8 @@ import (
 // detaches. b moves to the next Blocked or Failed session, in any project,
 // and opens its peek panel.
 
-// NothingBlockedText is what b says when no session is Blocked or Failed.
+// NothingBlockedText is what b says when no session is Blocked or Failed, one
+// started outside Focus included.
 const NothingBlockedText = "Nothing is blocked"
 
 // AttachCheckTimeout bounds the check before an attach.
@@ -51,9 +52,10 @@ type (
 		err      error
 	}
 	// jumpFound lists the Blocked and Failed sessions, longest waiting
-	// first, for b.
+	// first, for b, and the outside ones, which come after them.
 	jumpFound struct {
 		sessions []store.Session
+		outside  []store.OutsideSession
 		err      error
 	}
 )
@@ -161,8 +163,8 @@ func (v *ProjectView) jump(m *Model) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
 		defer cancel()
-		ss, err := blockedSessions(ctx, st)
-		return jumpFound{sessions: ss, err: err}
+		ss, outside, err := blockedSessions(ctx, st)
+		return jumpFound{sessions: ss, outside: outside, err: err}
 	}
 }
 
@@ -184,20 +186,31 @@ func (v *ProjectView) jumpedFrom(m *Model) string {
 }
 
 // blockedSessions are the sessions that are Blocked or Failed, in every
-// project, longest waiting first.
-func blockedSessions(ctx context.Context, st *store.Store) ([]store.Session, error) {
+// project, longest waiting first, and then the outside sessions that are.
+func blockedSessions(ctx context.Context, st *store.Store) ([]store.Session, []store.OutsideSession, error) {
 	all, err := st.ActiveSessions(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return core.NeedYou(all), nil
+	outside, err := st.OutsideSessions(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return core.NeedYou(all), core.OutsideNeedYou(outside), nil
 }
 
 // receiveJump moves to the session after the one b moved on from, or the
-// longest waiting, in its project's view with the peek panel open.
+// longest waiting, in its project's view with the peek panel open. No view
+// lists the outside sessions yet, so when only those wait, b says where the
+// longest waiting one runs.
 func (v *ProjectView) receiveJump(m *Model, msg jumpFound) tea.Cmd {
 	if msg.err != nil {
 		m.Fail("Couldn't look for blocked sessions: " + msg.err.Error())
+		return nil
+	}
+	if len(msg.sessions) == 0 && len(msg.outside) > 0 {
+		o := msg.outside[0]
+		m.Inform(fmt.Sprintf("%s waits for you %s", core.AgentLabel(o.Agent), core.OutsideWhere(o)))
 		return nil
 	}
 	if len(msg.sessions) == 0 {
