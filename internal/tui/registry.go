@@ -245,10 +245,9 @@ func (r *Registry) lookupIn(scope ViewID, keys string) (a *Action, more bool) {
 	return nil, r.prefixes[scope][keys]
 }
 
-// Key returns the key that reaches the named action in view v, or in an
-// overlay's scope, the first of
-// its keys that isn't taken there by a view's own binding, and false when
-// none reaches it there.
+// Key returns the key that reaches the named action in v, a view or an
+// overlay's scope: the first of its keys that isn't taken there by a view's
+// own binding. It returns false when none reaches it there.
 func (r *Registry) Key(v ViewID, name string) (string, bool) {
 	a, ok := r.byName[name]
 	if !ok || !a.WorksIn(v) {
