@@ -425,11 +425,12 @@ func focusPromptWaiting(evs []decoded) bool {
 }
 
 // cutShort reports whether the latest turn that a prompt started never came to
-// its end: the developer interrupted it, stopped the session or typed on while
-// it ran, it hit a limit, or the agent ended. evs are the events since the prompt
+// its end, before the finish signal was given: the developer interrupted it or
+// typed on while it ran, or it hit a limit. evs are the events since the prompt
 // mark. Such a turn shows as no turn-ended event, or as one without a reply
 // (Codex's Interrupt). A turn the agent started by itself counts too, unless the
-// finish signal was given before it: the prompt's work was finished then.
+// finish signal came before it: the prompt's work was finished then. After an
+// exit or a resume the rules start again (spec.md, Session state rules).
 func cutShort(evs []decoded) bool {
 	cut, finished := false, false
 	for _, e := range evs {
@@ -445,6 +446,8 @@ func cutShort(evs []decoded) bool {
 			cut = cut && e.Details.Message == ""
 		case rules.KindFinishSignal:
 			cut, finished = false, true
+		case rules.KindExit, rules.KindResume:
+			cut = false
 		}
 	}
 	return cut

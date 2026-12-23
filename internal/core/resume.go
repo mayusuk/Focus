@@ -133,11 +133,6 @@ func (d *Dispatcher) resume(ctx context.Context, id string, opts ResumeOptions) 
 		if err != nil && !errors.Is(err, workspace.ErrStale) {
 			return store.Session{}, warnings, fmt.Errorf("can't resume session %s: read the heads for the prompt mark: %w", id, err)
 		}
-		stored, err := d.Store.EventsSince(ctx, id, s.PromptMark.At)
-		if err != nil {
-			return store.Session{}, warnings, err
-		}
-		pushed = markHead(s, decode(stored), pushed)
 	}
 
 	if err := d.Host.Stop(host.Target(targetOf(s))); err != nil {

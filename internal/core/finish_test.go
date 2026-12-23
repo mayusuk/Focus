@@ -140,7 +140,6 @@ func TestPRSignalAfterABackgroundTask(t *testing.T) {
 func TestPRSignalAfterATurnCutShort(t *testing.T) {
 	idle := agent.Event{Hook: "Notification", Kind: rules.KindIdlePrompt, Message: "Claude is waiting for your input"}
 	typed := func(f *fixture) { f.agent(turnStarted("continue")) }
-	crash := agent.Event{Hook: "pane-died", Kind: rules.KindExit, Exit: rules.Exit{Kind: rules.ExitedCrashed, Status: 1}}
 	for name, tt := range map[string]struct {
 		cut  []agent.Event
 		then func(f *fixture)
@@ -151,8 +150,6 @@ func TestPRSignalAfterATurnCutShort(t *testing.T) {
 		"a usage limit":         {[]agent.Event{limit(rules.UsageLimit, "limit reached")}, typed},
 		"twice":                 {nil, func(f *fixture) { typed(f); typed(f) }},
 		"from the panel":        {[]agent.Event{idle}, func(f *fixture) { f.prompt(); typed(f) }},
-		"the agent crashed":     {[]agent.Event{crash}, func(f *fixture) { f.prompt(); typed(f) }},
-		"the agent was quit":    {[]agent.Event{sessionEnd()}, func(f *fixture) { f.prompt(); typed(f) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t, config.FinishPR)
@@ -174,6 +171,21 @@ func TestPRSignalAfterATurnCutShort(t *testing.T) {
 			f.wantStatus(question)
 		})
 	}
+}
+
+// Codex's Interrupt checks for the finish signal. With the pull request already
+// open the session is ready, so the next prompt is a follow-up like any other.
+func TestPRSignalGivenByTheInterrupt(t *testing.T) {
+	f := newFixture(t, config.FinishPR)
+	f.prompt()
+	f.agent(turnStarted("go"))
+	f.heads.set("c1", "c1")
+	f.host.pr = func(context.Context) (*codehost.PullRequest, error) { return openPR("c1"), nil }
+	f.agent(agent.Event{Hook: "Interrupt", Kind: rules.KindTurnEnded})
+	f.wantStatus(ready)
+	f.agent(turnStarted("also rename Foo"))
+	f.agent(stop("To what?"))
+	f.wantStatus(question)
 }
 
 // A turn the agent started by itself can be cut short too. Before the finish

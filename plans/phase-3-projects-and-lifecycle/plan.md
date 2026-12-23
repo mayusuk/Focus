@@ -165,7 +165,8 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
 28. **Finish signals in the owner's first real run (2026-12-22).** A session whose pull request was open and finished showed Blocked: question.
     - **A background task's notification isn't a prompt.** Claude Code sends itself a `<task-notification>` through UserPromptSubmit. The driver maps it to `rules.KindTurnContinued`: Working, with the mark and the finish signal kept.
     - **"continue" after an interrupt keeps the old pushed head.** The agent had pushed and opened the pull request just before it was interrupted, so the new mark already held its last commit. The cost: a new request typed over an unfinished turn shows Ready for review if that turn had already opened the pull request.
-    - **The same holds however the turn was cut short:** a limit, a stop, a crash or quitting the agent, also when the prompt comes with a resume. A turn a background task started counts too, unless the finish signal came before it.
+    - **It holds only until the finish signal is given,** also in a turn a background task started. Codex's Interrupt checks for the signal, so with the pull request already open the session is Ready for review, and the next prompt is an ordinary follow-up.
+    - **A resume starts again,** as spec.md's Session state rules say: after a stop, a crash or a quit, the open pull request needs new commits. Otherwise the agent's question after a resume could show as Ready for review.
     - **The idle notification doesn't replace the agent's question.** "Claude is waiting for your input" shows only when the turn ended without a reply.
 
 ## Left to later phases

@@ -257,11 +257,12 @@ func testResumeWithAPromptNeedsTheFinishSignalAgain(t *testing.T) {
 	f.wantStatus(ready)
 }
 
-// testResumeAfterATurnCutShortKeepsThePushedHead: the pull request the agent
-// opened in the turn that was cut short counts for the prompt it resumes with.
-func testResumeAfterATurnCutShortKeepsThePushedHead(t *testing.T) {
+// testResumeAfterATurnCutShortStartsAgain: unlike "continue" after an interrupt,
+// a resume needs new commits on the pull request, whether its prompt comes with
+// it or is typed later, so a question isn't taken for finished work.
+func testResumeAfterATurnCutShortStartsAgain(t *testing.T) {
 	for name, end := range map[string]func(f *resumeFixture){"stopped": (*resumeFixture).stop, "crashed": (*resumeFixture).crash} {
-		for how, opts := range map[string]ResumeOptions{"prompt": {Prompt: "continue"}, "no prompt": {}} {
+		for how, opts := range map[string]ResumeOptions{"prompt": {Prompt: "also rename Foo"}, "no prompt": {}} {
 			t.Run(name+"/"+how, func(t *testing.T) {
 				f := newResumeFixture(t, claude.Name)
 				f.firstTurn()
@@ -269,9 +270,9 @@ func testResumeAfterATurnCutShortKeepsThePushedHead(t *testing.T) {
 				f.codes.setPR(openPRWithChecks("abc"))
 				end(f)
 				f.resume(opts)
-				f.agent(turnStarted("continue"))
-				f.agent(stop("The PR is open."))
-				f.wantStatus(ready)
+				f.agent(turnStarted("also rename Foo"))
+				f.agent(stop("To what?"))
+				f.wantStatus(question)
 			})
 		}
 	}
