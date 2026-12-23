@@ -121,7 +121,7 @@ func (d *Dispatcher) ours(s store.Session) error {
 	switch {
 	case s.Host != d.Host.Where():
 		return fmt.Errorf("session %s runs on %q, not %s: %w", s.ID, s.Host, d.Host.Where(), ErrUnreachable)
-	case s.Origin != store.OriginFocus:
+	case !s.Ours():
 		return fmt.Errorf("session %s was started outside Focus; use the terminal it runs in: %w", s.ID, ErrUnreachable)
 	}
 	return nil

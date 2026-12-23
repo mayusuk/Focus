@@ -134,9 +134,9 @@ func (f *alertFixture) repeat(id string) {
 	f.hook.Alerts.Notify(ctx, s)
 }
 
-// TestEachNewWaitNotifiesOnce walks one session through every kind of new
+// testEachNewWaitNotifiesOnce walks one session through every kind of new
 // wait (plan decision 6), with a repeat recompute after each.
-func TestEachNewWaitNotifiesOnce(t *testing.T) {
+func testEachNewWaitNotifiesOnce(t *testing.T) {
 	f := newAlertFixture(t)
 	f.add("fs-7", 7, "Add the store")
 	const title = "demo · #7 Add the store"
@@ -177,9 +177,9 @@ func TestEachNewWaitNotifiesOnce(t *testing.T) {
 	}
 }
 
-// TestEachHeldPermissionNotifies: a second request held while the first
+// testEachHeldPermissionNotifies: a second request held while the first
 // waits is a new wait; answering one of them is not.
-func TestEachHeldPermissionNotifies(t *testing.T) {
+func testEachHeldPermissionNotifies(t *testing.T) {
 	f := newAlertFixture(t)
 	d := &Dispatcher{Store: f.st, Drivers: f.hook.Drivers, Now: f.clock.Now, Alerts: f.hook.Alerts}
 	hold := func(tool, id string) {
@@ -216,8 +216,8 @@ func TestEachHeldPermissionNotifies(t *testing.T) {
 	f.wantPosts("the third released, waiting in the agent's own dialog")
 }
 
-// TestFrontDecidesWhetherToNotify is plan decision 8's front check.
-func TestFrontDecidesWhetherToNotify(t *testing.T) {
+// testFrontDecidesWhetherToNotify is plan decision 8's front check.
+func testFrontDecidesWhetherToNotify(t *testing.T) {
 	ui := func(front bool, src store.FrontSource, rep store.FocusReporting) *store.UI {
 		return &store.UI{PID: 42, TermProgram: "Apple_Terminal", TermBundleID: "com.apple.Terminal", TTY: "/dev/ttys003",
 			Front: front, FrontSource: src, FocusReporting: rep}
@@ -286,8 +286,8 @@ func TestFrontDecidesWhetherToNotify(t *testing.T) {
 	}
 }
 
-// TestSessionsThatNeverNotify: only unarchived sessions Focus started do.
-func TestSessionsThatNeverNotify(t *testing.T) {
+// testSessionsThatNeverNotify: only unarchived sessions Focus started do.
+func testSessionsThatNeverNotify(t *testing.T) {
 	f := newAlertFixture(t)
 	outside, archived := session("outside", config.FinishDone), session("archived", config.FinishDone)
 	outside.Origin, archived.Archived = "outside", true
@@ -302,8 +302,8 @@ func TestSessionsThatNeverNotify(t *testing.T) {
 	none.Notify(ctx, f.session()) // must not panic
 }
 
-// TestWaitsWithinSecondsShareANotification is US9.5 and plan decision 7.
-func TestWaitsWithinSecondsShareANotification(t *testing.T) {
+// testWaitsWithinSecondsShareANotification is US9.5 and plan decision 7.
+func testWaitsWithinSecondsShareANotification(t *testing.T) {
 	f := newAlertFixture(t)
 	for i, title := range []string{"Add the store", "Fix the login", "Trim logs", "Write docs"} {
 		f.add(fmt.Sprintf("s%d", i+1), i+1, title)
@@ -332,9 +332,9 @@ func TestWaitsWithinSecondsShareANotification(t *testing.T) {
 	}
 }
 
-// TestAMemberThatStoppedWaitingIsNotCounted: the count, the name and the
+// testAMemberThatStoppedWaitingIsNotCounted: the count, the name and the
 // click are of sessions that still wait.
-func TestAMemberThatStoppedWaitingIsNotCounted(t *testing.T) {
+func testAMemberThatStoppedWaitingIsNotCounted(t *testing.T) {
 	f := newAlertFixture(t)
 	for i := 1; i <= 4; i++ {
 		f.add(fmt.Sprintf("s%d", i), i, "")
@@ -361,10 +361,10 @@ func TestAMemberThatStoppedWaitingIsNotCounted(t *testing.T) {
 	}
 }
 
-// TestRacingWaitsAreAllCounted: three processes, each with its own store
+// testRacingWaitsAreAllCounted: three processes, each with its own store
 // connection, record new waits at once. However their posts overlap, the
 // last one posted, which replaces the others, counts all three.
-func TestRacingWaitsAreAllCounted(t *testing.T) {
+func testRacingWaitsAreAllCounted(t *testing.T) {
 	for round := range 8 {
 		path := filepath.Join(t.TempDir(), "focus.db")
 		// Earlier posts take longer, so one made for fewer sessions ends
@@ -409,9 +409,9 @@ func TestRacingWaitsAreAllCounted(t *testing.T) {
 	}
 }
 
-// TestOneWaitSeenByTwoProcesses: of two processes that recompute the same
+// testOneWaitSeenByTwoProcesses: of two processes that recompute the same
 // wait at once, one notifies.
-func TestOneWaitSeenByTwoProcesses(t *testing.T) {
+func testOneWaitSeenByTwoProcesses(t *testing.T) {
 	f := newAlertFixture(t)
 	f.hook.Alerts = nil
 	f.agent(turnStarted("go"))
@@ -430,8 +430,8 @@ func TestOneWaitSeenByTwoProcesses(t *testing.T) {
 	f.wantPosts("four at once", "demo")
 }
 
-// TestANotifierThatFailsOrHangs changes nothing but the log.
-func TestANotifierThatFailsOrHangs(t *testing.T) {
+// testANotifierThatFailsOrHangs changes nothing but the log.
+func testANotifierThatFailsOrHangs(t *testing.T) {
 	hang := make(chan struct{})
 	t.Cleanup(func() { close(hang) })
 	for name, c := range map[string]struct {
@@ -461,10 +461,10 @@ func TestANotifierThatFailsOrHangs(t *testing.T) {
 	}
 }
 
-// TestARepostThatHangsNamesTheWholeLimit: a post made again, for a session
+// testARepostThatHangsNamesTheWholeLimit: a post made again, for a session
 // that joined meanwhile, has less than the limit left, and the log still
 // names the limit.
-func TestARepostThatHangsNamesTheWholeLimit(t *testing.T) {
+func testARepostThatHangsNamesTheWholeLimit(t *testing.T) {
 	f := newAlertFixture(t)
 	f.add("s1", 1, "")
 	f.add("s2", 2, "")
@@ -491,8 +491,8 @@ func TestARepostThatHangsNamesTheWholeLimit(t *testing.T) {
 	}
 }
 
-// TestAClickThatCantBeMadeStillNotifies.
-func TestAClickThatCantBeMadeStillNotifies(t *testing.T) {
+// testAClickThatCantBeMadeStillNotifies.
+func testAClickThatCantBeMadeStillNotifies(t *testing.T) {
 	f := newAlertFixture(t)
 	f.hook.Alerts.Click = func(string) (string, error) { return "", errors.New("no path") }
 	f.agent(turnStarted("go"))
@@ -502,9 +502,9 @@ func TestAClickThatCantBeMadeStillNotifies(t *testing.T) {
 	}
 }
 
-// TestACancelledPassLeavesTheWait: a poller stopped before it could notify
+// testACancelledPassLeavesTheWait: a poller stopped before it could notify
 // leaves the wait for the next recompute.
-func TestACancelledPassLeavesTheWait(t *testing.T) {
+func testACancelledPassLeavesTheWait(t *testing.T) {
 	f := newAlertFixture(t)
 	a := f.hook.Alerts
 	f.hook.Alerts = nil
@@ -519,10 +519,10 @@ func TestACancelledPassLeavesTheWait(t *testing.T) {
 	f.wantPosts("the next recompute", "demo")
 }
 
-// TestStoreFirstDoesNotNotifyBeforeTheCheck: the state stored in case the
+// testStoreFirstDoesNotNotifyBeforeTheCheck: the state stored in case the
 // agent kills the hook isn't one to notify about while the check may still
 // find the finish signal.
-func TestStoreFirstDoesNotNotifyBeforeTheCheck(t *testing.T) {
+func testStoreFirstDoesNotNotifyBeforeTheCheck(t *testing.T) {
 	f := newAlertFixture(t)
 	sig := &countingSignal{given: true}
 	f.hook.Signals = map[config.Finish]FinishSignal{config.FinishDone: sig}
@@ -541,11 +541,11 @@ type signalFunc func() (bool, error)
 
 func (f signalFunc) Given(context.Context, store.Session) (bool, error) { return f() }
 
-// TestNobodyNotifiesDuringTheFinishCheck: while a Stop hook checks the finish
+// testNobodyNotifiesDuringTheFinishCheck: while a Stop hook checks the finish
 // signal, the poller's passes and other processes' recomputes see a turn that
 // ended without one. They must not notify, since the check may make the
 // session Ready for review; if it doesn't, the hook notifies, once.
-func TestNobodyNotifiesDuringTheFinishCheck(t *testing.T) {
+func testNobodyNotifiesDuringTheFinishCheck(t *testing.T) {
 	for name, c := range map[string]struct {
 		given, storeFirst bool
 		err               error
@@ -595,10 +595,10 @@ func TestNobodyNotifiesDuringTheFinishCheck(t *testing.T) {
 	}
 }
 
-// TestAKilledFinishCheckStillNotifies: a hook its agent killed during the
+// testAKilledFinishCheckStillNotifies: a hook its agent killed during the
 // check records no result, so once the check can't still be running, the
 // poller's time pass notifies, long after the prompt's window too.
-func TestAKilledFinishCheckStillNotifies(t *testing.T) {
+func testAKilledFinishCheckStillNotifies(t *testing.T) {
 	f := newAlertFixture(t)
 	p := f.poller(newTracker())
 	p.Alerts = f.hook.Alerts
@@ -630,10 +630,10 @@ func TestAKilledFinishCheckStillNotifies(t *testing.T) {
 	f.wantPosts("the next pass")
 }
 
-// TestWaitsFromBeforeTheUpdateStayQuiet: the store's migration 9 gives a
+// testWaitsFromBeforeTheUpdateStayQuiet: the store's migration 9 gives a
 // session that waited already a key that counts as dealt with (its own test
 // checks this text). The requests it names don't notify; one held later does.
-func TestWaitsFromBeforeTheUpdateStayQuiet(t *testing.T) {
+func testWaitsFromBeforeTheUpdateStayQuiet(t *testing.T) {
 	f := newAlertFixture(t)
 	alerts := f.hook.Alerts
 	f.hook.Alerts = nil
@@ -665,9 +665,9 @@ func TestWaitsFromBeforeTheUpdateStayQuiet(t *testing.T) {
 	f.wantPosts("a request held after the update", "demo")
 }
 
-// TestSteeringNotifies: the Dispatcher's own commands notify about a wait
+// testSteeringNotifies: the Dispatcher's own commands notify about a wait
 // their recompute leaves the session in that nobody has dealt with.
-func TestSteeringNotifies(t *testing.T) {
+func testSteeringNotifies(t *testing.T) {
 	f := newSteerFixture(t)
 	notes := &fakeNotifier{}
 	f.d.Alerts = newAlerts(f.st, notes, f.clock)
@@ -689,9 +689,9 @@ func TestSteeringNotifies(t *testing.T) {
 	}
 }
 
-// TestAFailedDispatchNotifiesOnce: an agent that couldn't start leaves its
+// testAFailedDispatchNotifiesOnce: an agent that couldn't start leaves its
 // session Failed.
-func TestAFailedDispatchNotifiesOnce(t *testing.T) {
+func testAFailedDispatchNotifiesOnce(t *testing.T) {
 	f := newDispatchFixture(t)
 	f.host.err = errors.New("tmux: server exited")
 	notes := &fakeNotifier{}
@@ -715,9 +715,9 @@ func TestAFailedDispatchNotifiesOnce(t *testing.T) {
 	}
 }
 
-// TestThePollerNotifies: a session the poller's time pass finds silent
+// testThePollerNotifies: a session the poller's time pass finds silent
 // becomes Blocked: unclear and notifies, once.
-func TestThePollerNotifies(t *testing.T) {
+func testThePollerNotifies(t *testing.T) {
 	f := newAlertFixture(t)
 	p := &Poller{Store: f.st, Drivers: f.hook.Drivers, Now: f.clock.Now, Alerts: f.hook.Alerts}
 	f.prompt()

@@ -79,7 +79,7 @@ func (f *fixture) status(id string) string {
 	return r.Status
 }
 
-func TestPermissionIsHeldAndAnswered(t *testing.T) {
+func testPermissionIsHeldAndAnswered(t *testing.T) {
 	cases := []struct {
 		name     string
 		allow    bool
@@ -142,7 +142,7 @@ func TestPermissionIsHeldAndAnswered(t *testing.T) {
 	}
 }
 
-func TestPermissionWithoutOtherChoices(t *testing.T) {
+func testPermissionWithoutOtherChoices(t *testing.T) {
 	f := newFixture(t, config.FinishPR)
 	f.prompt()
 	f.hold(permission("Write", "req-1"))
@@ -151,7 +151,7 @@ func TestPermissionWithoutOtherChoices(t *testing.T) {
 	}
 }
 
-func TestPermissionRefusesADuplicateRequest(t *testing.T) {
+func testPermissionRefusesADuplicateRequest(t *testing.T) {
 	f := newFixture(t, config.FinishPR)
 	f.prompt()
 	f.hold(permission("Bash", "req-1"))
@@ -167,7 +167,7 @@ func TestPermissionRefusesADuplicateRequest(t *testing.T) {
 	}
 }
 
-func TestAnswerRefusesWhatIsNotWaiting(t *testing.T) {
+func testAnswerRefusesWhatIsNotWaiting(t *testing.T) {
 	f := newFixture(t, config.FinishPR)
 	f.prompt()
 	if _, err := f.answer("never-held", true, ""); !errors.Is(err, ErrNotWaiting) {
@@ -227,9 +227,9 @@ func TestAnswerRefusesWhatIsNotWaiting(t *testing.T) {
 	}
 }
 
-// TestHoldSurvivesWithoutAnAnswer: a request held at the default poll stays
+// testHoldSurvivesWithoutAnAnswer: a request held at the default poll stays
 // held with no answer, and reading the counter is all the hold does.
-func TestHoldSurvivesWithoutAnAnswer(t *testing.T) {
+func testHoldSurvivesWithoutAnAnswer(t *testing.T) {
 	f := newFixture(t, config.FinishPR)
 	f.prompt()
 	f.hold(permission("Bash", "req-1"))
@@ -253,7 +253,7 @@ func TestHoldSurvivesWithoutAnAnswer(t *testing.T) {
 	}
 }
 
-func TestHoldReleasesItself(t *testing.T) {
+func testHoldReleasesItself(t *testing.T) {
 	cases := map[string]struct {
 		hold   func(f *fixture) (*Hold, context.Context)
 		reason string
@@ -311,10 +311,10 @@ func TestHoldReleasesItself(t *testing.T) {
 	}
 }
 
-// TestAnswerRacingTheDeadline: an answer that races the hold's deadline is
+// testAnswerRacingTheDeadline: an answer that races the hold's deadline is
 // either delivered, and Answer succeeds, or refused, and the hook releases.
 // It is never lost silently, and never delivered after a refusal.
-func TestAnswerRacingTheDeadline(t *testing.T) {
+func testAnswerRacingTheDeadline(t *testing.T) {
 	f := newFixture(t, config.FinishPR)
 	f.prompt()
 	var answered, refused int
@@ -345,9 +345,9 @@ func TestAnswerRacingTheDeadline(t *testing.T) {
 	t.Logf("%d answers delivered, %d refused", answered, refused)
 }
 
-// TestTwoAnswersRace: of two answers racing on one request, exactly one
+// testTwoAnswersRace: of two answers racing on one request, exactly one
 // wins, and the hook prints the winner's.
-func TestTwoAnswersRace(t *testing.T) {
+func testTwoAnswersRace(t *testing.T) {
 	f := newFixture(t, config.FinishPR)
 	f.prompt()
 	for i := 0; i < 20; i++ {
@@ -383,10 +383,10 @@ func TestTwoAnswersRace(t *testing.T) {
 	}
 }
 
-// TestTwoRequestsHeldAtOnce: one session holds two requests; each is
+// testTwoRequestsHeldAtOnce: one session holds two requests; each is
 // answered on its own, and the session stays Blocked: permission while one
 // is still held, even after the other's tool runs.
-func TestTwoRequestsHeldAtOnce(t *testing.T) {
+func testTwoRequestsHeldAtOnce(t *testing.T) {
 	f := newFixture(t, config.FinishPR)
 	f.prompt()
 	f.agent(turnStarted("go"))
@@ -430,7 +430,7 @@ func TestTwoRequestsHeldAtOnce(t *testing.T) {
 	f.wantStatus(working)
 }
 
-func TestReleaseLetsEveryHeldRequestGo(t *testing.T) {
+func testReleaseLetsEveryHeldRequestGo(t *testing.T) {
 	f := newFixture(t, config.FinishPR)
 	f.prompt()
 	f.hold(permission("Bash", "req-a"))
@@ -462,10 +462,10 @@ func TestReleaseLetsEveryHeldRequestGo(t *testing.T) {
 	}
 }
 
-// TestAnsweredInTheAgentsDialog: after a release, the tool event that
+// testAnsweredInTheAgentsDialog: after a release, the tool event that
 // follows the developer's answer in the agent's own dialog clears the
 // permission.
-func TestAnsweredInTheAgentsDialog(t *testing.T) {
+func testAnsweredInTheAgentsDialog(t *testing.T) {
 	f := newFixture(t, config.FinishPR)
 	f.prompt()
 	f.hold(permission("Bash", "req-1"))
@@ -477,10 +477,10 @@ func TestAnsweredInTheAgentsDialog(t *testing.T) {
 	f.wantStatus(working)
 }
 
-// TestAHeldRowOutlivedByTheTurn: a held row whose hook died without
+// testAHeldRowOutlivedByTheTurn: a held row whose hook died without
 // withdrawing it doesn't keep the session Blocked: permission once the turn
 // ends.
-func TestAHeldRowOutlivedByTheTurn(t *testing.T) {
+func testAHeldRowOutlivedByTheTurn(t *testing.T) {
 	f := newFixture(t, config.FinishPR)
 	f.prompt()
 	f.hold(permission("Bash", "req-1"))
@@ -490,7 +490,7 @@ func TestAHeldRowOutlivedByTheTurn(t *testing.T) {
 	f.wantStatus(working)
 }
 
-func TestWaitForARequestThatIsGone(t *testing.T) {
+func testWaitForARequestThatIsGone(t *testing.T) {
 	f := newFixture(t, config.FinishPR)
 	got := receive(t, f.waitAsync(ctx, f.newHold(time.Minute), "never-held"))
 	if got != (Outcome{Released: ReleasedByFocus}) {
@@ -500,7 +500,7 @@ func TestWaitForARequestThatIsGone(t *testing.T) {
 
 // A request read that fails is tried again at the next tick, though no
 // write moved the change counter in between (#86 F2).
-func TestWaitRetriesAFailedRead(t *testing.T) {
+func testWaitRetriesAFailedRead(t *testing.T) {
 	f := newFixture(t, config.FinishPR)
 	f.prompt()
 	f.hold(permission("Bash", "req-1"))

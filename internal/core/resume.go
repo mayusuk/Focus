@@ -308,7 +308,7 @@ func (d *Dispatcher) planResume(ctx context.Context, s store.Session, opts Resum
 // before its worktree was made. Dispatch stores it with neither a path nor a
 // branch.
 func NeverHadWorktree(s store.Session) bool {
-	return s.Origin == store.OriginFocus && s.WorktreePath == "" && s.Branch == ""
+	return s.Ours() && s.WorktreePath == "" && s.Branch == ""
 }
 
 // giveWorktree makes the worktree that session s never had, on a new branch
