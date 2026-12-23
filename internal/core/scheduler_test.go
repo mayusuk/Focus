@@ -446,6 +446,44 @@ func TestSchedulerWaitsAfterAFailureWithoutASession(t *testing.T) {
 	f.wantTickets("the network is back", 3)
 }
 
+// TestALostStartIsForgottenOnceDispatched: a ticket whose start failed without
+// a session is lost until the developer dispatches it. Archiving that session
+// doesn't bring the old failure back, and another ticket's session leaves it.
+func TestALostStartIsForgottenOnceDispatched(t *testing.T) {
+	f := newSchedFixture(t, 1)
+	f.d.Host = &lifeHost{running: map[string]bool{}}
+	f.tracker.err = errors.New("no network")
+	f.passes(1)
+	f.tracker.err = nil
+	lost := func(when string, want bool) {
+		t.Helper()
+		if got, ok := f.s.State().Lost["demo"]; ok != want || (want && got.Ticket.Number != 1) {
+			t.Errorf("%s: lost %+v, %v; want ticket 1 lost: %v", when, got, ok, want)
+		}
+	}
+	dispatch := func(n int) store.Session {
+		t.Helper()
+		out, err := f.d.Dispatch(ctx, DispatchRequest{Project: f.project, Origin: store.OriginFocus, Ticket: tracker.TicketID{Repo: "acme/demo", Number: n}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.Session
+	}
+	lost("after the failure", true)
+	dispatch(5)
+	f.passes(1)
+	lost("another ticket has a session", true)
+	s := dispatch(1)
+	f.passes(1)
+	lost("dispatched by hand", false)
+	f.setState(s.ID, "stopped")
+	if _, err := f.d.Archive(ctx, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.passes(1)
+	lost("dispatched by hand and archived", false)
+}
+
 func TestSchedulerWithAnAgentThatCantRun(t *testing.T) {
 	for name, fail := range map[string]func(d *checkedDriver){
 		"missing": func(d *checkedDriver) { d.status = agent.AgentStatus{} },

@@ -10,9 +10,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/mayusuk/focus/internal/agent"
 	"github.com/mayusuk/focus/internal/codehost"
 	"github.com/mayusuk/focus/internal/config"
 	"github.com/mayusuk/focus/internal/core"
@@ -289,6 +291,96 @@ func TestTellLogsWhatWentWrong(t *testing.T) {
 	}
 	if got := w.Take(); len(got) != 5 {
 		t.Errorf("the TUI is told of %d starts, want 5", len(got))
+	}
+}
+
+// TestTellLogsAnAgentThatCantRunOnce: it fails again every minute, so
+// focus.log has it once for each workflow and project, until the reason
+// changes or a start gets past the agent's check. A failure that may have used
+// up a ticket is logged each time.
+func TestTellLogsAnAgentThatCantRunOnce(t *testing.T) {
+	var logged []string
+	w := &workflowStarts{report: func(err error) { logged = append(logged, err.Error()) }}
+	out := &core.AgentUnavailableError{Agent: "claude", Problems: []agent.Problem{{Message: "not logged in"}}}
+	old := &core.AgentUnavailableError{Agent: "claude", Problems: []agent.Problem{{Message: "too old"}}}
+	full := errors.New("disk full")
+	starts := []struct {
+		project string
+		err     error
+		logs    bool
+	}{
+		{"api", out, true},
+		{"api", out, false},
+		{"web", out, true},
+		{"api", out, false},
+		{"web", out, false},
+		{"api", old, true},
+		{"api", out, true},
+		{"api", nil, false},
+		{"api", out, true},
+		{"web", out, false},
+		{"api", core.ErrTaken, false}, // the agent was found fit before that
+		{"api", out, true},
+		{"api", full, true},
+		{"api", full, true},
+		{"api", out, true},
+	}
+	for i, c := range starts {
+		logged = nil
+		w.tell(core.WorkflowStart{Project: c.project, Workflow: "ship", Ticket: tracker.TicketID{Repo: "acme/api", Number: 4}, Err: c.err})
+		if (len(logged) == 1) != c.logs || len(logged) > 1 {
+			t.Errorf("start %d, in %s with %v: logged %q, want a line: %v", i, c.project, c.err, logged, c.logs)
+		}
+	}
+	if got := w.Take(); len(got) != len(starts) {
+		t.Errorf("the TUI is told of %d starts, want all %d", len(got), len(starts))
+	}
+}
+
+// turnLogin is a login that answers each read with the next of errs, and then
+// works.
+type turnLogin struct{ errs []error }
+
+func (l *turnLogin) Login(context.Context) (string, error) {
+	if len(l.errs) == 0 {
+		return "dev", nil
+	}
+	err := l.errs[0]
+	l.errs = l.errs[1:]
+	return "", err
+}
+
+// TestLoginFailureIsLoggedOnce: a login that can't be read is tried every
+// minute, and focus.log has the failure again only when it changes.
+func TestLoginFailureIsLoggedOnce(t *testing.T) {
+	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "focus.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	offline, refused := errors.New("offline"), errors.New("refused")
+	login := &turnLogin{errs: []error{offline, offline, offline, refused, refused}}
+	var seconds atomic.Int64
+	var logged []string // read only after Stop
+	w := &workflowStarts{
+		build: func() *core.Scheduler {
+			return &core.Scheduler{Store: st, Login: login, Now: func() time.Time { return time.Unix(seconds.Load(), 0) }}
+		},
+		report: func(err error) { logged = append(logged, err.Error()) },
+		kicked: make(chan struct{}, 1),
+	}
+	w.Start(context.Background())
+	defer w.Stop()
+	w.SetProjects([]config.Project{{Name: "api", Workflow: &config.Workflow{Name: "ship", AutoStart: true, MaxSessions: 1}}})
+	// Most passes come within the minute, and read nothing.
+	waitUntil(t, "the login", func() bool {
+		seconds.Add(5)
+		w.kick()
+		return w.State().Login == "dev"
+	})
+	w.Stop()
+	if len(logged) != 2 || !strings.Contains(logged[0], "offline") || !strings.Contains(logged[1], "refused") {
+		t.Errorf("logged %q, want each reason once", logged)
 	}
 }
 

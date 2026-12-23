@@ -32,7 +32,14 @@ type workflowStarts struct {
 	projects []config.Project
 	// told are the starts the TUI hasn't taken yet.
 	told []core.WorkflowStart
+	// down is the failure logged last of each workflow in each project whose
+	// agent couldn't run when last tried. It comes again every minute, and
+	// would bury the starts that used up a ticket.
+	down map[startPlace]string
 }
+
+// startPlace is a workflow in one of its projects.
+type startPlace struct{ workflow, project string }
 
 // newWorkflowStarts is the TUI's, which starts a ticket as the picker does,
 // through dispatch, and reads the login through gh.
@@ -60,14 +67,27 @@ func (w *workflowStarts) Start(ctx context.Context) {
 	w.s, w.cancel, w.done = s, cancel, done
 	go func() {
 		defer close(done)
+		// said is what was logged last. A login that can't be read is tried
+		// every minute, and is logged once.
+		said := ""
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-w.kicked:
 			}
-			if err := s.Pass(ctx, w.current); err != nil && ctx.Err() == nil {
-				w.report(err)
+			err := s.Pass(ctx, w.current)
+			switch {
+			case ctx.Err() != nil:
+			case err != nil:
+				if err.Error() != said {
+					said = err.Error()
+					w.report(err)
+				}
+			case s.State().LoginErr == nil:
+				// A pass that only waits to read the login again returns no
+				// error either, but mends nothing.
+				said = ""
 			}
 		}
 	}()
@@ -113,9 +133,11 @@ func (w *workflowStarts) current() []config.Project {
 	return w.projects
 }
 
+// tell logs what went wrong in the start st, and keeps st for the TUI.
 func (w *workflowStarts) tell(st core.WorkflowStart) {
+	repeated := w.repeated(st)
 	// One the developer dispatched first didn't fail.
-	if st.Err != nil && !errors.Is(st.Err, core.ErrHasSession) && !errors.Is(st.Err, core.ErrTaken) {
+	if st.Err != nil && !repeated && !errors.Is(st.Err, core.ErrHasSession) && !errors.Is(st.Err, core.ErrTaken) {
 		w.report(fmt.Errorf("%s couldn't start %s in %s: %w", st.Workflow, st.Ticket, st.Project, st.Err))
 	}
 	for _, warning := range st.Dispatched.Warnings {
@@ -124,6 +146,29 @@ func (w *workflowStarts) tell(st core.WorkflowStart) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.told = append(w.told, st)
+}
+
+// repeated reports whether st failed because its agent can't run, for the same
+// reason as the last start of its workflow in its project. Any other failure
+// may have used up a ticket, so it never counts as repeated. A start that got
+// past the agent's check makes the next such failure news again.
+func (w *workflowStarts) repeated(st core.WorkflowStart) bool {
+	place := startPlace{st.Workflow, st.Project}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !core.AgentCantRun(st.Err) {
+		delete(w.down, place)
+		return false
+	}
+	why := st.Err.Error()
+	if w.down[place] == why {
+		return true
+	}
+	if w.down == nil {
+		w.down = map[startPlace]string{}
+	}
+	w.down[place] = why
+	return false
 }
 
 // Take returns the starts that ended since it was last called. They wait here

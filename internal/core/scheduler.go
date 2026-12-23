@@ -86,7 +86,7 @@ type Scheduler struct {
 	starting map[string]string
 	waiting  map[string]hold
 	// lost is each project's last start that failed without a session, by the
-	// project's name.
+	// project's name, until a pass sees a session for its ticket.
 	lost map[string]StartFailure
 	// down are the agents that couldn't run when last tried.
 	down map[string]hold
@@ -145,6 +145,7 @@ func (s *Scheduler) Pass(ctx context.Context, current func() []config.Project) e
 	if in.sessions, err = s.Store.ActiveSessions(ctx); err != nil {
 		return err
 	}
+	s.forgetLost(in.sessions)
 	if in.taken, err = s.Store.TakenTickets(ctx); err != nil {
 		return err
 	}
@@ -250,6 +251,18 @@ func (s *Scheduler) readLogin(ctx context.Context) (string, error) {
 	return login, nil
 }
 
+// forgetLost drops the lost starts whose tickets have one of sessions: the
+// developer dispatched them since. Archiving or removing that session later
+// doesn't bring the old failure back.
+func (s *Scheduler) forgetLost(sessions []store.Session) {
+	have := goneTickets(sessions, nil)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	maps.DeleteFunc(s.lost, func(_ string, f StartFailure) bool {
+		return have[foldTicket(f.Ticket.Repo, f.Ticket.Number)]
+	})
+}
+
 // holds are the workflows that start nothing at now, since a start is under
 // way or one just failed, and the agents not to try at now.
 func (s *Scheduler) holds(now time.Time) (held, down map[string]bool) {
@@ -332,10 +345,8 @@ func (s *Scheduler) ended(req DispatchRequest, out Dispatched, err error) {
 	defer s.mu.Unlock()
 	delete(s.starting, workflow)
 	retry := hold{until: s.now().Add(SchedulerRetry), why: failure}
-	var check *agentCheckError
-	var unavailable *AgentUnavailableError
 	switch {
-	case errors.As(err, &check), errors.As(err, &unavailable):
+	case AgentCantRun(err):
 		s.down[agent] = retry
 		return
 	case errors.Is(err, ErrHasSession), errors.Is(err, ErrTaken):
@@ -350,6 +361,15 @@ func (s *Scheduler) ended(req DispatchRequest, out Dispatched, err error) {
 		}
 	}
 	delete(s.down, agent)
+}
+
+// AgentCantRun reports whether a start failed with err because its agent can't
+// run or couldn't be checked. That uses up no ticket, and the workflow tries
+// again every SchedulerRetry.
+func AgentCantRun(err error) bool {
+	var check *agentCheckError
+	var unavailable *AgentUnavailableError
+	return errors.As(err, &check) || errors.As(err, &unavailable)
 }
 
 // scheduleFacts is all that nextStarts decides from.

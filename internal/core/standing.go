@@ -27,6 +27,7 @@ type SchedulerState struct {
 	Waiting map[string]StartFailure
 	// Lost is each project's last start that failed without a session, by the
 	// project's name. No row shows it, and its ticket may not be taken again.
+	// It goes once its ticket has a session.
 	Lost map[string]StartFailure
 }
 
