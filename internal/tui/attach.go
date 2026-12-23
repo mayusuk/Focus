@@ -254,6 +254,7 @@ func (v *ProjectView) receiveJump(m *Model, msg jumpFound) tea.Cmd {
 // the peek panel open; a session in a ticket group opens its group. b and
 // focus open both land on a session this way.
 func (v *ProjectView) OpenSession(m *Model, s store.Session) tea.Cmd {
+	v.openLater = nil
 	return v.openRow(m, s.Project, sessionKey(s.ID))
 }
 

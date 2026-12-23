@@ -44,9 +44,9 @@ func TestJumpWithOutsideSessions(t *testing.T) {
 		p.keys("b")
 		waitJump(p, v, "api", "a-ask")
 		p.keys("b")
-		lands(Project, "session:outside:claude/first", "in iTerm2 (ttys000)")
+		lands(Project, "session:outside:claude:first", "in iTerm2 (ttys000)")
 		p.keys("b")
-		lands(Projects, "session:outside:codex/second", "in iTerm2 (ttys001)")
+		lands(Projects, "session:outside:codex:second", "in iTerm2 (ttys001)")
 	}
 
 	if _, err := st.UpdateSession(ctx, "a-ask", func(s *store.Session) error {
@@ -56,7 +56,7 @@ func TestJumpWithOutsideSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.keys("b")
-	lands(Project, "session:outside:claude/first", "in iTerm2 (ttys000)")
+	lands(Project, "session:outside:claude:first", "in iTerm2 (ttys000)")
 	for agent, id := range map[string]string{"claude": "first", "codex": "second"} {
 		if err := st.DeleteOutside(ctx, agent, id); err != nil {
 			t.Fatal(err)

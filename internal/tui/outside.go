@@ -56,13 +56,8 @@ func (r outsideRow) Text() string { return r.row.Text() }
 // Render implements Row.
 func (r outsideRow) Render(width int, selected bool) string { return r.row.Render(width, selected) }
 
-// outsideID names an outside session as an ID of a session, which none of
-// Focus's own can have.
-func outsideID(o store.OutsideSession) string {
-	return outsideOrigin + ":" + o.Agent + "/" + o.AgentSessionID
-}
-
-func outsideKey(o store.OutsideSession) string { return sessionKey(outsideID(o)) }
+// outsideKey is the key of o's row, by the ID that notifications name it with.
+func outsideKey(o store.OutsideSession) string { return sessionKey(o.ID()) }
 
 // sameProcess reports whether a and b are sessions of one agent process, as
 // before and after /clear.
@@ -74,7 +69,7 @@ func sameProcess(a, b store.OutsideSession) bool {
 // ticket is the one it is linked to, nil when it isn't cached.
 func outsideData(projects []config.Project, o store.OutsideSession, ticket *store.Ticket) sessionData {
 	sd := sessionData{ticket: ticket, session: store.Session{
-		ID: outsideID(o), Project: o.Project, Repo: oneLine(outsideRepo(projects, o)), Branch: oneLine(o.Branch),
+		ID: o.ID(), Project: o.Project, Repo: oneLine(outsideRepo(projects, o)), Branch: oneLine(o.Branch),
 		Agent: o.Agent, Origin: outsideOrigin, State: o.State, Reason: o.Reason, Summary: o.Summary,
 		TicketRepo: o.TicketRepo, TicketNumber: o.TicketNumber,
 		Created: o.Created, Updated: o.Updated, StateSince: o.StateSince,
@@ -382,10 +377,18 @@ func (v *ProjectView) Shown(m *Model) {
 }
 
 // OpenOutside moves to outside session o with its panel open: in its project,
-// or under Other sessions on the Projects view. b lands on one this way.
+// or under Other sessions on the Projects view. b and focus open both land on
+// one this way.
 func (v *ProjectView) OpenOutside(m *Model, o store.OutsideSession) tea.Cmd {
+	v.openLater = nil
 	project := o.Project
 	if project == "" {
+		if v.cfg == nil && v.cfgErr == nil {
+			// Only the config tells which project it is in, and Focus is still
+			// reading it, as when a click started Focus: openHeld goes on.
+			v.openLater = &o
+			return nil
+		}
 		// Focus may not have assigned a new one yet.
 		project = core.OutsideProject(v.projects(), o)
 	}
@@ -398,6 +401,16 @@ func (v *ProjectView) OpenOutside(m *Model, o store.OutsideSession) tea.Cmd {
 		return nil
 	}
 	return pv.openOther(m, o)
+}
+
+// openHeld opens the outside session that OpenOutside held back until the
+// config was read.
+func (v *ProjectView) openHeld(m *Model) tea.Cmd {
+	if v.openLater == nil {
+		return nil
+	}
+	m.leaveInput()
+	return v.OpenOutside(m, *v.openLater)
 }
 
 // The list of tickets to link an outside session to (US8.3, FR-037).

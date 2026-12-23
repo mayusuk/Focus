@@ -171,7 +171,7 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **While Focus is open it also notifies about a wait whose hook was killed** before it could, as for its own sessions.
     - **Waits from before the update stay quiet** (migration 14).
     - **A click on a session that has ended opens Focus, which says so,** also when Focus was closed, and when the agent was killed and its row is still there. For a session of Focus's own that was removed, a closed Focus stays closed.
-    - **Until `tui-outside`, a click says in the status line where the session runs,** since no view lists it yet. `answer` in `internal/tui/open.go` is where that task connects the selection.
+    - **A click on a session that still runs opens it in Focus,** in its project or under Other sessions. `tui-outside` connected this, since no view listed these sessions before it (decision 28).
 28. **Showing outside sessions (`tui-outside`).** These came up while building `internal/tui/outside.go`.
     - **A session with no ticket shows its summary where the ticket would be,** and one under Other sessions its folder. At 80 columns there is no room for both an empty ticket column and the summary.
     - **The mark for the developer's own checkout is `!`,** in the row and before the panel's line that explains it.
@@ -182,7 +182,8 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **`D` refuses on an outside row** and says where it runs, until `outside-diff`.
     - **`b` goes through Focus's own Blocked sessions first, then the outside ones, the longest waiting first in each,** and starts again after the last.
     - **After `/clear` the selection and the open panel stay on the session,** since it is the same agent in the same tab. A session that moves to another project or out of all of them closes the panel, and the message says where it went, not that it ended. This also holds when a new config takes in the repo of the session selected under Other sessions.
-    - **A notification selects its session through `OpenOutside`,** which `outside-notify` is to call with the session its notification names.
+    - **A click on a notification opens its session as `b` does,** with the panel open: `answer` in `internal/tui/open.go` calls `OpenOutside`. When the click starts Focus and the session has no project yet, it opens once the config is read, since only the config tells which project it is in.
+    - **An outside row's key is made of the session's ID** as decision 27 has it, so a notification and a row name a session the same way.
 
 ## Left out
 

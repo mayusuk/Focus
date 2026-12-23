@@ -127,12 +127,12 @@ func (r *router) jump() {
 }
 
 const (
-	askKey    = "session:outside:claude/ask"
-	permKey   = "session:outside:codex/perm"
-	workKey   = "session:outside:claude/work"
-	linkedKey = "session:outside:claude/linked"
-	otherKey  = "session:outside:claude/other"
-	noGitKey  = "session:outside:codex/nogit"
+	askKey    = "session:outside:claude:ask"
+	permKey   = "session:outside:codex:perm"
+	workKey   = "session:outside:claude:work"
+	linkedKey = "session:outside:claude:linked"
+	otherKey  = "session:outside:claude:other"
+	noGitKey  = "session:outside:codex:nogit"
 )
 
 // TestOutsideGolden snapshots a project with Unlinked sessions, one linked and
@@ -343,9 +343,9 @@ func TestOutsidePeek(t *testing.T) {
 		permKey:                        {"Blocked: permission <1m · Codex", "answer it there.", "Wants to use Bash", "make test", "Its latest message:", "I'll run the tests."},
 		workKey:                        {"Working · Claude Code", "It runs in iTerm2 (ttys003), in /src/api-docs.", "Writes the docs", "Now the last page."},
 		linkedKey:                      {"#3 Show the board's order", "Reading the board."},
-		"session:outside:claude/limit": {"Stopped by a usage limit.", "Resets at 3pm", "answer it there"},
-		"session:outside:claude/quiet": {"No message from it yet."},
-		"session:outside:claude/first": {"Stopped by a usage limit.", "Resets at 3pm", "Summary:", "Tidies the tests", "No message from it yet."},
+		"session:outside:claude:limit": {"Stopped by a usage limit.", "Resets at 3pm", "answer it there"},
+		"session:outside:claude:quiet": {"No message from it yet."},
+		"session:outside:claude:first": {"Stopped by a usage limit.", "Resets at 3pm", "Summary:", "Tidies the tests", "No message from it yet."},
 	} {
 		r.on(key)
 		got := ansi.Strip(r.project.peekAbove(200, 40))
@@ -415,7 +415,7 @@ func TestOutsideTextIsSafe(t *testing.T) {
 				r.m.GoTo(Projects)
 				r.load()
 			}
-			r.on("session:outside:claude/evil")
+			r.on("session:outside:claude:evil")
 			r.press("enter")
 			if project != "" {
 				r.press("r")
@@ -673,7 +673,7 @@ func TestOutsideEnds(t *testing.T) {
 	next.id = "next"
 	putOutside(t, st, next)
 	r.load()
-	if r.selectedKey() != "session:outside:claude/next" || !r.project.PeekOpen() || r.said() != "" {
+	if r.selectedKey() != "session:outside:claude:next" || !r.project.PeekOpen() || r.said() != "" {
 		t.Errorf("after /clear %s is selected, message %q", r.selectedKey(), r.said())
 	}
 
@@ -925,7 +925,7 @@ func TestJumpToOutside(t *testing.T) {
 		r.load()
 		for range 2 {
 			r.jump()
-			if want := "session:outside:claude/" + only.id; r.selectedKey() != want || !strings.Contains(stripped(r.m), "It runs in iTerm2") {
+			if want := "session:outside:claude:" + only.id; r.selectedKey() != want || !strings.Contains(stripped(r.m), "It runs in iTerm2") {
 				t.Errorf("b landed on %s, want %s with its panel", r.selectedKey(), want)
 			}
 		}

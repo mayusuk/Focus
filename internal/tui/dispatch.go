@@ -94,6 +94,7 @@ func (v *ProjectView) Receive(m *Model, msg tea.Msg) tea.Cmd {
 		return v.receivePeek(m, msg)
 	case configRead:
 		v.SetConfig(msg.cfg, msg.err)
+		return v.openHeld(m)
 	case agentChecked:
 		if v.picker != nil && v.picker.id == msg.picker {
 			v.picker.checks[msg.agent] = &agentCheck{status: msg.status, err: msg.err}

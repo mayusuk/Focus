@@ -135,6 +135,9 @@ type ProjectView struct {
 	// what became of the outside session that was selected, for Shown to say.
 	linker *linker
 	gone   string
+	// openLater is the outside session to open once the config is read, nil for
+	// none.
+	openLater *store.OutsideSession
 }
 
 // projectData is what Load reads from the store for one project.

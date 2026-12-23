@@ -341,7 +341,7 @@ func TestHelpGivesWay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.m.openSession(s)
+	r.m.Update(readDone{asked: []asked{{session: s.ID, found: &s}}})
 	if r.m.Overlay() != nil || r.project.picker != nil {
 		t.Errorf("overlay %v, picker %v; want both closed", r.m.Overlay(), r.project.picker)
 	}
