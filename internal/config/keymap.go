@@ -373,6 +373,10 @@ func parseStroke(s string) (string, error) {
 			if c := name[0]; len(name) != 1 || !(c >= 'a' && c <= 'z' || strings.IndexByte(`]\^_`, c) >= 0) {
 				return cannot(`with ctrl-, use a letter, ], \, ^ or _`)
 			}
+		} else if mods&alt != 0 && rest[0] >= 'A' && rest[0] <= 'Z' {
+			// Bubble Tea names Alt with one of these capitals by its letter and
+			// Shift. Any other capital keeps its own name.
+			name, mods = strings.ToLower(rest), mods|shift
 		}
 	}
 	prefix := ""

@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	uv "github.com/charmbracelet/ultraviolet"
 )
 
 // keymapDir is a data directory with the given keymap.toml.
@@ -98,6 +100,7 @@ func TestParseKey(t *testing.T) {
 		"shift-ctrl-up": "ctrl+shift+up", "alt-x": "alt+x", "alt--": "alt+-", "alt-enter": "alt+enter",
 		"Enter": "enter", "return": "enter", "escape": "esc", "space": "space", "PageDown": "pgdown", "F5": "f5",
 		"ctrl-w j": "ctrl+w j", "ctrl-alt-x": "ctrl+alt+x",
+		"alt-X": "alt+shift+x", "Alt+G": "alt+shift+g", "alt-É": "alt+É", "ctrl-alt-X": "ctrl+alt+x",
 	} {
 		if got, err := ParseKey(in); err != nil || got != want {
 			t.Errorf("ParseKey(%q) = %q, %v; want %q", in, got, err, want)
@@ -115,6 +118,34 @@ func TestParseKey(t *testing.T) {
 		var ke *KeyError
 		if !errors.As(err, &ke) || !strings.Contains(ke.Message, says) || ke.Fix == "" {
 			t.Errorf("ParseKey(%q) = %q, %v; want an error saying %q, with a fix", in, got, err, says)
+		}
+	}
+}
+
+// TestParseKeyMatchesTerminal: a key's name is the one its press gets, from the
+// bytes a terminal sends for it, or no press would ever match the binding.
+func TestParseKeyMatchesTerminal(t *testing.T) {
+	for key, bytes := range map[string]string{
+		"x": "x", "X": "X", "é": "é", "É": "É", "space": " ", "tab": "\t", "enter": "\r", "esc": "\x1b", "backspace": "\x7f",
+		"ctrl-w": "\x17", "ctrl-]": "\x1d", `ctrl-\`: "\x1c", "ctrl-^": "\x1e", "ctrl-_": "\x1f", "ctrl-space": "\x00",
+		"alt-x": "\x1bx", "alt-X": "\x1bX", "alt-A": "\x1bA", "alt-O": "\x1bO", "alt-P": "\x1bP", "alt-1": "\x1b1",
+		"alt--": "\x1b-", "alt-é": "\x1bé", "alt-É": "\x1bÉ", "alt-enter": "\x1b\r", "alt-space": "\x1b ",
+		"ctrl-alt-x": "\x1b\x18", "shift-tab": "\x1b[Z", "up": "\x1b[A", "ctrl-up": "\x1b[1;5A", "alt-up": "\x1b[1;3A", "f5": "\x1b[15~",
+	} {
+		got, err := ParseKey(key)
+		if err != nil {
+			t.Errorf("ParseKey(%q): %v", key, err)
+			continue
+		}
+		var d uv.EventDecoder
+		n, ev := d.Decode([]byte(bytes))
+		press, ok := ev.(uv.KeyPressEvent)
+		if !ok || n != len(bytes) {
+			t.Errorf("%q is decoded as %#v from %d bytes, want one key press", bytes, ev, n)
+			continue
+		}
+		if press.String() != got {
+			t.Errorf("ParseKey(%q) = %q, but its press is %q", key, got, press.String())
 		}
 	}
 }
