@@ -192,6 +192,10 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **On a branch with no commits every file is new,** compared with nothing.
     - **After `/clear` the diff goes on with the same agent's new session.**
     - **A session that has ended opens files writable,** whatever state it was in, since no agent is left to race.
+30. **The end-to-end tests (`phase-4-acceptance`).** These came up while building `test/e2e/`.
+    - **SC-006 now compares each file's content and the commit,** not only the branch, `git status` and the names of the files. A test whose own agent or editor works in a checkout says exactly what that changed, and any other change fails it.
+    - **In the SC-008 test every key pressed is in the hint line at that moment, but for the Enter that sends a typed line.** No hint names that one. Whether a first-time user misses it is a question for the release check, which looks at it.
+    - **"Never" is proved by a later event:** someone else's ticket by the header saying that none of the developer's is left, an agent with no terminal by the next one showing alone, and a closed Focus by the next ticket starting only once Focus is open again.
 
 ## Left out
 
