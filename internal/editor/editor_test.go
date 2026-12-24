@@ -9,7 +9,51 @@ import (
 	"testing"
 )
 
+// onPath makes PATH one folder, which holds only programs called names.
+func onPath(t *testing.T, names ...string) {
+	t.Helper()
+	dir := t.TempDir()
+	for _, n := range names {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir)
+}
+
+// TestDefault: with no editor named, Focus takes Neovim, or else what the Mac
+// has, so that a fresh one can edit its config (J0).
+func TestDefault(t *testing.T) {
+	for _, tc := range []struct {
+		installed []string
+		want      string
+	}{
+		{[]string{"nvim", "vim", "vi"}, "nvim"},
+		{[]string{"vi", "vim"}, "vim"},
+		{[]string{"vi", "nano"}, "vi"},
+		{[]string{"nano"}, "nvim"},
+		{nil, "nvim"},
+	} {
+		onPath(t, tc.installed...)
+		if got := Default(); got != tc.want {
+			t.Errorf("with %q installed: Default() = %q, want %q", tc.installed, got, tc.want)
+		}
+		if got := Resolve("", func(string) string { return "" }); got != tc.want {
+			t.Errorf("with %q installed: Resolve = %q, want %q", tc.installed, got, tc.want)
+		}
+		if got := New("").Argv("/x", 0, false)[0]; got != tc.want {
+			t.Errorf("with %q installed: an empty command runs %q, want %q", tc.installed, got, tc.want)
+		}
+	}
+	// One the developer names is taken as it is, installed or not.
+	onPath(t, "vim")
+	if got := Resolve("nvim", nil); got != "nvim" {
+		t.Errorf("Resolve(nvim) = %q, want the config's editor", got)
+	}
+}
+
 func TestResolve(t *testing.T) {
+	onPath(t, "nvim")
 	env := func(editor string) func(string) string {
 		return func(k string) string {
 			if k == "EDITOR" {

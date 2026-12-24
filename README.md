@@ -44,7 +44,7 @@ Focus runs Claude Code and Codex on GitHub issues, on macOS, and notifies you wh
    - Codex, 0.124 or later: `npm install -g @openai/codex`, then `codex login`. Before 0.164 its hooks don't tell Focus about a usage limit or an expired login, nor, before 0.150, about an interrupted turn, and `focus doctor` warns about it.
 3. Run `focus doctor`. It checks git, tmux, the GitHub CLI login, Claude Code, Codex, terminal-notifier and the terminal a notification opens Focus in, and says how to fix what's missing. One of the two agents is enough. macOS may ask whether your terminal may control iTerm2 or Terminal: allow it, so that Focus can bring its window to the front. `focus doctor --notify` also posts a test notification and asks whether it appeared.
 4. Run `focus hooks install`. For each agent you have, it shows the change to its settings (`~/.claude/settings.json`, and `~/.codex/hooks.json` for Codex) and asks before it adds Focus's hooks beside your own. Codex then asks once to trust them: open Codex, run `/hooks` and trust Focus's entries. `focus hooks remove` takes them out.
-5. Add a project. Run `focus` and press `e` on the Projects view to open `config.toml` in your editor (or edit it yourself: it lives in `~/Library/Application Support/Focus/`, or in `$FOCUS_HOME` when that is set). Add a block like this, then save and quit:
+5. Add a project. Run `focus` and press `e` on the Projects view to open `config.toml` in your editor (`$EDITOR`, or else `nvim` or `vim`, whichever is installed; or edit it yourself: it lives in `~/Library/Application Support/Focus/`, or in `$FOCUS_HOME` when that is set). Add a block like this, then save and quit:
 
    ```toml
    [[project]]

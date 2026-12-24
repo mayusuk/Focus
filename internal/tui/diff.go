@@ -78,7 +78,7 @@ type DiffOptions struct {
 	// (core.Dispatcher's SendFailedCheck); nil when this Focus can't.
 	SendFailedCheck func(ctx context.Context, id, check string) (store.Session, error)
 	// Editor is the developer's editor command, for e; $EDITOR's, or else
-	// Neovim, when it is nil or gives none.
+	// editor.Default, when it is nil or gives none.
 	Editor func() string
 	// Now is the clock, for a stale diff's age; time.Now when nil.
 	Now func() time.Time

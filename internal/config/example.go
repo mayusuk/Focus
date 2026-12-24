@@ -18,7 +18,7 @@ const Example = `# Focus's configuration. Each [[project]] is one project: its r
 # [defaults]
 # agent  = "claude"   # or "codex"
 # model  = "opus"     # for this agent only; leave out for its own default
-# editor = "nvim"     # else $EDITOR, else nvim
+# editor = "nvim"     # else $EDITOR, else nvim, or vim without it
 #
 # [[project]]
 # name    = "my-app"

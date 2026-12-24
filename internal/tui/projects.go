@@ -564,7 +564,7 @@ func (v *ProjectsView) editConfig(m *Model) tea.Cmd {
 }
 
 // editor is the config's editor, which falls back to $EDITOR and then
-// nvim, or those two when the config doesn't load.
+// editor.Default, or those two when the config doesn't load.
 func (v *ProjectsView) editor() editor.Editor {
 	configured := ""
 	if v.cfg != nil {

@@ -1063,6 +1063,11 @@ func TestEnsureConfig(t *testing.T) {
 }
 
 func TestEditorChoice(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "nvim"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
 	env := func(k string) string {
 		if k == "EDITOR" {
 			return "vim"
@@ -1080,6 +1085,13 @@ func TestEditorChoice(t *testing.T) {
 	v = NewProjectsView(ProjectsOptions{Dir: t.TempDir(), Getenv: func(string) string { return "" }})
 	if got := v.editorName(); got != "nvim" {
 		t.Errorf("with nothing set: %q, want nvim", got)
+	}
+	// On a Mac without Neovim, e opens the vim it comes with.
+	if err := os.Rename(filepath.Join(bin, "nvim"), filepath.Join(bin, "vim")); err != nil {
+		t.Fatal(err)
+	}
+	if got := v.editorName(); got != "vim" {
+		t.Errorf("with nothing set and no nvim: %q, want vim", got)
 	}
 }
 
