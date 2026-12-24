@@ -79,7 +79,7 @@ Tick each when the steps named beside it went as written.
 4. Say: "Start Focus, and let it add what it needs to both agents." They run `focus`. The Projects view says what is missing, and which key adds the hooks. **It asks about each agent before it changes that agent's settings.** After the answer for Codex it says to trust the hooks in Codex's `/hooks` screen. Record whether they found the key and understood the questions.
 5. Say: "Add the repository in `~/code/focus-sample` as a project." The view names the config file, shows a block to copy, and says which key opens the file in which editor. Once they save and quit, the project shows with its counts, without a restart.
 
-   Leave `$EDITOR` as the Mac has it. When it isn't set, Focus opens `nvim`, which a fresh Mac doesn't have: record what they saw and did. If they are stuck, have them quit Focus, run `export EDITOR=vim` and start it again.
+   Leave `$EDITOR` as the Mac has it. When it isn't set, Focus opens `nvim`, or without it the `vim` that macOS comes with: on a fresh Mac the view should say `vim`, and `e` should open it.
 6. **SC-008.** From here they use only what the screen shows. In a window of about 80 by 24, say: "Have an agent do the ticket about the CONTRIBUTING file. Give it what it asks for, until it has written the file."
 
    | # | What should happen | By the hints alone |
@@ -90,7 +90,7 @@ Tick each when the steps named beside it went as written.
    | 4 | They read the question in full, and answer it | [ ] |
    | 5 | The row shows **Blocked: permission**. They read the command, and approve it | [ ] |
 
-   Look closely at three places: moving the selection, which the hint line leaves out on a ticket when it is short of room; sending the answer, where nothing says Enter; and whether they find `?`. For a first-time user who knows vim the first two may be no guess at all. If the agent never asks for permission, its settings allow the command: have them reply "Now run `curl -sI https://example.org`", or note that no permission came up.
+   Look closely at three places: moving the selection, which the hint line leaves out on a ticket when it is short of room; sending the answer, where the line they type on ends with `Enter send  Esc cancel`; and whether they find `?`. For a first-time user who knows vim the first may be no guess at all. If the agent never asks for permission, its settings allow the command: have them reply "Now run `curl -sI https://example.org`", or note that no permission came up.
 7. Ask what they would have liked to see, and add it to the table of guesses.
 
 ## 2. Edit from the diff (US7)
@@ -131,7 +131,15 @@ Step 1 already dispatched A on the other Mac. If its pull request is open, close
 
 Do 3.1 to 3.4 in iTerm2 with Claude Code and in Terminal.app with Codex, then 3.4 again with the two swapped. Start Focus in one tab, open `sample`, and use other tabs of the same terminal for the agents.
 
-1. **It shows, and asks.** In another tab, `cd ~/code/focus-sample` and start `claude` (or `codex`). Nothing shows yet: a session appears at its **first prompt**. Give it one: "Add a line about colours to the README, don't commit, then ask me which colour I like." In Focus:
+**In every new tab, Focus's and the agents', first run:**
+
+```sh
+export FOCUS_HOME=~/focus-release-check
+```
+
+Focus's hooks run inside the agent and find Focus's folder by this variable. In a tab without it they look in `~/Library/Application Support/Focus/`: the session then shows in your everyday Focus, or nowhere, with no error. Check with `echo $FOCUS_HOME` before you start an agent.
+
+1. **It shows, and asks.** In another tab, with `FOCUS_HOME` set, `cd ~/code/focus-sample` and start `claude` (or `codex`). Nothing shows yet: a session appears at its **first prompt**. Give it one: "Add a line about colours to the README, don't commit, then ask me which colour I like." In Focus:
 
    | # | What should happen | Claude Code | Codex |
    | --- | --- | --- | --- |
@@ -145,16 +153,17 @@ Do 3.1 to 3.4 in iTerm2 with Claude Code and in Terminal.app with Codex, then 3.
    | 8 | Leave the agent (`/exit`, or Ctrl-D): the row goes, and B is back in the backlog | [ ] | [ ] |
 
    Take the line about colours out again with `git restore README.md`.
-2. **Elsewhere, and killed.** Start an agent in a folder that is in no project, such as `~`, and give it a prompt. It shows under **Other sessions** on the Projects view. Close its tab: within about 10 seconds it is gone.
-3. **No terminal.** Run an agent as a background job of an editor or a script would, cut off from the tab's terminal. It answers in the tab, and Focus never shows it:
+2. **Elsewhere, and killed.** In a tab with `FOCUS_HOME` set, start an agent in a folder that is in no project, such as `~`, and give it a prompt. It shows under **Other sessions** on the Projects view. Close its tab: within about 10 seconds it is gone.
+3. **No terminal.** Run an agent as a background job of an editor or a script would, cut off from the tab's terminal. It answers in the tab, and Focus never shows it. Without `FOCUS_HOME` that would prove nothing, so set it here too:
 
    ```sh
+   export FOCUS_HOME=~/focus-release-check
    cd ~/code/focus-sample
    python3 -c 'import os; os.fork() or (os.setsid(), os.execvp("claude", ["claude", "-p", "Count to 50, then say hello"]))'
    ```
 
    Do the same with `["codex", "exec", "Count to 50, then say hello"]`.
-4. **Quiet in front.** Leave Focus running in a window of its own, behind the others, and prompt each agent with "Wait five seconds, then ask me a question."
+4. **Quiet in front.** Leave Focus running in a window of its own, behind the others, and prompt each agent, started in a tab with `FOCUS_HOME` set, with "Wait five seconds, then ask me a question."
 
    | The agent asks while | iTerm2 | Terminal.app |
    | --- | --- | --- |
@@ -164,7 +173,7 @@ Do 3.1 to 3.4 in iTerm2 with Claude Code and in Terminal.app with Codex, then 3.
    | A click on it opens Focus at that session | [ ] | [ ] |
 
    macOS may ask whether a terminal may control iTerm2 or Terminal: allow it, and record it. With Focus closed, the notification may name the folder rather than the project.
-5. **A normal hour** (decision 7 of [the plan](../plans/phase-4-could-stories-and-release/plan.md#outside-sessions)). Work for an hour as you always do, with agents in tabs of your own and Focus running. Then fill this in:
+5. **A normal hour** (decision 7 of [the plan](../plans/phase-4-could-stories-and-release/plan.md#outside-sessions)). Work for an hour as you always do, with agents in tabs of your own, `FOCUS_HOME` set in each, and Focus running. Then fill this in:
 
    | | Count or answer |
    | --- | --- |
