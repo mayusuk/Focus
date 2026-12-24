@@ -379,6 +379,77 @@ func TestOutsideDiffFollows(t *testing.T) {
 	}
 }
 
+// TestOutsideDiffRepoMade: a repository made in the session's folder since its
+// last turn shows its diff, and doesn't count as a move, neither before the
+// store has it nor after. Work in another folder still does.
+func TestOutsideDiffRepoMade(t *testing.T) {
+	f := newOutsideGit(t)
+	notes := filepath.Join(f.dir, "notes")
+	writeFile(t, filepath.Join(notes, "a.txt"), "a\n")
+	s := outsider{id: "o", pid: 1, status: working, folder: notes}
+	f.begin(s, DiffOptions{})
+	f.git(notes, "init", "-q", "--initial-branch=main")
+
+	const head = "Your checkout · main ! " + OwnChangesText +
+		" Compared with nothing: the branch has no commits yet, so every file is new."
+	for _, key := range []string{"D", "R"} {
+		f.key(key)
+		if got := f.files(); !slices.Equal(got, []string{"a.txt"}) {
+			t.Errorf("after %s the files are %q", key, got)
+		}
+		if got := f.head(); got != head {
+			t.Errorf("after %s the header is\n%q, want\n%q", key, got, head)
+		}
+	}
+
+	// The turn ends, and the store takes in the repository.
+	s.worktree, s.checkout, s.branch = notes, notes, "main"
+	putOutside(t, f.st, s)
+	f.p.waitFor(5*time.Second, "the repository in the store", func(*Model) bool { return f.dv.out.o.WorktreePath == notes })
+	if got := f.head(); got != head {
+		t.Errorf("after the turn the header is\n%q, want\n%q", got, head)
+	}
+
+	s.folder, s.worktree, s.checkout = f.dev, f.dev, f.dev
+	putOutside(t, f.st, s)
+	f.p.waitFor(5*time.Second, "the session in the checkout", func(*Model) bool { return f.dv.out.o.WorktreePath == f.dev })
+	if got, want := f.head(), head+" It now works in ~/dev: R shows the changes there."; got != want {
+		t.Errorf("once it moved the header is\n%q, want\n%q", got, want)
+	}
+}
+
+// TestOutsideMoved: the session counts as moved only when its stored place is
+// another than the one the diff was read in, and has changed since.
+func TestOutsideMoved(t *testing.T) {
+	inGit := func(folder, worktree string) store.OutsideSession {
+		return store.OutsideSession{Folder: folder, WorktreePath: worktree}
+	}
+	for _, tc := range []struct {
+		name string
+		// then is the session as stored when the diff was read in worktree at,
+		// and now as stored since.
+		then, now store.OutsideSession
+		at        string
+		want      bool
+	}{
+		{"nothing read yet", inGit("/w", "/w"), inGit("/x", "/x"), "", false},
+		{"same place", inGit("/w", "/w"), inGit("/w", "/w"), "/w", false},
+		{"another folder of the worktree", inGit("/w", "/w"), inGit("/w/sub", "/w"), "/w", false},
+		{"another worktree", inGit("/w", "/w"), inGit("/x", "/x"), "/w", true},
+		{"a folder outside git", inGit("/w", "/w"), inGit("/x", ""), "/w", true},
+		{"repository made", inGit("/n", ""), inGit("/n", ""), "/n", false},
+		{"repository made, then stored", inGit("/n", ""), inGit("/n", "/n"), "/n", false},
+		{"repository made, then another folder outside git", inGit("/n", ""), inGit("/x", ""), "/n", true},
+		{"git can't be read there", inGit("/w", "/w"), store.OutsideSession{Folder: "/x", PlaceUnread: true}, "/w", false},
+	} {
+		out := outsideShown{o: tc.now, read: outsideRead{place: workspace.Place{Worktree: tc.at},
+			worktree: tc.then.WorktreePath, folder: tc.then.Folder}}
+		if got := out.moved(); got != tc.want {
+			t.Errorf("%s: moved is %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 // TestOutsideDiffKeys: w and S say why they do nothing, and their hints don't
 // show. On the Projects view D shows the diff of one of the Other sessions, and
 // checks again on a project, as :doctor does anywhere.

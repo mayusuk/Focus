@@ -53,6 +53,19 @@ type outsideRead struct {
 	place    workspace.Place
 	at       core.Isolation
 	compared workspace.Compared
+	// worktree and folder are where the session worked then as the store had it,
+	// which place can be ahead of, as when a repository was made since the
+	// session's last turn.
+	worktree, folder string
+}
+
+// moved reports whether the session works elsewhere than where the diff was
+// read: its stored place is another one, and has changed since. One that only
+// catches up with what git said then hasn't moved.
+func (out *outsideShown) moved() bool {
+	o, read := out.o, out.read
+	return read.place.Worktree != "" && !o.PlaceUnread && o.WorktreePath != read.place.Worktree &&
+		(o.WorktreePath != read.worktree || o.Folder != read.folder)
 }
 
 // OpenOutside shows outside session o's diff on top of the current view.
@@ -159,8 +172,9 @@ func readOutside(src DiffSource, o store.OutsideSession, projects []config.Proje
 	if place.Worktree == "" {
 		return nil, outsideRead{at: core.NotInGit}, errNotInGit
 	}
+	read := outsideRead{place: place, worktree: o.WorktreePath, folder: o.Folder}
 	o.PlaceUnread, o.WorktreePath, o.CheckoutPath, o.Branch = false, place.Worktree, place.Checkout, place.Branch
-	read := outsideRead{place: place, at: core.OutsideIsolation(projects, o)}
+	read.at = core.OutsideIsolation(projects, o)
 	d, compared, err := src.OutsideDiff(place, core.OutsideBase(projects, o))
 	read.compared = compared
 	return d, read, err
@@ -213,10 +227,10 @@ func (v *DiffView) outsideHeader(width int) []string {
 		}
 	}
 	note := ""
-	switch place := out.read.place; {
+	switch {
 	case out.ended:
 		note = v.text(EndedText)
-	case place.Worktree != "" && !out.o.PlaceUnread && out.o.WorktreePath != place.Worktree:
+	case out.moved():
 		note = v.text(MovedText, oneLine(core.ShortPath(orDefault(out.o.WorktreePath, out.o.Folder))))
 	}
 	if note != "" {
