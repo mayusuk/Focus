@@ -95,6 +95,8 @@ func TestWorkflowStarts(t *testing.T) {
 // stays free. The next ticket starts once Focus is open again.
 func TestNoWorkflowStartsWithFocusClosed(t *testing.T) {
 	w := newAutoStart(t)
+	w.script("shop", "api", 2, "prompt", "wait", "commit", "push", "ask Pushed it.",
+		"wait", "commit", "push", "ask Pushed more.", "wait")
 	u := w.startFocus()
 	u.waitStatus("ship started #2 in shop")
 	first := w.session("api", 2)
@@ -103,9 +105,20 @@ func TestNoWorkflowStartsWithFocusClosed(t *testing.T) {
 
 	w.typeInPane(first, "Go on.")
 	st := w.openStore()
-	w.wait(waitDeadline, "Ready for review with Focus closed", func() bool {
-		return started(t, st)[2].State == core.StateName(rules.ReadyForReview)
-	})
+	var ready time.Time
+	readyAgain := func() bool {
+		s := started(t, st)[2]
+		if s.State != core.StateName(rules.ReadyForReview) || !s.StateSince.After(ready) {
+			return false
+		}
+		ready = s.StateSince
+		return true
+	}
+	w.wait(waitDeadline, "Ready for review with Focus closed", readyAgain)
+	// The slot is free. A whole turn more, with a commit and a push, gives a
+	// start that shouldn't come the time to show.
+	w.typeInPane(first, "And the rest.")
+	w.wait(waitDeadline, "Ready for review again with Focus closed", readyAgain)
 
 	// Focus being open again is what starts #1, so its session is younger.
 	opened := time.Now()
