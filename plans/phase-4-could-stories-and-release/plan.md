@@ -179,11 +179,19 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **The Projects view has a second pane only while it peeks at one of the Other sessions.** Enter opens and closes it. On a project there is nothing to peek at, so the pane goes. The panel always opens beside the list, which has the focus: a focus or zoom from the last time doesn't come back.
     - **The list of tickets is an overlay with a section of its own in the keymap, `[link]`.** `link-cancel` must keep a key there, as `picker-cancel` does in the picker.
     - **The list has every open ticket of the project, also one that has a session.** Two sessions can work on one ticket.
-    - **`D` refuses on an outside row** and says where it runs, until `outside-diff`.
+    - **`D` refused on an outside row** until `outside-diff` (decision 29).
     - **`b` goes through Focus's own Blocked sessions first, then the outside ones, the longest waiting first in each,** and starts again after the last.
     - **After `/clear` the selection and the open panel stay on the session,** since it is the same agent in the same tab. A session that moves to another project or out of all of them closes the panel, and the message says where it went, not that it ended. This also holds when a new config takes in the repo of the session selected under Other sessions.
     - **A click on a notification opens its session as `b` does,** with the panel open: `answer` in `internal/tui/open.go` calls `OpenOutside`. When the click starts Focus and the session has no project yet, it opens once the config is read, since only the config tells which project it is in.
     - **An outside row's key is made of the session's ID** as decision 27 has it, so a notification and a row name a session the same way.
+29. **The diff of an outside session (`outside-diff`).** These came up while building `internal/workspace/outside.go` and `internal/tui/diffoutside.go`.
+    - **On the Projects view `D` shows the diff of one of the Other sessions,** and checks again on any other row, as before. The hint line says which. With the cursor on one of the Other sessions, `:doctor` still checks again. In `keymap.toml` the key goes with `doctor` there.
+    - **Where the session works is read from git each time the diff is,** not taken from the session's last turn: the branch may have changed since, or a repository been made.
+    - **The diff stays on the folder it was read in** when the session moves to another. The header then says where the session works, and `R` goes there.
+    - **It shows only uncommitted changes, and says why,** also when the configured base branch isn't in the repo, when the base branch itself is checked out and origin doesn't have it, and when the two branches share no commit. For Focus's own sessions a missing base branch stays an error.
+    - **On a branch with no commits every file is new,** compared with nothing.
+    - **After `/clear` the diff goes on with the same agent's new session.**
+    - **A session that has ended opens files writable,** whatever state it was in, since no agent is left to race.
 
 ## Left out
 
