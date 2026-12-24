@@ -25,9 +25,9 @@ func (u *focusTUI) follow(key, does string) {
 // TestSC008FirstUseByTheHints is SC-008 as far as a test can take it: in a
 // terminal of 80×24, with one project, a ticket is dispatched, its question
 // answered and its permission approved, and every key pressed is one the hint
-// line shows at that moment with what it does. The one exception is Enter,
-// which sends a typed line, as everywhere. Whether a person sees it too is the
-// owner's check on a fresh Mac (docs/release-check-phase-4.md).
+// line shows at that moment with what it does, the Enter that sends the answer
+// included. Whether a person sees them too is the owner's check on a fresh Mac
+// (docs/release-check-phase-4.md).
 func TestSC008FirstUseByTheHints(t *testing.T) {
 	const question = "Which index should I use?"
 	w := newWorld(t, projectSpec{name: "shop", repos: []repoSpec{{name: "api", tickets: []ticketSpec{
@@ -50,7 +50,8 @@ func TestSC008FirstUseByTheHints(t *testing.T) {
 	u.waitPanel("Which index should")
 	u.follow("r", "reply")
 	u.waitText("reply to #7:")
-	u.answer("The first one.")
+	u.typeText("The first one.")
+	u.follow("enter", "send")
 	w.waitPane(id, "prompt: The first one.", 1)
 
 	u.waitText("› ", "Blocked: permission", "#7 Add")

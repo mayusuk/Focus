@@ -442,6 +442,7 @@ func (v *ProjectView) reply(m *Model) tea.Cmd {
 	}
 	return m.StartInput(Prompt{
 		Label: prompt,
+		Enter: "send",
 		OnSubmit: func(m *Model, text string) tea.Cmd {
 			if strings.TrimSpace(text) == "" {
 				m.Inform("Nothing sent: the text is empty")
@@ -494,6 +495,7 @@ func (v *ProjectView) deny(m *Model) tea.Cmd {
 	what := fmt.Sprintf("%s for %s", orDefault(oneLine(h.Tool), "the request"), label(r.sd.session))
 	return m.StartInput(Prompt{
 		Label: "Deny " + what + ". Note (optional): ",
+		Enter: "deny",
 		OnSubmit: func(m *Model, note string) tea.Cmd {
 			return v.steer("Denied "+what, "Couldn't deny "+what, func(ctx context.Context, s Steer) (store.Session, error) {
 				return s.Deny(ctx, h.RequestID, strings.TrimSpace(note))

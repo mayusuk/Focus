@@ -61,6 +61,7 @@ func (v *ProjectView) resume(m *Model) tea.Cmd {
 	}
 	return m.StartInput(Prompt{
 		Label: fmt.Sprintf(ResumeQuestion, name),
+		Enter: "resume",
 		OnSubmit: func(m *Model, text string) tea.Cmd {
 			if strings.TrimSpace(text) == "" {
 				text = ""
