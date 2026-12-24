@@ -418,8 +418,66 @@ func TestOutsideDiffRepoMade(t *testing.T) {
 	}
 }
 
+// TestOutsideDiffLeavesNoGit: once a session whose folder wasn't in git works in
+// a repository, the view no longer says that its folder isn't in one, still
+// names the folder it read, and points to R, which shows the diff.
+func TestOutsideDiffLeavesNoGit(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// enter puts the session, stored in notes, in a repository.
+		enter func(f *outsideGit, notes string, s *outsider)
+		note  string
+		files []string
+	}{
+		{"moves into a repository", func(f *outsideGit, _ string, s *outsider) {
+			writeFile(f.t, filepath.Join(f.dev, "mine.go"), "package main\n")
+			s.folder, s.worktree, s.checkout, s.branch = f.dev, f.dev, f.dev, "main"
+		}, "It now works in ~/dev: R shows the changes there.", []string{"mine.go"}},
+		{"a repository is made in its folder", func(f *outsideGit, notes string, s *outsider) {
+			f.git(notes, "init", "-q", "--initial-branch=main")
+			s.worktree, s.checkout, s.branch = notes, notes, "main"
+		}, byDefault(Diff, RepoMadeText), []string{"a.txt"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newOutsideGit(t)
+			notes := filepath.Join(f.dir, "notes")
+			writeFile(t, filepath.Join(notes, "a.txt"), "a\n")
+			s := outsider{id: "o", pid: 1, status: working, folder: notes}
+			f.begin(s, DiffOptions{})
+			says := func(when, head, label string) {
+				t.Helper()
+				if got := f.head(); got != head {
+					t.Errorf("%s the header is\n%q, want\n%q", when, got, head)
+				}
+				f.p.look(func(*Model) {
+					rows := f.dv.files.Rows()
+					if n, ok := rows[0].(NoteRow); !ok || n.Label != label {
+						t.Errorf("%s the file list has %v, want the note %q", when, rows, label)
+					}
+				})
+			}
+			f.key("D")
+			says("outside git", "Folder · ~/notes", NoGitText)
+
+			tc.enter(f, notes, &s)
+			putOutside(t, f.st, s)
+			f.p.waitFor(5*time.Second, "the repository in the store", func(*Model) bool { return f.dv.out.o.WorktreePath == s.worktree })
+			says("in a repository", "Folder · ~/notes "+tc.note, WasNoGitText)
+
+			f.key("R")
+			if got := f.files(); !slices.Equal(got, tc.files) {
+				t.Errorf("after R the files are %q, want %q", got, tc.files)
+			}
+			if got := f.head(); !strings.HasPrefix(got, "Your checkout · main ! ") || strings.Contains(got, tc.note) {
+				t.Errorf("after R the header is %q", got)
+			}
+		})
+	}
+}
+
 // TestOutsideMoved: the session counts as moved only when its stored place is
-// another than the one the diff was read in, and has changed since.
+// another than the one the diff was read in, and has changed since. A
+// repository made in a folder read outside git is told apart from a move.
 func TestOutsideMoved(t *testing.T) {
 	inGit := func(folder, worktree string) store.OutsideSession {
 		return store.OutsideSession{Folder: folder, WorktreePath: worktree}
@@ -428,24 +486,32 @@ func TestOutsideMoved(t *testing.T) {
 		name string
 		// then is the session as stored when the diff was read in worktree at,
 		// and now as stored since.
-		then, now store.OutsideSession
-		at        string
-		want      bool
+		then, now   store.OutsideSession
+		at          string
+		moved, made bool
 	}{
-		{"nothing read yet", inGit("/w", "/w"), inGit("/x", "/x"), "", false},
-		{"same place", inGit("/w", "/w"), inGit("/w", "/w"), "/w", false},
-		{"another folder of the worktree", inGit("/w", "/w"), inGit("/w/sub", "/w"), "/w", false},
-		{"another worktree", inGit("/w", "/w"), inGit("/x", "/x"), "/w", true},
-		{"a folder outside git", inGit("/w", "/w"), inGit("/x", ""), "/w", true},
-		{"repository made", inGit("/n", ""), inGit("/n", ""), "/n", false},
-		{"repository made, then stored", inGit("/n", ""), inGit("/n", "/n"), "/n", false},
-		{"repository made, then another folder outside git", inGit("/n", ""), inGit("/x", ""), "/n", true},
-		{"git can't be read there", inGit("/w", "/w"), store.OutsideSession{Folder: "/x", PlaceUnread: true}, "/w", false},
+		{"nothing read yet", store.OutsideSession{}, inGit("/x", "/x"), "", false, false},
+		{"same place", inGit("/w", "/w"), inGit("/w", "/w"), "/w", false, false},
+		{"another folder of the worktree", inGit("/w", "/w"), inGit("/w/sub", "/w"), "/w", false, false},
+		{"another worktree", inGit("/w", "/w"), inGit("/x", "/x"), "/w", true, false},
+		{"a folder outside git", inGit("/w", "/w"), inGit("/x", ""), "/w", true, false},
+		{"repository made", inGit("/n", ""), inGit("/n", ""), "/n", false, false},
+		{"repository made, then stored", inGit("/n", ""), inGit("/n", "/n"), "/n", false, false},
+		{"repository made, then another folder outside git", inGit("/n", ""), inGit("/x", ""), "/n", true, false},
+		{"git can't be read there", inGit("/w", "/w"), store.OutsideSession{Folder: "/x", PlaceUnread: true}, "/w", false, false},
+		{"still outside git", inGit("/n", ""), inGit("/n", ""), "", false, false},
+		{"from outside git into a repository", inGit("/n", ""), inGit("/w/sub", "/w"), "", true, false},
+		{"from outside git to another folder outside it", inGit("/n", ""), inGit("/x", ""), "", true, false},
+		{"from outside git to where git can't be read", inGit("/n", ""), store.OutsideSession{Folder: "/x", PlaceUnread: true}, "", true, false},
+		{"git can't be read in the folder any more", inGit("/n", ""), store.OutsideSession{Folder: "/n", PlaceUnread: true}, "", false, false},
+		{"read outside git, then in a repository", inGit("/n", ""), inGit("/n", "/n"), "", false, true},
+		{"repository gone, not stored yet", inGit("/w", "/w"), inGit("/w", "/w"), "", false, false},
+		{"repository gone, then stored", inGit("/w", "/w"), inGit("/w", ""), "", false, false},
 	} {
 		out := outsideShown{o: tc.now, read: outsideRead{place: workspace.Place{Worktree: tc.at},
 			worktree: tc.then.WorktreePath, folder: tc.then.Folder}}
-		if got := out.moved(); got != tc.want {
-			t.Errorf("%s: moved is %v, want %v", tc.name, got, tc.want)
+		if moved, made := out.moved(), out.repoMade(); moved != tc.moved || made != tc.made {
+			t.Errorf("%s: moved is %v and repoMade %v, want %v and %v", tc.name, moved, made, tc.moved, tc.made)
 		}
 	}
 }

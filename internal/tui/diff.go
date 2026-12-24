@@ -892,7 +892,7 @@ func (v *DiffView) setFileRows(mode diffMode, ds *diffState) {
 	var rows []Row
 	switch {
 	case ds.d == nil && errors.Is(ds.err, errNotInGit):
-		rows = []Row{NoteRow{ID: "note:files", Label: NoGitText}}
+		rows = []Row{NoteRow{ID: "note:files", Label: v.out.noGitText()}}
 	case ds.d == nil && ds.err != nil:
 		rows = []Row{NoteRow{ID: "note:files", Label: v.text("Couldn't read the %s: %v. {refresh-diff} tries again.", what, ds.err)}}
 	case ds.d == nil:

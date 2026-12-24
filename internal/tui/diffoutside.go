@@ -28,6 +28,10 @@ const (
 	MovedText = "It now works in %s: {refresh-diff} shows the changes there."
 	// NoGitText stands for the diff of a session outside git.
 	NoGitText = "This session's folder isn't in a git repository, so it has no diff."
+	// WasNoGitText takes its place once that may no longer be so.
+	WasNoGitText = "The folder wasn't in a git repository when Focus read it, so there is no diff to show."
+	// RepoMadeText heads it once the same folder is in a repository.
+	RepoMadeText = "Its folder is in a git repository now: {refresh-diff} shows the changes there."
 	// NoPRSideText is what w says on an outside session.
 	NoPRSideText = "Focus doesn't look up the pull request of a session it didn't start, so there is only this diff"
 	// NoSendText is what S says on one.
@@ -42,8 +46,8 @@ type outsideShown struct {
 	// o is the session as last read, and ended says that it has ended since.
 	o     store.OutsideSession
 	ended bool
-	// read is where the diff shown was read, and what it is compared with; its
-	// place is zero until one has been.
+	// read is where the diff shown was read, and what it is compared with.
+	// Until one has been it has only at, as the store has it.
 	read outsideRead
 }
 
@@ -55,17 +59,43 @@ type outsideRead struct {
 	compared workspace.Compared
 	// worktree and folder are where the session worked then as the store had it,
 	// which place can be ahead of, as when a repository was made since the
-	// session's last turn.
+	// session's last turn. Both are empty until a read got that far.
 	worktree, folder string
 }
 
+// done reports whether git has been read, also when it found no repository.
+func (r outsideRead) done() bool { return r.worktree != "" || r.folder != "" }
+
+// noRepo reports whether git was read and the folder wasn't in a repository.
+func (r outsideRead) noRepo() bool { return r.done() && r.place.Worktree == "" }
+
 // moved reports whether the session works elsewhere than where the diff was
 // read: its stored place is another one, and has changed since. One that only
-// catches up with what git said then hasn't moved.
+// catches up with what git said then hasn't moved. Outside git there is only the
+// folder to go by.
 func (out *outsideShown) moved() bool {
 	o, read := out.o, out.read
+	if read.noRepo() {
+		return o.Folder != read.folder
+	}
 	return read.place.Worktree != "" && !o.PlaceUnread && o.WorktreePath != read.place.Worktree &&
 		(o.WorktreePath != read.worktree || o.Folder != read.folder)
+}
+
+// repoMade reports whether the folder that was read outside git is in a
+// repository now, as the store has it.
+func (out *outsideShown) repoMade() bool {
+	o, read := out.o, out.read
+	return read.noRepo() && !o.PlaceUnread && o.Folder == read.folder &&
+		o.WorktreePath != "" && o.WorktreePath != read.worktree
+}
+
+// noGitText stands for the diff of a session whose folder wasn't in git.
+func (out *outsideShown) noGitText() string {
+	if out.moved() || out.repoMade() {
+		return WasNoGitText
+	}
+	return NoGitText
 }
 
 // OpenOutside shows outside session o's diff on top of the current view.
@@ -169,10 +199,11 @@ func readOutside(src DiffSource, o store.OutsideSession, projects []config.Proje
 	if err != nil {
 		return nil, outsideRead{}, err
 	}
-	if place.Worktree == "" {
-		return nil, outsideRead{at: core.NotInGit}, errNotInGit
-	}
 	read := outsideRead{place: place, worktree: o.WorktreePath, folder: o.Folder}
+	if place.Worktree == "" {
+		read.at = core.NotInGit
+		return nil, read, errNotInGit
+	}
 	o.PlaceUnread, o.WorktreePath, o.CheckoutPath, o.Branch = false, place.Worktree, place.Checkout, place.Branch
 	read.at = core.OutsideIsolation(projects, o)
 	d, compared, err := src.OutsideDiff(place, core.OutsideBase(projects, o))
@@ -200,7 +231,7 @@ func (v *DiffView) outsideLabel() string {
 	what := "Worktree"
 	switch read.at {
 	case core.NotInGit:
-		return "Folder · " + oneLine(core.ShortPath(o.Folder))
+		return "Folder · " + oneLine(core.ShortPath(orDefault(read.folder, o.Folder)))
 	case core.InCheckout:
 		what = "Your checkout"
 	}
@@ -232,6 +263,8 @@ func (v *DiffView) outsideHeader(width int) []string {
 		note = v.text(EndedText)
 	case out.moved():
 		note = v.text(MovedText, oneLine(core.ShortPath(orDefault(out.o.WorktreePath, out.o.Folder))))
+	case out.repoMade():
+		note = v.text(RepoMadeText)
 	}
 	if note != "" {
 		for _, l := range wrapItem("", note, width) {

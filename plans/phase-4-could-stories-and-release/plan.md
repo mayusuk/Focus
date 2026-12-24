@@ -187,7 +187,7 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
 29. **The diff of an outside session (`outside-diff`).** These came up while building `internal/workspace/outside.go` and `internal/tui/diffoutside.go`.
     - **On the Projects view `D` shows the diff of one of the Other sessions,** and checks again on any other row, as before. The hint line and help say which. With the cursor on one of the Other sessions, `:doctor` still checks again. In `keymap.toml` the key goes with `doctor` there.
     - **Where the session works is read from git each time the diff is,** not taken from the session's last turn: the branch may have changed since, or a repository been made.
-    - **The diff stays on the folder it was read in** when the session moves to another. The header then says where the session works, and `R` goes there. A repository made in the session's folder is no move.
+    - **The diff stays on the folder it was read in** when the session moves to another. The header then says where the session works, and `R` goes there. A repository made in the session's folder is no move. If the folder wasn't in git when it was read, the header still names that folder, and points to `R` once the session works in another folder or the folder is in a repository.
     - **It shows only uncommitted changes, and says why,** also when the configured base branch isn't in the repo, when the base branch itself is checked out and origin doesn't have it, and when the two branches share no commit. For Focus's own sessions a missing base branch stays an error.
     - **On a branch with no commits every file is new,** compared with nothing.
     - **After `/clear` the diff goes on with the same agent's new session.**
