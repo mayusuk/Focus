@@ -67,6 +67,7 @@ Claude Code and Codex sessions you start in your own terminal show in Focus too,
 - **In a project's repo,** a session shows under Unlinked, between the project's sessions and its backlog. `L` links it to one of the project's open tickets: it then shows among the sessions, and the ticket leaves the backlog. `L` again changes the link, and "No ticket" removes it.
 - **Anywhere else,** it shows under Other sessions, below the projects.
 - **`!` marks one that works in your own checkout,** beside your own changes, rather than in a worktree.
+- **`D` shows its diff,** and `e` there opens a file, as for Focus's own sessions. In your own checkout the diff has your own changes too, and says so. It says what it is compared with: the base branch from the config, or under Other sessions the one `origin/HEAD` names. Without either, only uncommitted changes show. Focus doesn't look up its pull request.
 - `b` reaches the ones that wait on you, after Focus's own sessions. A session leaves the list when it ends, and its ticket returns to the backlog.
 
 ### Build from source

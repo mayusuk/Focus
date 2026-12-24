@@ -25,9 +25,12 @@ const placeTimeout = time.Second
 // Place finds where in git dir is, from local files only. A folder outside
 // git, or inside a git folder rather than a worktree, is a zero Place and no
 // error.
-func (g *Git) Place(dir string) (Place, error) {
+func (g *Git) Place(dir string) (Place, error) { return g.place(dir, placeTimeout) }
+
+// place is Place with timeout for each git call.
+func (g *Git) place(dir string, timeout time.Duration) (Place, error) {
 	// All in one call where it can be: starting git is most of what this costs.
-	out, err := g.run(dir, placeTimeout, "rev-parse", "--show-toplevel", "--git-dir", "--git-common-dir",
+	out, err := g.run(dir, timeout, "rev-parse", "--show-toplevel", "--git-dir", "--git-common-dir",
 		"--symbolic-full-name", "HEAD")
 	var ge *gitError
 	if errors.As(err, &ge) && (strings.Contains(ge.stderr, "not a git repository") ||
@@ -42,7 +45,7 @@ func (g *Git) Place(dir string) (Place, error) {
 	case err != nil && ge.exitCode() == 128 && len(ls) >= 3 && filepath.IsAbs(ls[0]):
 		// On a branch with no commit, HEAD names nothing yet; its name is
 		// there all the same.
-		name, err := g.run(dir, placeTimeout, "symbolic-ref", "--quiet", "HEAD")
+		name, err := g.run(dir, timeout, "symbolic-ref", "--quiet", "HEAD")
 		if err != nil {
 			return Place{}, err
 		}
@@ -59,7 +62,7 @@ func (g *Git) Place(dir string) (Place, error) {
 	}
 	if !sameFolder(absolute(dir, ls[1]), absolute(dir, ls[2])) {
 		// A linked worktree: git lists the main one first.
-		list, err := g.run(dir, placeTimeout, "worktree", "list", "--porcelain")
+		list, err := g.run(dir, timeout, "worktree", "list", "--porcelain")
 		if err != nil {
 			return Place{}, err
 		}

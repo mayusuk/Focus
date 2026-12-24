@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/mayusuk/focus/internal/diff"
 )
@@ -37,18 +38,23 @@ func (g *Git) Diff(w Worktree) (*diff.UnifiedDiff, error) {
 	if err != nil {
 		return nil, err
 	}
+	return g.diffFrom(w.Path, "--merge-base", base)
+}
+
+// diffFrom is the diff of the worktree at dir, untracked files included, from
+// the commit or tree that the git diff arguments from name.
+func (g *Git) diffFrom(dir string, from ...string) (*diff.UnifiedDiff, error) {
 	tmp, err := os.MkdirTemp("", "focus-diff-")
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(tmp)
 	index := filepath.Join(tmp, "index")
-	if err := g.untrackedIndex(w.Path, index); err != nil {
+	if err := g.untrackedIndex(dir, index); err != nil {
 		return nil, err
 	}
-	args := append([]string{"diff", "--merge-base", base}, diffFlags...)
-	args = append(args, "-M", "--")
-	raw, err := g.runWith(w.Path, 0, []string{"GIT_INDEX_FILE=" + index}, nil, args...)
+	args := slices.Concat([]string{"diff"}, from, diffFlags, []string{"-M", "--"})
+	raw, err := g.runWith(dir, 0, []string{"GIT_INDEX_FILE=" + index}, nil, args...)
 	if err != nil {
 		return nil, err
 	}

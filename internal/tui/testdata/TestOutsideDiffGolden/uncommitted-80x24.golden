@@ -1,0 +1,24 @@
+╭────────────────────────╮╭────────────────────────────────────────────────────╮
+│ Files  3 files · +6 −6 ││ Hunks │ Checks  internal/store/store.go            │
+│ › M …re/store.go +3 −4 ││ Your checkout · main                               │
+│   A …/changes.go +3 −0 ││ ! It works in your own checkout, so this shows     │
+│   D old.txt      +0 −2 ││   your own changes too.                            │
+│                        ││ Compared with the last commit, so only uncommitted │
+│                        ││ changes show: the repo has no origin/HEAD to say   │
+│                        ││ which branch is its base.                          │
+│                        ││                                                    │
+│                        ││ › @@ -10,6 +10,7 @@ func Open(path string) (*Stor… │
+│                        ││   10 10      db, err := sql.Open("sqlite", path)   │
+│                        ││   11 11      if err != nil {                       │
+│                        ││   12    -        return nil, err                   │
+│                        ││      12 +        return nil, fmt.Errorf("store: o… │
+│                        ││   13 13      }                                     │
+│                        ││      14 +    db.SetMaxOpenConns(1)                 │
+│                        ││   14 15      return &Store{db: db}, nil            │
+│                        ││   15 16  }                                         │
+│                        ││   @@ -40,6 +41,4 @@ func (s *Store) Close() error… │
+│                        ││   40 41      return s.db.Close()                   │
+│                        ││   41 42  }                                         │
+╰────────────────────────╯╰────────────────────────────────────────────────────╯
+Enter open file  j down  k up  ] next hunk  [ previous hunk  ? help
+ NORMAL  Projects › api › Diff                              Blocked 1 · Review 0

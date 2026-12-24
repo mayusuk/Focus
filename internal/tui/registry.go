@@ -81,6 +81,10 @@ type Action struct {
 	// HintNow, when set, gives the key hint for what the key does right now,
 	// or empty for Hint.
 	HintNow func() string
+	// KeyNow, when set, names the action that the keys run right now in this
+	// one's place, or is empty for this one. The command line still runs this
+	// one.
+	KeyNow func() string
 	// Run does the action. It runs on the UI goroutine and may change the
 	// model; anything slow goes in the command it returns.
 	Run func(m *Model) tea.Cmd

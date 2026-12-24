@@ -26,5 +26,5 @@
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-Enter peek  b next blocked  j down  k up  e edit config  D check again  / search  : command  q quit  ? help
+Enter peek  b next blocked  D diff  j down  k up  e edit config  / search  : command  q quit  ? help
  NORMAL  Projects                                                                                                                                                                   Blocked 3 · Review 0

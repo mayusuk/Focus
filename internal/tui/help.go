@@ -69,7 +69,8 @@ func (m *Model) closeHelp() tea.Cmd {
 	return nil
 }
 
-// helpRows are the keys of help's scope, in groups.
+// helpRows are the keys of help's scope, in groups, each beside the action it
+// runs on the row selected there.
 func (m *Model) helpRows(h *help) []Row {
 	var own, every []helpRow
 	for _, a := range m.reg.Actions() {

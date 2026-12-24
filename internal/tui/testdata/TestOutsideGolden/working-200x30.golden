@@ -26,5 +26,5 @@
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
-Enter peek  L link to a ticket  b next blocked  f filter backlog  R refresh backlog  Tab next page  j down  k up  / search  z zoom  Esc back  : command  ? help
+Enter peek  L link to a ticket  b next blocked  D diff  f filter backlog  R refresh backlog  Tab next page  j down  k up  / search  z zoom  Esc back  : command  ? help
  NORMAL  Projects › api                                                                                                                                                             Blocked 3 · Review 0

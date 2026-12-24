@@ -143,8 +143,6 @@ func outsideRefusal(action string, o store.OutsideSession) string {
 		return where + ": answer it there"
 	case "attach":
 		return where + ": go to it there"
-	case "diff":
-		return "Focus doesn't show the diff of a session it didn't start. " + where
 	}
 	if what := map[string]string{
 		"stop": "stop it", "resume": "resume it", "mark-done": "mark it done", "archive": "archive it", "remove": "remove it",

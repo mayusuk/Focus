@@ -340,6 +340,13 @@ func linkByKey(u *focusTUI) {
 	}
 	u.waitText("Unlinked (1)")
 	u.find("Tidy the readme")
+	// Its diff, in the developer's own checkout, which SC-006's test then finds
+	// as it was.
+	u.press("D")
+	u.waitText("Your checkout")
+	u.waitText("your own changes too")
+	u.press("q")
+	u.waitText("Unlinked (1)")
 	u.press("L")
 	u.waitText("Link the Claude Code session to a ticket")
 	u.press("esc")

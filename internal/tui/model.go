@@ -558,6 +558,11 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	switch {
 	case a != nil:
 		m.pending = nil
+		if a.KeyNow != nil {
+			if now, ok := m.reg.Action(a.KeyNow()); ok {
+				a = now
+			}
+		}
 		if m.keyAction != nil {
 			m.keyAction(a.Name)
 		}

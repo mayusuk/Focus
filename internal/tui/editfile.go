@@ -265,6 +265,12 @@ func (v *DiffView) sessionNow(m *Model) (store.Session, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
 	defer cancel()
+	if v.out != nil {
+		now := *v.out
+		var err error
+		now.o, now.ended, err = outsideNow(ctx, st, now.o)
+		return now.session(v.SessionID()), err
+	}
 	return st.GetSession(ctx, v.SessionID())
 }
 
