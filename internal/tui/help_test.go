@@ -150,6 +150,36 @@ func TestHelpGroups(t *testing.T) {
 	}
 }
 
+// TestHelpKeyNow: on the Projects view help gives D to the action it runs on
+// the row selected: diff on one of the Other sessions, and doctor on a project.
+func TestHelpKeyNow(t *testing.T) {
+	r, _ := outsideRouter(t, nil, otherOutside)
+	r.m.GoTo(Projects)
+	r.load()
+	for _, tc := range []struct {
+		on           string
+		diff, doctor string
+	}{
+		{otherKey, "D", ":doctor"},
+		{"", ":diff", "D"},
+	} {
+		if tc.on != "" {
+			r.on(tc.on)
+		} else {
+			r.press("g", "g")
+		}
+		r.press("?")
+		got := map[string]string{}
+		for _, row := range helpRowsOf(r.openedHelp()) {
+			got[row.name] = row.keys
+		}
+		if got["diff"] != tc.diff || got["doctor"] != tc.doctor {
+			t.Errorf("on %q help has %q for diff and %q for doctor, want %q and %q", tc.on, got["diff"], got["doctor"], tc.diff, tc.doctor)
+		}
+		r.press("?")
+	}
+}
+
 // TestHelpAttachedKey: the detach key is the config's, and stays the last good
 // one while the config is broken, as for an attach.
 func TestHelpAttachedKey(t *testing.T) {
@@ -341,7 +371,7 @@ func TestHelpGivesWay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.m.openSession(s)
+	r.m.Update(readDone{asked: []asked{{session: s.ID, found: &s}}})
 	if r.m.Overlay() != nil || r.project.picker != nil {
 		t.Errorf("overlay %v, picker %v; want both closed", r.m.Overlay(), r.project.picker)
 	}
@@ -418,6 +448,9 @@ func TestMotionsInEveryList(t *testing.T) {
 	for _, id := range m.order {
 		m.GoTo(id)
 		for i, p := range m.views[id].Panes() {
+			if p.hidden() {
+				continue // the Projects view's panel, which has no list to move in
+			}
 			for j, pg := range p.Pages {
 				if pg.List == nil {
 					t.Errorf("the %s page has no list", pg.Title)

@@ -33,7 +33,7 @@ func mapped(t *testing.T, text string) *Model {
 		NewProjectView(ProjectOptions{}), NewDiffView(DiffOptions{}))})
 }
 
-var allScopes = []ViewID{Projects, Project, Diff, Picker, Help}
+var allScopes = []ViewID{Projects, Project, Diff, Picker, Link, Help}
 
 // bound lists every key of every action, scope by scope.
 func bound(r *Registry) []string {
@@ -149,7 +149,7 @@ func TestKeymapReadmeExample(t *testing.T) {
 // included, a key of its own through the file, first all at once and then
 // one at a time, and checks that this key and no other reaches it.
 func TestKeymapMovesEveryAction(t *testing.T) {
-	sections := map[ViewID]string{global: "global", Projects: "projects", Project: "project", Diff: "diff", Picker: "picker", Help: "help"}
+	sections := map[ViewID]string{global: "global", Projects: "projects", Project: "project", Diff: "diff", Picker: "picker", Link: "link", Help: "help"}
 	check := func(m *Model, a *Action, key string) {
 		t.Helper()
 		requireNoProblems(t, m)
@@ -219,6 +219,8 @@ func TestKeymapRules(t *testing.T) {
 		{"shorter key once the longer moves", "[project]\n\"g\" = \"diff\"\n\"t\" = \"top\"\n", 2, map[string]string{"project g": "diff", "project t": "top"}},
 		{"picker", "[picker]\n\"ctrl-c\" = \"picker-start\"\n\"q\" = \"picker-cancel\"\n", 2,
 			map[string]string{"picker ctrl+c": "picker-start", "picker q": "picker-cancel", "picker esc": "", "picker enter": ""}},
+		{"link list", "[link]\n\"x\" = \"link-cancel\"\n\"space\" = \"link-choose\"\n\"n\" = \"down\"\n", 4,
+			map[string]string{"link x": "link-cancel", "link esc": "", "link space": "link-choose", "link enter": "", "link n": "down", "link j": "", "help j": "down"}},
 		{"help elsewhere", "[global]\n\"f1\" = \"help\"\n[help]\n", 1, map[string]string{"project f1": "help", "project ?": "", "help ?": "help"}},
 		{"help closes with its own key alone", "[help]\n\"q\" = \"\"\n\"esc\" = \"\"\n\"ctrl-c\" = \"\"\n", 1,
 			map[string]string{"help q": "", "help esc": "", "help ctrl+c": "", "help ?": "help"}},
@@ -272,6 +274,7 @@ func TestKeymapProblems(t *testing.T) {
 		{"off in help, moved in every view", "[global]\n\";\" = \"command-line\"\n[help]\n\":\" = \"\"\n",
 			[]string{`[help] ":": "command-line" is left with no key in the help`}},
 		{"nothing cancels the picker", "[picker]\n\"esc\" = \"\"\n\"ctrl-c\" = \"\"\n", []string{`[picker] "esc": "picker-cancel" is left with no key in the picker`}},
+		{"nothing cancels the link list", "[link]\n\"esc\" = \"\"\n\"ctrl-c\" = \"\"\n", []string{`[link] "esc": "link-cancel" is left with no key in the link list`}},
 		{"nothing closes help", "[help]\n\"q\" = \"\"\n\"esc\" = \"\"\n\"ctrl-c\" = \"\"\n\"?\" = \"\"\n",
 			[]string{`[help] "?": "help" is left with no key in the help`}},
 		{"not TOML", "[project\n", []string{"not valid TOML"}},

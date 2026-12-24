@@ -37,6 +37,12 @@ type View interface {
 	Show(data any)
 }
 
+// ShownView is a view with something to say once it has shown what Load
+// returned, such as that the session selected has ended.
+type ShownView interface {
+	Shown(m *Model)
+}
+
 // Starter is a view with work to start when the TUI starts, such as the
 // Projects view's first check of the tools and the config. Model.Init runs
 // it.
@@ -90,6 +96,9 @@ type Pane struct {
 	Pages []*Page
 	// Weight is the pane's share of the view's width; zero counts as one.
 	Weight int
+	// Hidden leaves the pane out of the layout while it returns true, as a panel
+	// that is closed; nil always shows it. A view's first pane always shows.
+	Hidden func() bool
 	page   int
 }
 
@@ -115,7 +124,26 @@ func (p *Pane) Turn(delta int) {
 	}
 }
 
-func (p *Pane) weight() int { return max(p.Weight, 1) }
+func (p *Pane) hidden() bool { return p.Hidden != nil && p.Hidden() }
+
+// weight is the pane's share of the width, none while it is hidden.
+func (p *Pane) weight() int {
+	if p.hidden() {
+		return 0
+	}
+	return max(p.Weight, 1)
+}
+
+// shownPanes is how many of panes aren't hidden.
+func shownPanes(panes []*Pane) int {
+	n := 0
+	for _, p := range panes {
+		if !p.hidden() {
+			n++
+		}
+	}
+	return n
+}
 
 // Page is one page of a pane: a list, or other content.
 type Page struct {
@@ -226,17 +254,20 @@ func (p *Pane) titles() string {
 	return strings.Join(titles, styles.muted.Render(" │ "))
 }
 
-// paneWidths splits width between panes by weight, the last pane taking
-// what rounding leaves.
+// paneWidths splits width between the panes shown by weight, the last of them
+// taking what rounding leaves. A hidden pane gets none.
 func paneWidths(panes []*Pane, width int) []int {
-	total := 0
-	for _, p := range panes {
+	total, last := 0, 0
+	for i, p := range panes {
 		total += p.weight()
+		if !p.hidden() {
+			last = i
+		}
 	}
 	out := make([]int, len(panes))
 	left := width
 	for i, p := range panes {
-		if i == len(panes)-1 {
+		if i == last {
 			out[i] = left
 			break
 		}

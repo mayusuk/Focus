@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -138,4 +139,33 @@ func (m *Model) fitHints(items []string) string {
 		out = append(out, ansi.Truncate(last, m.width, ""))
 	}
 	return strings.Join(out, strings.Repeat(" ", gap))
+}
+
+// renderListPanel draws an overlay that is a list, border and all: a title
+// with the place in the list, which says that there is more than shows, and
+// the list.
+func renderListPanel(title string, l *List, width, height int) string {
+	w := min(width, helpWidth)
+	inner := max(w-paneChromeW, 1)
+	at, n, lines := 0, 0, 0
+	for i, r := range l.Rows() {
+		lines += lipgloss.Height(r.Render(max(inner-2, 0), false))
+		if selectable(r) {
+			n++
+			if i <= l.Index() {
+				at = n
+			}
+		}
+	}
+	// The borders and the title take three lines.
+	listH := min(lines, max(height-3, 1))
+	place := fmt.Sprintf("%d/%d", at, n)
+	title = ansi.Truncate(title, max(inner-lipgloss.Width(place)-1, 0), "…")
+	gap := max(inner-lipgloss.Width(title)-lipgloss.Width(place), 1)
+	head := styles.pageOn.Render(title) + strings.Repeat(" ", gap) + styles.muted.Render(place)
+	body := strings.Split(l.Render(inner, listH), "\n")
+	for len(body) < listH {
+		body = append(body, "")
+	}
+	return styles.borderFocused.Width(w).Render(head + "\n" + strings.Join(body, "\n"))
 }

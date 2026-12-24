@@ -9,7 +9,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/mayusuk/focus/internal/core"
-	"github.com/mayusuk/focus/internal/rules"
 	"github.com/mayusuk/focus/internal/store"
 )
 
@@ -40,9 +39,11 @@ type asked struct {
 	err     error
 }
 
-// SessionOpener is a view that opens a session, as the Project view does.
+// SessionOpener is a view that opens a session, one started outside Focus
+// included, as the Project view does.
 type SessionOpener interface {
 	OpenSession(m *Model, s store.Session) tea.Cmd
+	OpenOutside(m *Model, o store.OutsideSession) tea.Cmd
 }
 
 // takeAsked claims what focus open asked, and looks up its session. A click
@@ -107,10 +108,7 @@ func (m *Model) answer(r readDone) tea.Cmd {
 		case a.agent != "" && a.outside == nil:
 			m.Fail(fmt.Sprintf("That %s session outside Focus has ended", oneLine(core.AgentLabel(a.agent))))
 		case a.outside != nil:
-			// No view lists the outside sessions yet, so this says where it runs,
-			// as b does.
-			m.Inform(outsideText(*a.outside))
-			m.msg.until = m.now().Add(NoticeFor)
+			cmds = append(cmds, m.openWith(func(v SessionOpener) tea.Cmd { return v.OpenOutside(m, *a.outside) }))
 		case a.found == nil:
 			// There is nowhere to go, so what the developer is doing stays.
 			m.Fail(fmt.Sprintf("Session %s no longer exists", oneLine(a.session)))
@@ -118,31 +116,27 @@ func (m *Model) answer(r readDone) tea.Cmd {
 			// It was put out of sight on purpose, so this only says where it is.
 			m.Fail(fmt.Sprintf("%s is archived: it is on the Archived page of %s", label(*a.found), oneLine(a.found.Project)))
 		default:
-			cmds = append(cmds, m.openSession(*a.found))
+			cmds = append(cmds, m.openWith(func(v SessionOpener) tea.Cmd { return v.OpenSession(m, *a.found) }))
 		}
 	}
 	return tea.Batch(cmds...)
 }
 
-// outsideText says that an outside session waits, or runs, and where.
-func outsideText(o store.OutsideSession) string {
-	does := "runs"
-	if o.State == core.StateName(rules.Blocked) {
-		does = "waits for you"
-	}
-	return fmt.Sprintf("%s %s %s", oneLine(core.AgentLabel(o.Agent)), does, core.OutsideWhere(o))
-}
-
-// openSession leaves Insert mode and any overlay as Esc would, and opens s
-// in the Project view.
-func (m *Model) openSession(s store.Session) tea.Cmd {
-	o, ok := m.views[Project].(SessionOpener)
+// openWith leaves Insert mode and any overlay as Esc would, and runs open with
+// the view that opens sessions.
+func (m *Model) openWith(open func(v SessionOpener) tea.Cmd) tea.Cmd {
+	v, ok := m.views[Project].(SessionOpener)
 	if !ok {
 		m.Fail("This Focus can't open sessions")
 		return nil
 	}
+	m.leaveInput()
+	return open(v)
+}
+
+// leaveInput drops the line being typed, any overlay and a key half pressed.
+func (m *Model) leaveInput() {
 	m.cancelInput()
 	m.closeOverlays()
 	m.pending = nil
-	return o.OpenSession(m, s)
 }

@@ -331,12 +331,19 @@ func (m *Model) GoTo(id ViewID) tea.Cmd {
 	return m.Open(id)
 }
 
-// FocusedPane returns the current view's focused pane.
-func (m *Model) FocusedPane() *Pane {
-	v := m.Current()
+// focused is the index of view v's focused pane: its first when the one that
+// had the focus is hidden.
+func (m *Model) focused(v View) int {
 	panes := v.Panes()
-	return panes[min(m.focus[v.ID()], len(panes)-1)]
+	i := min(m.focus[v.ID()], len(panes)-1)
+	if panes[i].hidden() {
+		return 0
+	}
+	return i
 }
+
+// FocusedPane returns the current view's focused pane.
+func (m *Model) FocusedPane() *Pane { return m.Current().Panes()[m.focused(m.Current())] }
 
 // FocusedList returns the list on the focused pane's page, nil when that
 // page has none. While an overlay is open it is the overlay's, if it is a
@@ -478,6 +485,9 @@ func (m *Model) applyRead(r readDone) tea.Cmd {
 			m.read = false
 		} else {
 			v.Show(r.data)
+			if s, ok := v.(ShownView); ok {
+				s.Shown(m)
+			}
 		}
 	}
 	m.announceMerged()
@@ -548,6 +558,11 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	switch {
 	case a != nil:
 		m.pending = nil
+		if a.KeyNow != nil {
+			if now, ok := m.reg.Action(a.KeyNow()); ok {
+				a = now
+			}
+		}
 		if m.keyAction != nil {
 			m.keyAction(a.Name)
 		}
@@ -708,7 +723,7 @@ func (m *Model) layout() []rect {
 	out := make([]rect, len(panes))
 	h := m.bodyHeight()
 	if m.zoom[v.ID()] {
-		out[min(m.focus[v.ID()], len(panes)-1)] = rect{w: m.width, h: h}
+		out[m.focused(v)] = rect{w: m.width, h: h}
 		return out
 	}
 	x := 0
@@ -807,13 +822,13 @@ func (m *Model) Render() string {
 func (m *Model) renderBody(height int) string {
 	v := m.Current()
 	panes := v.Panes()
-	focused := min(m.focus[v.ID()], len(panes)-1)
+	focused, several := m.focused(v), shownPanes(panes) > 1
 	var cols []string
 	for i, r := range m.layout() {
 		if r.w == 0 {
 			continue
 		}
-		cols = append(cols, panes[i].render(r.w, height, i == focused && len(panes) > 1))
+		cols = append(cols, panes[i].render(r.w, height, i == focused && several))
 	}
 	body := lipgloss.JoinHorizontal(lipgloss.Top, cols...)
 	if m.overlay != nil {

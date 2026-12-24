@@ -1,0 +1,24 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────╮
+│ Sessions │ Archived (0)                      ││ Peek                         │
+│   Working (1)                                ││ Enter peeks at the selected  │
+│   ◐ Working                  #3 Show the bo… ││ session: its latest output,  │
+│   Unlinked (3)                               ││ or the question or           │
+│ › ◆ Blocked: question <1m    ! Speeds up th… ││ permission it waits on.      │
+│     Asks: Shall I drop the old index?        ││                              │
+│   ◆ Blocked: permission <1m  Tries another … ││                              │
+│     Wants to use Bash: make test             ││                              │
+│   ◐ Working                  Writes the docs ││                              │
+│   Backlog (6)                                ││                              │
+│   ○ #12 Add the dispatch picker     acme/api ││                              │
+│   ○ #1 Fix the login redirect       acme/web ││                              │
+│   ○ #14 Rename the config key       acme/api ││                              │
+│   ○ #2 Handle a closed board        acme/api ││                              │
+│   ○ #4 Dark mode for the settings…  acme/web ││                              │
+│   ○ #21 Bump Go                     acme/api ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+Enter peek  L link to a ticket  b next blocked  D diff  f filter backlog  ? help
+ NORMAL  Projects › api                                     Blocked 3 · Review 0

@@ -234,6 +234,15 @@ func (g *Git) hasRemote(dir, name string) (bool, error) {
 // baseRef is the full ref a repo's worktrees start from and diff against:
 // origin/<base> when the repository has it, otherwise the local <base>.
 func (g *Git) baseRef(dir, base string) (string, error) {
+	ref, err := g.findBase(dir, base)
+	if err == nil && ref == "" {
+		err = fmt.Errorf("the base branch %q is neither on origin nor a local branch in %s", base, dir)
+	}
+	return ref, err
+}
+
+// findBase is baseRef, but empty with no error when the repository has neither.
+func (g *Git) findBase(dir, base string) (string, error) {
 	for _, ref := range []string{"refs/remotes/origin/" + base, "refs/heads/" + base} {
 		ok, err := g.refExists(dir, ref)
 		if err != nil {
@@ -243,5 +252,5 @@ func (g *Git) baseRef(dir, base string) (string, error) {
 			return ref, nil
 		}
 	}
-	return "", fmt.Errorf("the base branch %q is neither on origin nor a local branch in %s", base, dir)
+	return "", nil
 }

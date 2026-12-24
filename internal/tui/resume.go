@@ -47,7 +47,7 @@ type resumeDone struct {
 // then resumes it. Enter resumes, with the text as the prompt when there is
 // any, and Esc resumes nothing.
 func (v *ProjectView) resume(m *Model) tea.Cmd {
-	r, ok := v.target(m, "resume")
+	r, ok := v.target(m, "resume", "resume")
 	if !ok || v.refuse(m, "resume", r) || !v.canSteer(m) {
 		return nil
 	}

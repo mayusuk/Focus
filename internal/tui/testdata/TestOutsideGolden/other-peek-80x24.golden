@@ -1,0 +1,24 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────╮
+│ Projects                                     ││ Peek                         │
+│   api  2 repos                               ││ ◆ Blocked: question <1m · C… │
+│     Working 2 · Blocked 2 · Review 0 · Backl ││                              │
+│   Other sessions: Working 1 · Blocked 1      ││ It runs in iTerm2 (ttys005), │
+│ › ◆ Blocked: question <1m  ! ~/site          ││ in ~/site: answer it there.  │
+│     Asks: Which colour?                      ││ ! Not isolated: it works in  │
+│   ◐ Working                ~/notes           ││   your own checkout, beside  │
+│                                              ││   your own changes. Focus    │
+│                                              ││   never moves it.            │
+│                                              ││                              │
+│                                              ││ Asks:                        │
+│                                              ││ Which colour?                │
+│                                              ││                              │
+│                                              ││ Summary:                     │
+│                                              ││ Restyles the site            │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+Enter peek  b next blocked  D diff  j down  k up  Ctrl-W next pane  ? help
+ NORMAL  Projects                                           Blocked 3 · Review 0

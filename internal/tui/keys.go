@@ -32,11 +32,23 @@ func (k Keys) Label(v ViewID, name string) string {
 }
 
 // All is every key that runs the named action in view v, as hints show them,
-// or its command when no key reaches it there.
+// or its command when no key reaches it there. A key that runs another action
+// right now (Action.KeyNow) is that one's.
 func (k Keys) All(v ViewID, name string) string {
 	var labels []string
-	for _, key := range k.reg.KeysIn(v, name) {
-		labels = append(labels, KeyLabel(key))
+	for _, a := range k.reg.Actions() {
+		runs := a.Name
+		if a.KeyNow != nil {
+			if now, ok := k.reg.Action(a.KeyNow()); ok {
+				runs = now.Name
+			}
+		}
+		if runs != name {
+			continue
+		}
+		for _, key := range k.reg.KeysIn(v, a.Name) {
+			labels = append(labels, KeyLabel(key))
+		}
 	}
 	if len(labels) == 0 {
 		return ":" + name

@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
+│ Sessions │ Archived (0)                                                                                              ││ Peek                                                                         │
+│   Working (1)                                                                                                        ││ Enter peeks at the selected session: its latest output, or the question or   │
+│ › ◐ Working                  #3 Show the board's order    acme/api  Reads the board  board   Claude Code  outside    ││ permission it waits on.                                                      │
+│   Unlinked (3)                                                                                                       ││                                                                              │
+│   ◆ Blocked: question <1m    ! Speeds up the board query  a╭────────────────────────────────────────────────────────────────────────────╮                                                            │
+│     Asks: Shall I drop the old index?                      │ Link the Claude Code session to a ticket                               2/8 │                                                            │
+│   ◆ Blocked: permission <1m  Tries another parser         a│   No ticket                                                                │                                                            │
+│     Wants to use Bash: make test                           │ › ○ #3 Show the board's order           acme/api · feature · @dev1  linked │                                                            │
+│   ◐ Working                  Writes the docs              a│   ○ #12 Add the dispatch picker                                   acme/api │                                                            │
+│   Backlog (6)                                              │   ○ #1 Fix the login redirect                       acme/web · bug · @dev2 │                                                            │
+│   ○ #12 Add the dispatch picker                            │   ○ #14 Rename the config key                                     acme/api │                                                            │
+│   ○ #1 Fix the login redirect                              │   ○ #2 Handle a closed board              acme/api · bug, good first issue │                                                            │
+│   ○ #14 Rename the config key                              │   ○ #4 Dark mode for the settings page                            acme/web │                                                            │
+│   ○ #2 Handle a closed board                               │   ○ #21 Bump Go                                                   acme/api │                                                            │
+│   ○ #4 Dark mode for the settings page                     ╰────────────────────────────────────────────────────────────────────────────╯                                                            │
+│   ○ #21 Bump Go                                                                                             acme/api ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
+Enter link  Esc cancel  j/k move  / search  gg/G top/bottom  ? help
+ NORMAL  Projects › api                                                                                                                                                             Blocked 3 · Review 0

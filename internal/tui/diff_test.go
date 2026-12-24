@@ -141,6 +141,16 @@ func (f *fakeSource) Ahead(_ workspace.Worktree, prHead string) (bool, error) {
 	return f.ahead, f.aheadErr
 }
 
+// OutsidePlace has every folder in a worktree of its own.
+func (f *fakeSource) OutsidePlace(dir string) (workspace.Place, error) {
+	return workspace.Place{Worktree: dir, Checkout: "/src/api", Branch: "wip"}, nil
+}
+
+func (f *fakeSource) OutsideDiff(p workspace.Place, base string) (*diff.UnifiedDiff, workspace.Compared, error) {
+	d, err := f.Diff(workspace.Worktree{Path: p.Worktree, Branch: p.Branch, Repo: workspace.Repo{Path: p.Checkout, Base: base}})
+	return d, workspace.Compared{With: "origin/" + base, Fetched: true, Base: base}, err
+}
+
 func (f *fakeSource) set(fn func(f *fakeSource)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -96,9 +96,12 @@ func (g ticketGroup) finished() bool {
 func (g ticketGroup) first() sessionData { return g.sessions[0] }
 
 // listEntry is one place in the list's order: a session, or a ticket group.
+// With outside set the session was started outside Focus, and session is it as
+// its row shows it (outsideData).
 type listEntry struct {
 	session sessionData
 	group   *ticketGroup
+	outside *store.OutsideSession
 }
 
 func (e listEntry) place() group {
@@ -366,7 +369,7 @@ func rowGroup(r Row) string {
 func (v *ProjectView) selectSession(was Row) {
 	isSession := func(r Row) bool {
 		switch r.(type) {
-		case sessionRow, groupRow:
+		case sessionRow, groupRow, outsideRow:
 			return true
 		}
 		return false

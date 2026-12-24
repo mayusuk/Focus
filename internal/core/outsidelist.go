@@ -60,6 +60,26 @@ func OutsideProject(projects []config.Project, o store.OutsideSession) string {
 	return ""
 }
 
+// OutsideBase is the base branch that the config gives the repo an outside
+// session works in: in its project, the repo at its very worktree before the
+// one at its main checkout. It is empty for a session in no project.
+func OutsideBase(projects []config.Project, o store.OutsideSession) string {
+	name := OutsideProject(projects, o)
+	for _, p := range projects {
+		if p.Name != name {
+			continue
+		}
+		for _, path := range []string{o.WorktreePath, o.CheckoutPath} {
+			for _, r := range p.Repos {
+				if path != "" && r.Path != "" && config.SamePath(r.Path, path) {
+					return r.Base
+				}
+			}
+		}
+	}
+	return ""
+}
+
 // Isolation is where an outside session works: whether in the developer's own
 // checkout, which an agent can disturb.
 type Isolation int
@@ -243,7 +263,7 @@ func OutsideWhere(o store.OutsideSession) string {
 		out += " (" + text.OneLine(strings.TrimPrefix(o.TTY, "/dev/")) + ")"
 	}
 	if o.Folder != "" {
-		out += ", in " + text.OneLine(shortPath(o.Folder))
+		out += ", in " + text.OneLine(ShortPath(o.Folder))
 	}
 	return out
 }
@@ -261,8 +281,8 @@ func outsideApp(o store.OutsideSession) string {
 	return text.OneLine(o.Terminal)
 }
 
-// shortPath is path with the home folder as ~.
-func shortPath(path string) string {
+// ShortPath is path with the home folder as ~.
+func ShortPath(path string) string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return path

@@ -154,6 +154,27 @@ func TestOutsideIsolation(t *testing.T) {
 	}
 }
 
+// TestOutsideBase: the base branch is that of the repo the session works in, in
+// the project it shows in, and none without a project.
+func TestOutsideBase(t *testing.T) {
+	projects := []config.Project{
+		{Name: "empty", Repos: []config.Repo{{Base: "never"}}},
+		{Name: "shop", Repos: []config.Repo{{Path: "/shop", Base: "main"}, {Path: "/shop-v2", Base: "v2"}}},
+		{Name: "again", Repos: []config.Repo{{Path: "/shop", Base: "later"}}},
+	}
+	for _, c := range []struct{ name, worktree, checkout, want string }{
+		{"the checkout", "/shop", "/shop", "main"},
+		{"a worktree of it", "/x", "/shop", "main"},
+		{"a worktree that is a repo of its own", "/shop-v2", "/shop", "v2"},
+		{"another repo", "/site", "/site", ""},
+		{"outside git", "", "", ""},
+	} {
+		if got := OutsideBase(projects, store.OutsideSession{WorktreePath: c.worktree, CheckoutPath: c.checkout}); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 // TestAssignOutsideFollowsTheConfig: the sessions move with the projects,
 // without a hook call, and stay while no config has loaded.
 func TestAssignOutsideFollowsTheConfig(t *testing.T) {

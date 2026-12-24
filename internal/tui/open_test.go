@@ -261,29 +261,57 @@ func (p processes) Process(pid int) (process.Process, error) {
 	return process.Process{PID: pid, Started: started}, nil
 }
 
-// TestOpenRequestForAnOutsideSession: until a view lists them, the status line
-// says where it runs, or that it ended, and what the developer was doing stays.
-// One that was killed ran no hook, so its row is still there.
+// TestOpenRequestForAnOutsideSession: a click lands on its session with the
+// panel open, in its project or under Other sessions, from any view and mode
+// (FR-039, US9.2). For one that ended, the status line says so, and what the
+// developer was doing stays. One that was killed ran no hook, so its row is
+// still there.
 func TestOpenRequestForAnOutsideSession(t *testing.T) {
 	t.Setenv("HOME", "/Users/dev")
-	const (
-		waits = "Claude Code waits for you in iTerm2 (ttys004), in ~/shop"
-		runs  = "Claude Code runs in iTerm2 (ttys004), in ~/shop"
-		ended = "That Claude Code session outside Focus has ended"
-	)
+	const ended = "That Claude Code session outside Focus has ended"
 	alive := processes{running: map[int]time.Time{7: tNow}}
+	typing := func(p *program, _ *ProjectView) {
+		p.keys(":")
+		p.typeText("qu")
+	}
+	overlay := func(p *program, _ *ProjectView) {
+		p.look(func(m *Model) { m.OpenOverlay(stuckOverlay{}) })
+	}
+	inWeb := func(p *program, v *ProjectView) {
+		p.look(func(m *Model) {
+			v.ShowProject("web")
+			m.Open(Project)
+			m.read = false // load at the next tick: Open's command isn't run here
+		})
+		p.waitFor(5*time.Second, "web to load", func(*Model) bool { return v.loaded })
+		p.keys("g")
+	}
 	for name, c := range map[string]struct {
-		state, says string
-		failure     bool
-		procs       core.ProcessReader
+		state, project string
+		// lands is the view the click opens; empty when it only says that the
+		// session ended.
+		lands  ViewID
+		procs  core.ProcessReader
+		before func(*program, *ProjectView)
 	}{
-		"blocked":                   {"blocked", waits, false, alive},
-		"working":                   {"working", runs, false, alive},
-		"ended":                     {"", ended, true, alive},
-		"killed":                    {"blocked", ended, true, processes{}},
-		"killed, its pid reused":    {"blocked", ended, true, processes{running: map[int]time.Time{7: tNow.Add(time.Second)}}},
-		"processes can't be read":   {"blocked", waits, false, processes{err: errors.New("operation not permitted")}},
-		"nothing to read them with": {"blocked", waits, false, nil},
+		"blocked, in a project":         {"blocked", "api", Project, alive, nil},
+		"working, in a project":         {"working", "api", Project, alive, nil},
+		"blocked, in no project":        {"blocked", "", Projects, alive, nil},
+		"working, in no project":        {"working", "", Projects, alive, nil},
+		"in a project, typing":          {"blocked", "api", Project, alive, typing},
+		"in no project, typing":         {"blocked", "", Projects, alive, typing},
+		"in a project, an overlay":      {"blocked", "api", Project, alive, overlay},
+		"in no project, an overlay":     {"blocked", "", Projects, alive, overlay},
+		"in a project, from another":    {"blocked", "api", Project, alive, inWeb},
+		"in no project, from a project": {"blocked", "", Projects, alive, inWeb},
+		"processes can't be read":       {"blocked", "api", Project, processes{err: errors.New("operation not permitted")}, nil},
+		"nothing to read them with":     {"blocked", "", Projects, nil, nil},
+		"ended, typing":                 {"", "", "", alive, typing},
+		"ended, from a project":         {"", "", "", alive, inWeb},
+		"killed, typing":                {"blocked", "api", "", processes{}, typing},
+		"killed, an overlay":            {"blocked", "", "", processes{}, overlay},
+		"killed, its pid reused, in a project": {"blocked", "api", "",
+			processes{running: map[int]time.Time{7: tNow.Add(time.Second)}}, inWeb},
 	} {
 		t.Run(name, func(t *testing.T) {
 			st := newStore(t)
@@ -292,22 +320,141 @@ func TestOpenRequestForAnOutsideSession(t *testing.T) {
 			if c.state != "" {
 				if _, _, err := st.UpsertOutside(ctx, o.Agent, o.AgentSessionID, store.OutsideProcess{PID: 7, Started: tNow},
 					func(o *store.OutsideSession, _ store.OutsideBefore) error {
-						o.State, o.Terminal, o.TTY, o.Folder = c.state, "iTerm.app", "/dev/ttys004", "/Users/dev/shop"
+						o.Project, o.State, o.Terminal, o.TTY, o.Folder = c.project, c.state, "iTerm.app", "/dev/ttys004", "/Users/dev/shop"
 						return nil
 					}); err != nil {
 					t.Fatal(err)
 				}
 			}
-			p, _ := startRouterWith(t, Options{Store: st, Processes: c.procs})
+			p, v := startRouterWith(t, Options{Store: st, Processes: c.procs})
+			if c.before != nil {
+				c.before(p, v)
+			}
+			type place struct {
+				view    ViewID
+				project string
+				typed   string
+				overlay bool
+				pending int
+			}
+			at := func(m *Model) place {
+				out := place{view: m.Current().ID(), project: v.Project(), overlay: m.Overlay() != nil, pending: len(m.pending)}
+				if m.input != nil {
+					out.typed = m.input.ti.Value()
+				}
+				return out
+			}
+			var was place
+			p.look(func(m *Model) { was = at(m) })
 			requestOpen(t, st, o.ID())
-			if failure := waitMessage(p, c.says); failure != c.failure {
-				t.Errorf("shown as an error: %v, want %v", failure, c.failure)
+			if c.lands == "" {
+				if !waitMessage(p, ended) {
+					t.Error("the message isn't an error")
+				}
+				p.look(func(m *Model) {
+					if got := at(m); got != was {
+						t.Errorf("the click disturbed the developer: %+v, was %+v", got, was)
+					}
+				})
+				return
+			}
+			// The row has the very ID that the notification names.
+			p.waitFor(5*time.Second, "the click to land on the session", func(m *Model) bool {
+				l := m.FocusedList()
+				if m.Current().ID() != c.lands || l == nil {
+					return false
+				}
+				r, ok := l.Selected()
+				return ok && r.Key() == sessionKey(o.ID())
+			})
+			if s := p.screen(); !showsUnwrapped(s, "It runs in iTerm2 (ttys004), in ~/shop") {
+				t.Errorf("the panel isn't open on it:\n%s", s)
 			}
 			p.look(func(m *Model) {
-				if m.Current().ID() != Projects {
-					t.Errorf("moved to the %s view", m.Current().ID())
+				if m.Mode() != Normal || m.input != nil || m.Overlay() != nil || len(m.pending) != 0 {
+					t.Errorf("mode %v, overlay %v, pending %q; want Normal with nothing open", m.Mode(), m.Overlay(), m.pending)
+				}
+				if c.project != "" && v.Project() != c.project {
+					t.Errorf("it opened project %s, want %s", v.Project(), c.project)
 				}
 			})
 		})
 	}
+}
+
+// TestOpenRequestBeforeTheConfigIsRead: focus --open leaves its request before
+// the TUI runs, which may take it before it has read the config. Only the
+// config tells the project of an outside session that has none assigned, so the
+// click waits for it.
+func TestOpenRequestBeforeTheConfigIsRead(t *testing.T) {
+	t.Setenv("HOME", "/Users/dev")
+	early := askOutside // it works in api's repo, and the poller hasn't assigned it
+	early.project = ""
+	// started is a router that took the clicks on s and then on more, and hasn't
+	// read the config.
+	started := func(t *testing.T, s outsider, more ...string) (*router, *store.Store) {
+		t.Helper()
+		st := newStore(t)
+		seedSessions(t, st, everyState[0])
+		seedOutside(t, st, s, noGitOutside)
+		r := newRouter(t, st, nil)
+		r.project.cfg, r.project.lastCfg = nil, nil
+		r.m.GoTo(Projects)
+		for _, id := range append([]string{s.stored().ID()}, more...) {
+			if err := st.RequestOpen(ctx, id, tNow); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r.load()
+		return r, st
+	}
+	lands := func(t *testing.T, r *router, view ViewID, key string) {
+		t.Helper()
+		r.load()
+		if r.m.Current().ID() != view || r.selectedKey() != key || !strings.Contains(stripped(r.m), "It runs in iTerm2") {
+			t.Errorf("landed on %q in %s, want %s in %s with its panel:\n%s", r.selectedKey(), r.m.Current().ID(), key, view, stripped(r.m))
+		}
+	}
+
+	t.Run("already assigned", func(t *testing.T) {
+		r, _ := started(t, askOutside)
+		lands(t, r, Project, askKey)
+	})
+	t.Run("not assigned yet", func(t *testing.T) {
+		r, st := started(t, early)
+		if r.m.Current().ID() != Projects {
+			t.Fatalf("without the config it went to %s", r.m.Current().ID())
+		}
+		r.press(":", "q") // typed while Focus still reads the config
+		r.m.Update(configRead{cfg: apiConfig()})
+		if r.m.Current().ID() != Project || r.project.Project() != "api" || r.m.Mode() != Normal {
+			t.Fatalf("it went to %s, mode %v", r.m.Current().ID(), r.m.Mode())
+		}
+		putOutside(t, st, askOutside) // the poller assigns it
+		lands(t, r, Project, askKey)
+
+		r.m.GoTo(Projects)
+		r.m.Update(configRead{cfg: apiConfig()})
+		if r.m.Current().ID() != Projects {
+			t.Error("the next read of the config opened it again")
+		}
+	})
+	t.Run("in no project", func(t *testing.T) {
+		r, _ := started(t, otherOutside)
+		r.m.Update(configRead{cfg: apiConfig()})
+		lands(t, r, Projects, otherKey)
+	})
+	t.Run("the config has a problem", func(t *testing.T) {
+		r, _ := started(t, otherOutside)
+		r.m.Update(configRead{err: errors.New("config.toml: no closing quote")})
+		lands(t, r, Projects, otherKey)
+	})
+	t.Run("a later click wins", func(t *testing.T) {
+		r, _ := started(t, early, everyState[0].id)
+		r.m.Update(configRead{cfg: apiConfig()})
+		r.load()
+		if want := sessionKey(everyState[0].id); r.selectedKey() != want {
+			t.Errorf("landed on %s, want %s", r.selectedKey(), want)
+		}
+	})
 }
