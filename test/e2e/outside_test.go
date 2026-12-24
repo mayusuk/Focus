@@ -13,6 +13,15 @@ import (
 // terminals, whose tabs Focus asks for by their tty, are the owner's check
 // (docs/release-check-phase-4.md).
 
+// sideBySide runs a subtest at the same time as the test's others, each in a
+// world of its own, which saves the suite's time in CI. The test itself still
+// ends before the next one starts. While someone watches, they take turns.
+func sideBySide(t *testing.T) {
+	if !watching() {
+		t.Parallel()
+	}
+}
+
 // TestOutsideSession is US8 for both agents, with the same steps: a session in
 // the developer's checkout shows under Unlinked with no key pressed. It asks,
 // which raises the count and notifies; b reaches it, and attach says where it
@@ -23,6 +32,7 @@ func TestOutsideSession(t *testing.T) {
 	const question, typed = "Which colour should it be?", "typed in the editor"
 	for _, kind := range agentKinds {
 		t.Run(kind.command, func(t *testing.T) {
+			sideBySide(t)
 			w := newWorld(t, shop)
 			w.editor("vim", typed)
 			appInFront(t, w.lsappinfo, "com.apple.finder", "Finder")
@@ -104,6 +114,7 @@ func TestOutsideOtherSessions(t *testing.T) {
 	const question = "Which shell do you use?"
 	for _, kind := range agentKinds {
 		t.Run(kind.command, func(t *testing.T) {
+			sideBySide(t)
 			w := newWorld(t, shop)
 			dir := w.stray("dotfiles")
 			u := w.startFocus()
@@ -141,6 +152,7 @@ func TestOutsideOtherSessions(t *testing.T) {
 func TestOutsideWorktreeAndNoTerminal(t *testing.T) {
 	for _, kind := range agentKinds {
 		t.Run(kind.command, func(t *testing.T) {
+			sideBySide(t)
 			w := newWorld(t, shop)
 			side := filepath.Join(w.home, "api-side")
 			w.git(w.repos["api"].path, "worktree", "add", "--quiet", "-b", "side", side, "main")
