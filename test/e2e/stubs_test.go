@@ -161,12 +161,17 @@ exit 1
 `
 }
 
+// outsideScriptEnv names the fake agent's script for a session started outside
+// Focus, which has no worktree of Focus's to find it by.
+const outsideScriptEnv = "FOCUS_E2E_SCRIPT"
+
 // claudeStub is claude for the suite. It answers the Claude driver's checks
 // as an installed, logged-in Claude Code does, and otherwise runs
 // test/fakeagent with the script for the worktree it starts in: a session
 // in worktrees/<project>/<repo>/<branch> runs scripts/<project>/<repo>/<branch>.
 // A resumed one runs that name with .resumed after it, when there is one, so it
-// doesn't replay the first run's.
+// doesn't replay the first run's. One the test starts outside Focus runs the
+// script outsideScriptEnv names.
 func claudeStub(fakeagent, worktrees, scripts string) string {
 	return `#!/bin/sh
 # claude for Focus's end-to-end suite (test/e2e/stubs_test.go, claudeStub).
@@ -179,6 +184,7 @@ FAKEAGENT_SCRIPT=` + shellQuote(scripts) + `/"${dir#` + shellQuote(worktrees) + 
 if [ "$1" = --resume ] && [ -f "$FAKEAGENT_SCRIPT.resumed" ]; then
 	FAKEAGENT_SCRIPT="$FAKEAGENT_SCRIPT.resumed"
 fi
+FAKEAGENT_SCRIPT="${` + outsideScriptEnv + `:-$FAKEAGENT_SCRIPT}"
 export FAKEAGENT_SCRIPT
 exec ` + shellQuote(fakeagent) + ` "$@"
 `
@@ -195,6 +201,7 @@ FAKEAGENT_SCRIPT=` + shellQuote(scripts) + `/"${dir#` + shellQuote(worktrees) + 
 if [ "$1" = resume ] && [ -f "$FAKEAGENT_SCRIPT.resumed" ]; then
 	FAKEAGENT_SCRIPT="$FAKEAGENT_SCRIPT.resumed"
 fi
+FAKEAGENT_SCRIPT="${` + outsideScriptEnv + `:-$FAKEAGENT_SCRIPT}"
 export FAKEAGENT_SCRIPT
 exec ` + shellQuote(fakeagent) + ` --agent codex "$@"
 `
@@ -335,5 +342,33 @@ func runClick(t *testing.T, bin, command string) {
 func editorStub(log string) string {
 	return `#!/bin/sh
 printf '%s\n' "$*" >> ` + shellQuote(log) + `
+`
+}
+
+// lineEditorStub is an $EDITOR that edits as a developer would: it puts text
+// on a line of its own under the line it is asked to open the file at, or at
+// the end without one, saves and quits. It takes vim's arguments: "+12" is the
+// line, and with "-R", read-only, it changes nothing. It appends its arguments
+// to log, and "refused" when the file couldn't be written.
+func lineEditorStub(log, text string) string {
+	return `#!/bin/sh
+# An editor for Focus's end-to-end suite (test/e2e/stubs_test.go, lineEditorStub).
+log=` + shellQuote(log) + `
+printf '%s\n' "$*" >> "$log"
+line=0
+for a in "$@"; do
+	case "$a" in
+	-R) exit 0 ;;
+	+*) line=${a#+} ;;
+	esac
+	file=$a
+done
+new=$(TEXT=` + shellQuote(text) + ` awk -v at="$line" '
+	{ print }
+	NR == at { print ENVIRON["TEXT"]; put = 1 }
+	END { if (!put) print ENVIRON["TEXT"] }' "$file")
+if ! { printf '%s\n' "$new" > "$file"; } 2>/dev/null; then
+	printf 'refused\n' >> "$log"
+fi
 `
 }

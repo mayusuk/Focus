@@ -369,8 +369,11 @@ func linkByKey(u *focusTUI) {
 }
 
 // TestSC006CheckoutsUnchanged is SC-006: after the whole suite, each of the
-// developer's own checkouts has the branch, git status and files it had
-// before Focus ran. Every test that made a world registered its checkouts.
+// developer's own checkouts has the branch and commit, git status, files and
+// contents it had before Focus ran. Every test that made a world registered
+// its checkouts. Where a session started outside Focus or the test's editor
+// changed one, the test checked those changes (checkout.own), and here there
+// are no others.
 func TestSC006CheckoutsUnchanged(t *testing.T) {
 	suiteMu.Lock()
 	cs := slices.Clone(checkouts)
@@ -379,15 +382,8 @@ func TestSC006CheckoutsUnchanged(t *testing.T) {
 		t.Skip("no test made a checkout")
 	}
 	for _, c := range cs {
-		after := c.snapshot(t)
-		if after.branch != c.before.branch {
-			t.Errorf("%s (from %s) is on %q, was on %q", c.path, c.test, after.branch, c.before.branch)
-		}
-		if after.status != c.before.status {
-			t.Errorf("git status of %s (from %s) changed:\nbefore:\n%s\nafter:\n%s", c.path, c.test, c.before.status, after.status)
-		}
-		if !slices.Equal(after.files, c.before.files) {
-			t.Errorf("the files of %s (from %s) changed:\nbefore: %q\nafter:  %q", c.path, c.test, c.before.files, after.files)
+		if changed := c.before.changes(c.snapshot(t)); len(changed) > 0 {
+			t.Errorf("%s (from %s) changed:\n%s", c.path, c.test, strings.Join(changed, "\n"))
 		}
 	}
 	t.Logf("%d checkouts as they were", len(cs))

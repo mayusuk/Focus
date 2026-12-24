@@ -310,6 +310,67 @@ func TestCodexStub(t *testing.T) {
 	}
 }
 
+// TestOutsideScript: a session started outside Focus runs the script its
+// environment names, wherever it starts.
+func TestOutsideScript(t *testing.T) {
+	root := t.TempDir()
+	fake := filepath.Join(root, "fakeagent")
+	writeExec(t, fake, "#!/bin/sh\necho \"$FAKEAGENT_SCRIPT $*\"\n")
+	env := append(os.Environ(), outsideScriptEnv+"=/scripts/one of mine")
+	for name, c := range map[string]struct{ stub, want string }{
+		"claude": {claudeStub(fake, "/worktrees", "/scripts"), "/scripts/one of mine Tidy up"},
+		"codex":  {codexStub(fake, "/worktrees", "/scripts"), "/scripts/one of mine --agent codex Tidy up"},
+	} {
+		path := filepath.Join(root, name)
+		writeExec(t, path, c.stub)
+		if out := run(t, env, root, path, "Tidy up"); out != c.want {
+			t.Errorf("%s ran %q, want %q", name, out, c.want)
+		}
+	}
+}
+
+// TestLineEditorStub: it types its text under the line it is given, or at the
+// end without one, changes nothing with -R, and notes each call and a file it
+// couldn't write.
+func TestLineEditorStub(t *testing.T) {
+	const text = `typed: it's "\here" & there`
+	root := t.TempDir()
+	editor, log, file := filepath.Join(root, "vim"), filepath.Join(root, "it's a log"), filepath.Join(root, "a file")
+	writeExec(t, editor, lineEditorStub(log, text))
+	for _, c := range []struct {
+		name string
+		mode os.FileMode
+		args []string
+		want string
+		log  string
+	}{
+		{"at a line", 0o644, []string{"+2", "--", file}, "one\ntwo\n" + text + "\nthree\n", "+2 -- " + file + "\n"},
+		{"without a line", 0o644, []string{file}, "one\ntwo\nthree\n" + text + "\n", file + "\n"},
+		{"read-only", 0o644, []string{"-R", "+2", "--", file}, "one\ntwo\nthree\n", "-R +2 -- " + file + "\n"},
+		{"a file it can't write", 0o400, []string{file}, "one\ntwo\nthree\n", file + "\nrefused\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if c.mode == 0o400 && os.Getuid() == 0 {
+				t.Skip("root can write any file")
+			}
+			for _, f := range []string{file, log} {
+				if err := os.RemoveAll(f); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(file, []byte("one\ntwo\nthree\n"), c.mode); err != nil {
+				t.Fatal(err)
+			}
+			run(t, os.Environ(), root, editor, c.args...)
+			for path, want := range map[string]string{file: c.want, log: c.log} {
+				if b, err := os.ReadFile(path); err != nil || string(b) != want {
+					t.Errorf("%s holds %q (%v), want %q", filepath.Base(path), b, err, want)
+				}
+			}
+		})
+	}
+}
+
 // newRecorder puts a recorder called name in a bin folder that is first on
 // PATH, before the system's, and returns it with that folder.
 func newRecorder(t *testing.T, name string) (recorder, string) {
