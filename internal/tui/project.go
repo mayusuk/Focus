@@ -309,6 +309,9 @@ func (v *ProjectView) Hints() []string {
 		out = append(out, "dispatch")
 	}
 	out = append(out, "jump-next-blocked")
+	if isOutside {
+		out = append(out, "diff")
+	}
 	if isSession {
 		out = append(out, "diff")
 		if v.refusal("stop", r) != "" {

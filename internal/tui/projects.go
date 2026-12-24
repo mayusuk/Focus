@@ -168,7 +168,7 @@ func (v *ProjectsView) Actions() []Action {
 	return []Action{
 		{Name: "open-project", Views: in, Keys: []string{"enter"}, Hint: "open", HintNow: v.openHint, Run: v.openProject},
 		{Name: "edit-config", Views: in, Keys: []string{"e"}, Hint: "edit config", Run: v.editConfig},
-		{Name: "doctor", Views: in, Keys: []string{"D"}, Hint: "check again", Run: v.runDoctor},
+		{Name: "doctor", Views: in, Keys: []string{"D"}, Hint: "check again", HintNow: v.onOther, KeyNow: v.onOther, Run: v.runDoctor},
 		{Name: "hooks-install", Views: in, Keys: []string{"H"}, Hint: "add hooks", Run: v.installHooks},
 	}
 }
@@ -193,7 +193,12 @@ func (v *ProjectsView) Hints() []string {
 		hints = append(hints, move...)
 	default:
 		hints = append(hints, "open-project", "jump-next-blocked")
-		hints = append(append(hints, move...), "edit-config", "doctor")
+		if v.onOther() != "" {
+			// Its key shows the session's diff here.
+			hints = append(append(append(hints, "doctor"), move...), "edit-config")
+		} else {
+			hints = append(append(hints, move...), "edit-config", "doctor")
+		}
 	}
 	return append(hints, "search", "command-line", "quit")
 }

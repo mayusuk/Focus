@@ -55,6 +55,12 @@ type DiffSource interface {
 	Heads(w workspace.Worktree) (local, pushed string, err error)
 	// Ahead says whether the worktree has work prHead doesn't (US4.8).
 	Ahead(w workspace.Worktree, prHead string) (bool, error)
+	// OutsidePlace is where in git the folder of a session started outside
+	// Focus is; zero outside git.
+	OutsidePlace(dir string) (workspace.Place, error)
+	// OutsideDiff is the changes there against base, or the repository's own
+	// default branch when base is empty, and what they are compared with.
+	OutsideDiff(p workspace.Place, base string) (*diff.UnifiedDiff, workspace.Compared, error)
 }
 
 var _ DiffSource = (*workspace.Git)(nil)
@@ -125,14 +131,22 @@ type DiffView struct {
 	// hunksOf parses a file's hunks: File.Hunks, which tests count.
 	hunksOf func(*diff.File) ([]diff.Hunk, error)
 
-	// mu guards id, which Load reads off the UI goroutine.
-	mu sync.Mutex
-	id string
+	// mu guards id and outside, which Load reads off the UI goroutine. outside
+	// is the session shown as last read when it was started outside Focus, and
+	// nil otherwise. id stays the one it was opened with, also after /clear.
+	mu      sync.Mutex
+	id      string
+	outside *store.OutsideSession
 
 	// What the view shows, changed only on the UI goroutine. gen counts the
 	// loads started, so a late one is dropped.
 	gen     int
 	session store.Session
+	// out is what the view knows of a session started outside Focus, whose
+	// session then only stands in for it; nil on one of Focus's own. gone says
+	// that it ended, for Shown.
+	out  *outsideShown
+	gone string
 	// pr is the branch's pull request as the store caches it; nil when it
 	// has none.
 	pr *store.PullRequest
@@ -221,11 +235,12 @@ func (v *DiffView) SessionID() string {
 	return v.id
 }
 
-// Actions are the view's own, and D in the Project view, which opens it.
+// Actions are the view's own, and D in the Project view, which opens it. On the
+// Projects view D is check again's key, which runs diff on the Other sessions.
 func (v *DiffView) Actions() []Action {
 	in := []ViewID{Diff}
 	return []Action{
-		{Name: "diff", Views: []ViewID{Project}, Keys: []string{"D"}, Hint: "diff", Run: v.openSelected},
+		{Name: "diff", Views: []ViewID{Project, Projects}, KeyViews: []ViewID{Project}, Keys: []string{"D"}, Hint: "diff", Run: v.openSelected},
 		{Name: "open-file", Views: in, Keys: []string{"enter"}, Hint: "open file", Run: v.openSelectedFile},
 		{Name: "next-hunk", Views: in, Keys: []string{"]"}, Hint: "next hunk", Run: func(m *Model) tea.Cmd { return v.jumpHunk(m, 1) }},
 		{Name: "prev-hunk", Views: in, Keys: []string{"["}, Hint: "previous hunk", Run: func(m *Model) tea.Cmd { return v.jumpHunk(m, -1) }},
@@ -242,8 +257,12 @@ func (v *DiffView) Actions() []Action {
 	}
 }
 
-// Hints put the view's own actions first.
+// Hints put the view's own actions first. An outside session has no pull
+// request side, so its hints leave out the keys for one.
 func (v *DiffView) Hints() []string {
+	if v.out != nil {
+		return []string{"open-file", "down", "up", "next-hunk", "prev-hunk", "diff-next-page", "edit-file", "refresh-diff", "close-diff", "jump-next-blocked", "zoom", "search"}
+	}
 	return []string{"open-file", "down", "up", "next-hunk", "prev-hunk", "diff-next-page", "switch-diff", "edit-file", "send-check", "refresh-diff", "close-diff", "jump-next-blocked", "zoom", "search"}
 }
 
@@ -253,14 +272,27 @@ type diffData struct {
 	id      string
 	session store.Session
 	pr      *store.PullRequest
+	// outside is the session instead when it was started outside Focus, and
+	// ended whether it has ended since.
+	outside *store.OutsideSession
+	ended   bool
 }
 
 // Load reads the session and its branch's pull request as the store caches
 // it.
 func (v *DiffView) Load(ctx context.Context, st *store.Store) (any, error) {
-	id := v.SessionID()
+	v.mu.Lock()
+	id, outside := v.id, v.outside
+	v.mu.Unlock()
 	if id == "" {
 		return diffData{}, nil
+	}
+	if outside != nil {
+		o, ended, err := outsideNow(ctx, st, *outside)
+		if err != nil {
+			return nil, err
+		}
+		return diffData{id: id, outside: &o, ended: ended}, nil
 	}
 	s, err := st.GetSession(ctx, id)
 	if err != nil {
@@ -295,6 +327,10 @@ func (v *DiffView) Show(data any) {
 	if !ok || d.id == "" || d.id != v.SessionID() {
 		return
 	}
+	if d.outside != nil {
+		v.showOutside(*d.outside, d.ended)
+		return
+	}
 	v.session, v.pr = d.session, d.pr
 	v.setRows()
 }
@@ -305,6 +341,8 @@ type (
 		gen int
 		d   *diff.UnifiedDiff
 		err error
+		// outside is set for an outside session.
+		outside *outsideRead
 	}
 	prLoaded struct {
 		gen   int
@@ -328,6 +366,9 @@ func (v *DiffView) Receive(m *Model, msg tea.Msg) tea.Cmd {
 	case worktreeLoaded:
 		if msg.gen == v.gen {
 			v.wt = diffState{d: msg.d, err: msg.err}
+			if msg.outside != nil {
+				v.outsideLoaded(*msg.outside)
+			}
 			v.setRows()
 		}
 	case prLoaded:
@@ -369,9 +410,18 @@ func (v *DiffView) prLoaded(msg prLoaded) {
 	v.setRows()
 }
 
-// openSelected is D in the Project view: it opens the Diff view on the
-// selected session.
+// openSelected is D in the Project view, and on one of the Other sessions in
+// the Projects view: it opens the Diff view on the selected session.
 func (v *DiffView) openSelected(m *Model) tea.Cmd {
+	if m.Current().ID() == Projects {
+		if p, ok := m.Current().(OutsideSelector); ok {
+			if o, ok := p.SelectedOutside(); ok {
+				return v.OpenOutside(m, o)
+			}
+		}
+		m.Inform("Select one of the Other sessions to see its diff, or open a project")
+		return nil
+	}
 	pv, _ := m.ViewNamed(Project)
 	sel, ok := pv.(SessionSelector)
 	if !ok {
@@ -386,8 +436,7 @@ func (v *DiffView) openSelected(m *Model) tea.Cmd {
 	}
 	if p, ok := pv.(OutsideSelector); ok {
 		if o, isOutside := p.SelectedOutside(); isOutside {
-			m.Inform(outsideRefusal("diff", o))
-			return nil
+			return v.OpenOutside(m, o)
 		}
 	}
 	s, ok := sel.SelectedSession()
@@ -401,10 +450,19 @@ func (v *DiffView) openSelected(m *Model) tea.Cmd {
 // Open shows session s's diff on top of the current view: the worktree's
 // diff loads at once, and the pull request's is fetched, each off the UI
 // goroutine.
-func (v *DiffView) Open(m *Model, s store.Session) tea.Cmd {
+func (v *DiffView) Open(m *Model, s store.Session) tea.Cmd { return v.openOn(m, s, nil) }
+
+// openOn is Open, with what the view knows of session s when it was started
+// outside Focus.
+func (v *DiffView) openOn(m *Model, s store.Session, out *outsideShown) tea.Cmd {
 	v.mu.Lock()
-	v.id = s.ID
+	v.id, v.outside = s.ID, nil
+	if out != nil {
+		o := out.o
+		v.outside = &o
+	}
 	v.mu.Unlock()
+	v.out, v.gone = out, ""
 	v.session, v.pr, v.chose, v.mode, v.ahead = s, nil, false, worktreeMode, false
 	v.wt, v.prd = diffState{}, diffState{}
 	// An editor asked for on the diff shown before doesn't open over this one.
@@ -431,6 +489,8 @@ func (v *DiffView) load(m *Model) tea.Cmd {
 	switch src := v.opts.Workspaces; {
 	case src == nil:
 		v.wt = diffState{err: errors.New("this Focus can't read worktrees")}
+	case v.out != nil:
+		cmds = append(cmds, v.loadOutside(m, gen))
 	case s.WorktreePath == "":
 		v.wt = diffState{err: errors.New("this session has no worktree")}
 	default:
@@ -456,24 +516,33 @@ func (v *DiffView) load(m *Model) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// readWorktree reads the session's worktree diff, with a time limit: git
-// can't be cancelled, so a diff that takes too long is left to finish on
-// its own.
+// readWorktree reads the session's worktree diff, with a time limit.
 func readWorktree(src DiffSource, s store.Session) (*diff.UnifiedDiff, error) {
 	type result struct {
 		d   *diff.UnifiedDiff
 		err error
 	}
-	done := make(chan result, 1)
-	go func() {
+	r, err := withinDiffTime(func() result {
 		d, err := src.Diff(core.WorktreeOf(s))
-		done <- result{d, err}
-	}()
+		return result{d, err}
+	})
+	if err != nil {
+		return nil, err
+	}
+	return r.d, r.err
+}
+
+// withinDiffTime is what read returns, unless it takes too long: git can't be
+// cancelled, so it is then left to finish on its own.
+func withinDiffTime[T any](read func() T) (T, error) {
+	done := make(chan T, 1)
+	go func() { done <- read() }()
 	select {
 	case r := <-done:
-		return r.d, r.err
+		return r, nil
 	case <-time.After(WorktreeDiffTimeout):
-		return nil, fmt.Errorf("git took more than %s", WorktreeDiffTimeout)
+		var none T
+		return none, fmt.Errorf("git took more than %s", WorktreeDiffTimeout)
 	}
 }
 
@@ -581,6 +650,10 @@ func (v *DiffView) refresh(m *Model) tea.Cmd {
 // switchDiff is w: it switches between the PR's diff and the worktree's
 // (FR-022).
 func (v *DiffView) switchDiff(m *Model) tea.Cmd {
+	if v.out != nil {
+		m.Inform(NoPRSideText)
+		return nil
+	}
 	n := v.prNumber()
 	if n == 0 {
 		m.Inform("This session has no pull request yet, so there is only its worktree diff")
@@ -701,6 +774,14 @@ func (v *DiffView) jumpHunk(m *Model, step int) tea.Cmd {
 // to the session's agent (FR-042, US4.7), then goes back to the Project
 // view. A check that didn't fail is refused.
 func (v *DiffView) sendCheck(m *Model) tea.Cmd {
+	if v.out != nil {
+		text := NoSendText
+		if !v.out.ended {
+			text += ". It runs " + core.OutsideWhere(v.out.o)
+		}
+		m.Inform(text)
+		return nil
+	}
 	if v.showing() != prMode || m.FocusedPane() != v.panes[hunksPane] || v.panes[hunksPane].page != checkPage {
 		m.Inform(v.text("{send-check} sends a failed check from the PR's checks page: {diff-next-page} to it and select one"))
 		return nil
@@ -810,6 +891,8 @@ func (v *DiffView) setFileRows(mode diffMode, ds *diffState) {
 	v.files.Empty = ""
 	var rows []Row
 	switch {
+	case ds.d == nil && errors.Is(ds.err, errNotInGit):
+		rows = []Row{NoteRow{ID: "note:files", Label: NoGitText}}
 	case ds.d == nil && ds.err != nil:
 		rows = []Row{NoteRow{ID: "note:files", Label: v.text("Couldn't read the %s: %v. {refresh-diff} tries again.", what, ds.err)}}
 	case ds.d == nil:
@@ -941,6 +1024,9 @@ func (v *DiffView) hunksStatus(int) string {
 // SourceLabel says which diff shows: "Worktree · pr-#12", or "PR #31 · open
 // · review required", with the PR's state and review (FR-022).
 func (v *DiffView) SourceLabel() string {
+	if v.out != nil {
+		return v.outsideLabel()
+	}
 	if v.showing() == prMode {
 		pr := v.pr
 		parts := []string{fmt.Sprintf("PR #%d", pr.Number), prState(pr)}
@@ -973,6 +1059,9 @@ func (v *DiffView) header(width, _ int) string {
 		label += styles.muted.Render(v.text(" · {switch-diff}: PR #%d", n))
 	}
 	lines := wrapItem("", label, width)
+	if v.out != nil {
+		lines = append(lines, v.outsideHeader(width)...)
+	}
 	add := func(style lipgloss.Style, text string) {
 		lines = append(lines, wrapItem("", style.Render(text), width)...)
 	}
