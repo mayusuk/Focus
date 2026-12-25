@@ -66,6 +66,7 @@ func RenderConfig(s Settings) (string, error) {
 	err = configTemplate.Execute(&b, struct {
 		StatusRight string
 		WindowMS    int
+		WindowS     string // the same in seconds, for run-shell -d
 		DetachKey   string
 		PaneDied    string
 		FocusIn     string
@@ -73,6 +74,7 @@ func RenderConfig(s Settings) (string, error) {
 	}{
 		StatusRight: tmuxQuote("#(" + focus + " status)"),
 		WindowMS:    s.DetachWindowMS,
+		WindowS:     fmt.Sprintf("%d.%03d", s.DetachWindowMS/1000, s.DetachWindowMS%1000),
 		DetachKey:   key,
 		// The hook's value is a tmux command, parsed when the hook runs, so
 		// run-shell's argument is quoted once for it and once for this file.

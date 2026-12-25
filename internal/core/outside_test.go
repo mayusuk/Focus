@@ -14,7 +14,7 @@ import (
 // TestOutsideKeepsWhatTheRulesNeed: after any run of events, the few an
 // outside session keeps give the state that all of them give.
 func TestOutsideKeepsWhatTheRulesNeed(t *testing.T) {
-	kinds := []rules.Kind{rules.KindTurnStarted, rules.KindToolStarted, rules.KindToolEnded,
+	kinds := []rules.Kind{rules.KindTurnStarted, rules.KindTurnContinued, rules.KindToolStarted, rules.KindToolEnded,
 		rules.KindPermissionRequest, rules.KindTurnEnded, rules.KindIdlePrompt, rules.KindLimitOrLogin}
 	rng := rand.New(rand.NewSource(1))
 	for run := range 500 {

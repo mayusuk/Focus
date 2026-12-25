@@ -702,6 +702,9 @@ func withCodex(t *testing.T) *doctorFake {
 	return f
 }
 
+// codexProject makes Codex the agent of one of the config's projects.
+func codexProject(f *doctorFake) { f.cfg.Projects[0].Agent = "codex" }
+
 func TestDoctorCodex(t *testing.T) {
 	loggedOut := &exec.ExitError{Stderr: []byte("Not logged in\n")}
 	seen := func(context.Context, string) (bool, error) { return true, nil }
@@ -745,9 +748,9 @@ func TestDoctorCodex(t *testing.T) {
 		{name: "logged out", setup: func(f *doctorFake) { f.cmds["codex login status"] = cmdResult{err: loggedOut} },
 			hooksBin: doctorFocusBin, seen: seen, row: "Codex login", status: CheckMissing, detail: "Codex is not logged in", fix: "Run `codex login`", fails: true,
 			rows: []string{"Codex", "Codex login", "Codex hooks", "Codex hook trust"}},
-		{name: "hooks missing", seen: seen, row: "Codex hooks", status: CheckMissing, detail: "Focus's hooks are not all in", fails: true,
+		{name: "hooks missing", setup: codexProject, seen: seen, row: "Codex hooks", status: CheckMissing, detail: "Focus's hooks are not all in", fails: true,
 			fix: "Run `focus hooks install` to add Focus's hooks", rows: []string{"Codex", "Codex login", "Codex hooks"}},
-		{name: "hooks for another focus", hooksBin: "/usr/local/bin/focus", row: "Codex hooks", status: CheckMissing, fails: true,
+		{name: "hooks for another focus", setup: codexProject, hooksBin: "/usr/local/bin/focus", row: "Codex hooks", status: CheckMissing, fails: true,
 			detail: "run /usr/local/bin/focus, not this focus (/opt/homebrew/bin/focus)",
 			fix:    "Run `focus hooks install` to point them at this focus", rows: []string{"Codex", "Codex login", "Codex hooks"}},
 	} {
@@ -775,7 +778,7 @@ func TestDoctorCodex(t *testing.T) {
 }
 
 // What is wrong with an agent that can't run is a notice while another agent
-// can, and only then. Missing hooks alone don't make one: Focus needs them.
+// can, and only then. Missing hooks alone don't make one.
 func TestDoctorNotices(t *testing.T) {
 	loggedOut := func(f *doctorFake) {
 		f.cmds["codex login status"] = cmdResult{err: &exec.ExitError{Stderr: []byte("Not logged in\n")}}
@@ -809,6 +812,48 @@ func TestDoctorNotices(t *testing.T) {
 			}
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("notices %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// Hooks missing from an agent that no project uses are only a warning, which
+// the TUI doesn't show at start, while another agent is ready.
+func TestDoctorHooksOfAnUnusedAgent(t *testing.T) {
+	const unused = "; no project in the config uses Codex"
+	for _, tc := range []struct {
+		name     string
+		setup    func(f *doctorFake)
+		hooksBin string
+		status   CheckStatus
+	}{
+		{"unused", func(*doctorFake) {}, "", CheckWarning},
+		{"unused, hooks for another focus", func(*doctorFake) {}, "/usr/local/bin/focus", CheckWarning},
+		{"unused and its CLI is broken", func(f *doctorFake) {
+			f.cmds["codex --version"] = cmdResult{err: errors.New("spawn ENOENT")}
+			f.cmds["codex login status"] = cmdResult{err: errors.New("spawn ENOENT")}
+		}, "", CheckWarning},
+		{"a project uses it", codexProject, "", CheckMissing},
+		{"the default agent", func(f *doctorFake) { f.cfg.Defaults.Agent = "codex" }, "", CheckMissing},
+		{"no config", func(f *doctorFake) { f.cfg = nil }, "", CheckMissing},
+		{"Claude Code logged out", func(f *doctorFake) {
+			f.cmds["claude auth status --json"] = cmdResult{out: `{"loggedIn": false}`}
+		}, "", CheckMissing},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := withCodex(t)
+			tc.setup(f)
+			checks := f.codexDoctor(tc.hooksBin, nil)
+			got := row(t, checks, "Codex hooks")
+			if got.Status != tc.status || got.Notice || got.Fix == "" {
+				t.Errorf("Codex hooks = %+v, want %v with a fix and no notice", got, tc.status)
+			}
+			warning := tc.status == CheckWarning
+			if strings.HasSuffix(got.Detail, unused) != warning {
+				t.Errorf("detail %q; want it to end in %q: %v", got.Detail, unused, warning)
+			}
+			if AnyMissing(checks) == warning {
+				t.Errorf("AnyMissing = %v, want %v: %+v", !warning, warning, checks)
 			}
 		})
 	}

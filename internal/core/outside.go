@@ -146,7 +146,7 @@ func (o *Outside) Record(ctx context.Context, name string, e agent.Event) (Outsi
 	at := o.now()
 	res.Session, res.Changed, err = o.Store.UpsertOutside(ctx, name, e.AgentSessionID, proc,
 		func(s *store.OutsideSession, was store.OutsideBefore) error {
-			if was.Replaces && e.Kind != rules.KindTurnStarted {
+			if was.Replaces && !startsTurn(e.Kind) {
 				// A late event of the conversation that /clear left behind.
 				return store.ErrSkip
 			}
@@ -187,6 +187,11 @@ func (o *Outside) now() time.Time {
 // endsTurn reports whether the agent waits for input after an event of kind k.
 func endsTurn(k rules.Kind) bool {
 	return k == rules.KindTurnEnded || k == rules.KindIdlePrompt || k == rules.KindLimitOrLogin
+}
+
+// startsTurn reports whether k starts a turn, on a prompt or by the agent itself.
+func startsTurn(k rules.Kind) bool {
+	return k == rules.KindTurnStarted || k == rules.KindTurnContinued
 }
 
 func toolEvent(k rules.Kind) bool { return k == rules.KindToolStarted || k == rules.KindToolEnded }
@@ -252,7 +257,7 @@ func outsideEvents(kept []outsideEvent) []decoded {
 // as they are: another tool event, or an idle prompt after the turn ended,
 // which would only hide the agent's question.
 func keepOutside(evs []decoded, k rules.Kind) ([]decoded, bool) {
-	if k == rules.KindTurnStarted {
+	if startsTurn(k) {
 		return nil, true
 	}
 	if len(evs) > 0 {
@@ -263,7 +268,7 @@ func keepOutside(evs []decoded, k rules.Kind) ([]decoded, bool) {
 	}
 	var out []decoded
 	for _, e := range evs {
-		if e.Rules.Kind == rules.KindTurnStarted || e.Rules.Kind == rules.KindLimitOrLogin && k != rules.KindLimitOrLogin {
+		if startsTurn(e.Rules.Kind) || e.Rules.Kind == rules.KindLimitOrLogin && k != rules.KindLimitOrLogin {
 			out = append(out, e)
 		}
 	}

@@ -257,6 +257,27 @@ func testResumeWithAPromptNeedsTheFinishSignalAgain(t *testing.T) {
 	f.wantStatus(ready)
 }
 
+// testResumeAfterATurnCutShortStartsAgain: unlike "continue" after an interrupt,
+// a resume needs new commits on the pull request, whether its prompt comes with
+// it or is typed later, so a question isn't taken for finished work.
+func testResumeAfterATurnCutShortStartsAgain(t *testing.T) {
+	for name, end := range map[string]func(f *resumeFixture){"stopped": (*resumeFixture).stop, "crashed": (*resumeFixture).crash} {
+		for how, opts := range map[string]ResumeOptions{"prompt": {Prompt: "also rename Foo"}, "no prompt": {}} {
+			t.Run(name+"/"+how, func(t *testing.T) {
+				f := newResumeFixture(t, claude.Name)
+				f.firstTurn()
+				f.heads.set("abc", "abc")
+				f.codes.setPR(openPRWithChecks("abc"))
+				end(f)
+				f.resume(opts)
+				f.agent(turnStarted("also rename Foo"))
+				f.agent(stop("To what?"))
+				f.wantStatus(question)
+			})
+		}
+	}
+}
+
 // testResumeClearsMarkedDone: a session marked done and then stopped is
 // Stopped, and its resumed agent counts.
 func testResumeClearsMarkedDone(t *testing.T) {

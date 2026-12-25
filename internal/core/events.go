@@ -20,6 +20,7 @@ var kindNames = map[rules.Kind]string{
 	rules.KindPermissionReleased: "permission-released",
 	rules.KindFinishSignal:       "finish-signal",
 	rules.KindTurnStarted:        "turn-started",
+	rules.KindTurnContinued:      "turn-continued",
 	rules.KindToolStarted:        "tool-started",
 	rules.KindToolEnded:          "tool-ended",
 	rules.KindPermissionRequest:  "permission-request",

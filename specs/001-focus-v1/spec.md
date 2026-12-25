@@ -308,7 +308,7 @@ Focus checks these rules in order, and the first that matches sets the session's
 | 10 | The agent finished its turn with no finish signal, such as after asking a question | Blocked: question |
 | 11 | Focus can't tell what the agent is doing | Blocked: unclear |
 
-Resuming a Stopped or Failed session, or sending a follow-up, starts the rules again. Only a finish signal given since the latest prompt counts. After a follow-up, the workflow's finish signal must come again: by default, new commits pushed to the open pull request; for a workflow that opens no PRs, its own signal (FR-023). There is no Unknown state: rule 11 covers it.
+Resuming a Stopped or Failed session, or sending a follow-up, starts the rules again. Only a finish signal given since the latest prompt counts. After a follow-up, the workflow's finish signal must come again: by default, new commits pushed to the open pull request; for a workflow that opens no PRs, its own signal (FR-023). One exception: a prompt that follows a turn cut short before its finish signal, by an interrupt or a usage limit, or typed over it, carries that turn on, so commits the agent pushed in it count. There is no Unknown state: rule 11 covers it.
 
 ### What works per session origin
 
