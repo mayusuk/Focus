@@ -13,8 +13,20 @@ import (
 	"strings"
 )
 
-// Default is the editor used when neither the config nor $EDITOR names one.
-const Default = "nvim"
+// defaults are the editors used when neither the config nor $EDITOR names
+// one, the first that is installed: Neovim, or the ones macOS comes with.
+var defaults = []string{"nvim", "vim", "vi"}
+
+// Default is the first of defaults on PATH, and Neovim when none is, so that
+// the error names it.
+func Default() string {
+	for _, name := range defaults {
+		if _, err := exec.LookPath(name); err == nil {
+			return name
+		}
+	}
+	return defaults[0]
+}
 
 // Resolve picks the editor command: the config's editor, then $EDITOR, then
 // Default. getenv reads the environment; os.Getenv when nil.
@@ -28,7 +40,7 @@ func Resolve(configured string, getenv func(string) string) string {
 	if e := getenv("EDITOR"); strings.TrimSpace(e) != "" {
 		return e
 	}
-	return Default
+	return Default()
 }
 
 // Editor is an editor command, such as "nvim" or "code --wait". The command
@@ -100,7 +112,7 @@ var known = map[string]traits{
 func (e Editor) words() ([]string, traits) {
 	argv := strings.Fields(e.Command)
 	if len(argv) == 0 {
-		argv = []string{Default}
+		argv = []string{Default()}
 	}
 	return argv, known[filepath.Base(argv[0])]
 }

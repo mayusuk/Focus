@@ -122,6 +122,11 @@ func TestLoadPlanExample(t *testing.T) {
 // TestLoadDefaults checks every default of a config.toml that sets only
 // what it must.
 func TestLoadDefaults(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "nvim"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	for _, tt := range []struct{ editorEnv, wantEditor string }{
 		{"hx", "hx"},
 		{"", "nvim"},
@@ -231,6 +236,11 @@ func TestLoadTerminal(t *testing.T) {
 func TestLoadMissingConfig(t *testing.T) {
 	fakeHome(t)
 	t.Setenv("EDITOR", "")
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "vim"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
 	dir := t.TempDir()
 	cfg, err := Load(dir)
 	if err != nil {
@@ -242,7 +252,7 @@ func TestLoadMissingConfig(t *testing.T) {
 	if cfg.File != filepath.Join(dir, "config.toml") {
 		t.Errorf("File = %q", cfg.File)
 	}
-	if cfg.Defaults.Agent != "claude" || cfg.Defaults.Editor != "nvim" || cfg.Attached.DetachWindowMS != 500 {
+	if cfg.Defaults.Agent != "claude" || cfg.Defaults.Editor != "vim" || cfg.Attached.DetachWindowMS != 500 {
 		t.Errorf("defaults not filled in: %+v %+v", cfg.Defaults, cfg.Attached)
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {

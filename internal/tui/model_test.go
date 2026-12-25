@@ -736,3 +736,49 @@ func TestAFailedViewLoadIsRetriedWithoutAChange(t *testing.T) {
 		t.Error("a read with no change after a successful load was not marked unchanged")
 	}
 }
+
+// TestTypedLineHints: beside a text for an agent, the line names the keys that
+// send and cancel it (SC-008), also once the text is longer than its room.
+// Short of room Esc goes first, then Enter.
+func TestTypedLineHints(t *testing.T) {
+	const reply = "reply to #7: "
+	for _, tc := range []struct {
+		label, enter string
+		width        int
+		hint         string
+	}{
+		{reply, "send", 80, "Enter send  Esc cancel"},
+		{reply, "send", 160, "Enter send  Esc cancel"},
+		{reply, "send", 53, "Enter send  Esc cancel"},
+		{reply, "send", 52, "Enter send"},
+		{reply, "send", 41, "Enter send"},
+		{reply, "send", 40, ""},
+		{"Deny Bash for #7. Note (optional): ", "deny", 80, "Enter deny  Esc cancel"},
+		{"resume #7, and tell it (optional): ", "resume", 80, "Enter resume  Esc cancel"},
+		{"/", "", 80, ""},
+	} {
+		// It opens at one size and is resized to the other, which fits it anew.
+		m := newModel(t, Options{Views: []View{newListView(Projects, 3)}})
+		m.Update(tea.WindowSizeMsg{Width: 200, Height: 24})
+		m.StartInput(Prompt{Label: tc.label, Enter: tc.enter})
+		m.Update(tea.WindowSizeMsg{Width: tc.width, Height: 24})
+		for _, text := range []string{"", "short", strings.Repeat("long ", 60) + "end"} {
+			m.input.ti.SetValue(text)
+			m.input.ti.CursorEnd()
+			line := ansi.Strip(m.renderLine())
+			if w := ansi.StringWidth(line); w > tc.width {
+				t.Errorf("%q at %d: %q is %d wide", tc.label, tc.width, line, w)
+			}
+			if !strings.HasPrefix(line, tc.label) || !strings.HasSuffix(line, tc.hint) || tc.hint == "" && strings.Contains(line, "Enter") {
+				t.Errorf("%q at %d: the line is %q, want the hint %q", tc.label, tc.width, line, tc.hint)
+			}
+			typed := strings.TrimRight(strings.TrimSuffix(line, tc.hint), " ")
+			if last := text[max(len(text)-5, 0):]; !strings.HasSuffix(typed, strings.TrimSpace(last)) {
+				t.Errorf("%q at %d: the line %q doesn't show the end of the text", tc.label, tc.width, line)
+			}
+			if c := m.View().Cursor; c == nil || tc.hint != "" && c.X > tc.width-len(tc.hint)-inputHintGap {
+				t.Errorf("%q at %d: the cursor %+v is on the hint", tc.label, tc.width, c)
+			}
+		}
+	}
+}

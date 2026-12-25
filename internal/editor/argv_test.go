@@ -11,6 +11,7 @@ import (
 // TestArgv is every editor Focus knows, and one it doesn't: with and without
 // a line, writable and read-only.
 func TestArgv(t *testing.T) {
+	onPath(t, "nvim") // for the empty command
 	covered := map[string]bool{}
 	for _, tc := range []struct {
 		command string

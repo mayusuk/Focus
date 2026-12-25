@@ -2,7 +2,7 @@
 
 Focus is a keyboard-driven terminal app for macOS that keeps a developer's coding-agent work in one place: each project's backlog, every Claude Code and Codex session with its live state, and what each session changed. The goal is a full day of agent work without hunting for a terminal tab or opening a browser.
 
-The project follows spec-driven development: the product spec says what version 1 must do, the technical plan says how it will be built, and a task list comes next.
+The project follows spec-driven development: the product spec says what version 1 must do, the technical plan says how it is built, and each phase has a work plan with its tasks. All of version 1's phases are built; the owner's release checks come before `v1.0.0`.
 
 ## Contents
 
@@ -15,16 +15,18 @@ The project follows spec-driven development: the product spec says what version 
 | [prototype/index.html](prototype/index.html) | Interactive interaction prototype of version 1 | For agreeing the interaction |
 | [spikes/](spikes/README.md) | Phase 0 throwaway spikes for risks R1 to R5, and their conventions | Built; owner's manual checks pending |
 | [spikes/FINDINGS.md](spikes/FINDINGS.md) | Summary of the five spikes: results, proposed plan changes, Phase 1 inputs, open items | For the owner to decide |
-| [plans/](plans) | The work plans, one per phase, each with one task file per issue | Phases 0 to 3 built, with the owner's manual checks pending |
+| [plans/](plans) | The work plans, one per phase, each with one task file per issue | Phases 0 to 4 built, with the owner's manual checks pending |
 | [plans/phase-3-projects-and-lifecycle/](plans/phase-3-projects-and-lifecycle/plan.md) | Phase 3's plan: resume, archive, remove and clean up sessions, one ticket across several repos, and moving between projects | Built; the owner's release check pending |
-| [cmd/focus/](cmd/focus) and [internal/](internal) | Focus itself: the `focus` binary, its TUI, the state rules, the Claude Code and Codex drivers, notifications, tmux, git worktrees and GitHub | Phases 1 to 3 |
+| [plans/phase-4-could-stories-and-release/](plans/phase-4-could-stories-and-release/plan.md) | Phase 4's plan, the last of version 1: editing from the diff, sessions started outside Focus, help and the keymap, workflow starts, and the Homebrew release | Built; the owner's release check pending |
+| [cmd/focus/](cmd/focus) and [internal/](internal) | Focus itself: the `focus` binary, its TUI, the state rules, the Claude Code and Codex drivers, notifications, tmux, git worktrees and GitHub | Phases 1 to 4 |
 | [packaging/](packaging) | The Homebrew formula's template, and the scripts and workflows of a release | Waiting for the owner's set-up |
 | [docs/releasing.md](docs/releasing.md) | How the owner sets up, makes, checks and takes back a release | For the owner to run |
 | [test/fakeagent/](test/fakeagent) | A stand-in for Claude Code or Codex that runs a script of steps and makes the same hook calls | Used by the integration tests |
-| [test/e2e/](test/e2e) | The end-to-end tests: the real `focus` TUI on a pseudo-terminal, one test per success criterion (SC-001 to SC-007), notifications with their clicks, and two projects, one across two repos, with resume, remove and archive | Runs in CI |
+| [test/e2e/](test/e2e) | The end-to-end tests: the real `focus` TUI on a pseudo-terminal, one test per success criterion (SC-001 to SC-008), notifications with their clicks, two projects, one across two repos, with resume, remove and archive, editing from the diff, sessions started outside Focus, help and `keymap.toml`, and workflow starts | Runs in CI |
 | [docs/release-check-phase-1.md](docs/release-check-phase-1.md) | The owner's manual release check for Phase 1, with real Claude Code and GitHub | For the owner to run |
 | [docs/release-check-phase-2.md](docs/release-check-phase-2.md) | The owner's manual release check for Phase 2, with real Codex, Claude Code and macOS notifications | For the owner to run |
 | [docs/release-check-phase-3.md](docs/release-check-phase-3.md) | The owner's manual release check for Phase 3, with both real agents, two repos, GitHub merges and a restart of the Mac | For the owner to run |
+| [docs/release-check-phase-4.md](docs/release-check-phase-4.md) | The owner's manual release check for Phase 4 and version 1: a first-time user on a fresh Mac (SC-008), outside sessions, workflow starts, an upgrade and an uninstall, and what is still open before `v1.0.0` | For the owner to run |
 
 ## Try Focus
 
@@ -42,7 +44,7 @@ Focus runs Claude Code and Codex on GitHub issues, on macOS, and notifies you wh
    - Codex, 0.124 or later: `npm install -g @openai/codex`, then `codex login`. Before 0.164 its hooks don't tell Focus about a usage limit or an expired login, nor, before 0.150, about an interrupted turn, and `focus doctor` warns about it.
 3. Run `focus doctor`. It checks git, tmux, the GitHub CLI login, Claude Code, Codex, terminal-notifier and the terminal a notification opens Focus in, and says how to fix what's missing. One of the two agents is enough. macOS may ask whether your terminal may control iTerm2 or Terminal: allow it, so that Focus can bring its window to the front. `focus doctor --notify` also posts a test notification and asks whether it appeared.
 4. Run `focus hooks install`. For each agent you have, it shows the change to its settings (`~/.claude/settings.json`, and `~/.codex/hooks.json` for Codex) and asks before it adds Focus's hooks beside your own. Codex then asks once to trust them: open Codex, run `/hooks` and trust Focus's entries. `focus hooks remove` takes them out.
-5. Add a project. Run `focus` and press `e` on the Projects view to open `config.toml` in your editor (or edit it yourself: it lives in `~/Library/Application Support/Focus/`, or in `$FOCUS_HOME` when that is set). Add a block like this, then save and quit:
+5. Add a project. Run `focus` and press `e` on the Projects view to open `config.toml` in your editor (`$EDITOR`, or else `nvim` or `vim`, whichever is installed; or edit it yourself: it lives in `~/Library/Application Support/Focus/`, or in `$FOCUS_HOME` when that is set). Add a block like this, then save and quit:
 
    ```toml
    [[project]]

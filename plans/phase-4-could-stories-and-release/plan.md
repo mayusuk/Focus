@@ -192,6 +192,11 @@ These are the planner's choices. **Please check 5, 7, 8, 13, 15 and 20 first.**
     - **On a branch with no commits every file is new,** compared with nothing.
     - **After `/clear` the diff goes on with the same agent's new session.**
     - **A session that has ended opens files writable,** whatever state it was in, since no agent is left to race.
+30. **The end-to-end tests (`phase-4-acceptance`).** These came up while building `test/e2e/`.
+    - **SC-006 now compares each file's content and the commit,** not only the branch, `git status` and the names of the files. A test whose own agent or editor works in a checkout says exactly what that changed, and any other change fails it.
+    - **In the SC-008 test every key pressed is in the hint line at that moment,** the Enter that sends an answer included. For that, the line where you type a reply, a follow-up, a denial's note or a resume's prompt now ends with `Enter send  Esc cancel`, or what Enter does there. Short of room, Esc goes first, then Enter. The other typed lines have no such hint.
+    - **With no editor in the config or `$EDITOR`, Focus opens the first of `nvim`, `vim` and `vi` that is installed.** plan.md says Neovim by default, which a fresh Mac doesn't have, so `e` couldn't add the first project (J0). An editor the developer names is taken as it is.
+    - **"Never" is proved by a later event:** someone else's ticket by the header saying that none of the developer's is left, an agent with no terminal by the next one showing alone, and a closed Focus by the first session finishing a whole turn more with no other beside it, and the next ticket starting only once Focus is open again.
 
 ## Left out
 

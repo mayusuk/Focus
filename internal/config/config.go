@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/mayusuk/focus/internal/editor"
 )
 
 // Agents are the agent CLIs config.toml may name.
@@ -26,7 +28,6 @@ var Terminals = []string{TerminalITerm2, TerminalApp}
 // Defaults for what config.toml leaves out.
 const (
 	DefaultAgent          = "claude"
-	DefaultEditor         = "nvim"
 	TerminalITerm2        = "iterm2"
 	TerminalApp           = "terminal"     // Terminal.app
 	DefaultTerminal       = TerminalITerm2 // FR-039: iTerm2 by default
@@ -184,10 +185,7 @@ func Load(dir string) (*Config, error) {
 	file := paths.Config()
 	var raw rawConfig
 	raw.Defaults.Agent = DefaultAgent
-	raw.Defaults.Editor = os.Getenv("EDITOR")
-	if raw.Defaults.Editor == "" {
-		raw.Defaults.Editor = DefaultEditor
-	}
+	raw.Defaults.Editor = editor.Resolve("", nil)
 	raw.Defaults.Terminal = DefaultTerminal
 	raw.Attached.DetachWindowMS = DefaultDetachWindowMS
 	raw.Attached.DetachKey = DefaultDetachKey

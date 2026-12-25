@@ -116,7 +116,9 @@ echo "== go build without cgo"
 CGO_ENABLED=0 go build ./...
 
 echo "== go test"
-run_tests ${tags[@]+"${tags[@]}"} -race -count=1 ./...
+# The end-to-end suite alone takes most of go test's default 10 minutes for a
+# package.
+run_tests ${tags[@]+"${tags[@]}"} -race -timeout 20m -count=1 ./...
 
 if [ "$stress" -gt 0 ]; then
 	base="${CHECK_BASE:-origin/main}"

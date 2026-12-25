@@ -583,6 +583,7 @@ func TestPeekReply(t *testing.T) {
 	selectRow(p, v, "session:ask")
 	p.keys("r")
 	waitScreen(p, "reply to #14:")
+	waitScreen(p, "Enter send  Esc cancel")
 	p.keys("esc")
 	waitMessage(p, "Nothing sent")
 	p.keys("r", "enter")

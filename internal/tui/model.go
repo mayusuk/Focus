@@ -589,6 +589,9 @@ type Prompt struct {
 	Short string
 	// Text is the text to start with.
 	Text string
+	// Enter is what Enter does, such as "send", for the hint beside the
+	// text; empty for none.
+	Enter string
 	// OnChange runs after each edit, with the text so far.
 	OnChange func(m *Model, text string)
 	// OnSubmit runs on Enter, back in Normal mode.
@@ -602,6 +605,8 @@ type Prompt struct {
 type prompt struct {
 	Prompt
 	ti textinput.Model
+	// hint is the keys that send and cancel, as fitInput found room for.
+	hint string
 }
 
 // StartInput opens a line to type in, in Insert mode.
@@ -624,7 +629,16 @@ func (m *Model) StartInput(p Prompt) tea.Cmd {
 // inputMin is the room a label too wide for the line leaves for the text.
 const inputMin = 10
 
-// fitInput fits the line being typed to the screen's width.
+// The hint beside the text being typed.
+const (
+	// hintedInputMin is the room for the text below which the hint gives way.
+	hintedInputMin = 15
+	// inputHintGap is the space between the text and the hint.
+	inputHintGap = 2
+)
+
+// fitInput fits the line being typed to the screen's width, with the hint at
+// its end where there is room (SC-008): Enter and Esc, or else Enter alone.
 func (m *Model) fitInput() {
 	if m.input == nil {
 		return
@@ -635,7 +649,18 @@ func (m *Model) fitInput() {
 		label = m.input.Short
 	}
 	ti.Prompt = fitLabel(label, room)
-	ti.SetWidth(max(m.width-lipgloss.Width(ti.Prompt)-1, 1))
+	text := m.width - lipgloss.Width(ti.Prompt) - 1
+	m.input.hint = ""
+	if m.input.Enter != "" {
+		enter := hintItem(KeyLabel("enter"), m.input.Enter)
+		for _, hint := range []string{enter + "  " + hintItem(KeyLabel("esc"), "cancel"), enter} {
+			if left := text - lipgloss.Width(hint) - inputHintGap; left >= hintedInputMin {
+				m.input.hint, text = hint, left
+				break
+			}
+		}
+	}
+	ti.SetWidth(max(text, 1))
 }
 
 // fitLabel cuts the middle out of a label wider than width, so a question's
@@ -842,11 +867,22 @@ func (m *Model) renderBody(height int) string {
 func (m *Model) renderLine() string {
 	switch {
 	case m.input != nil:
-		return ansi.Truncate(m.input.ti.View(), m.width, "")
+		return m.inputLine()
 	case m.overlay != nil:
 		return m.overlayHints()
 	}
 	return m.hintLine()
+}
+
+// inputLine draws the line being typed, and its hint at the right.
+func (m *Model) inputLine() string {
+	hint := m.input.hint
+	if hint == "" {
+		return ansi.Truncate(m.input.ti.View(), m.width, "")
+	}
+	room := m.width - lipgloss.Width(hint)
+	line := ansi.Truncate(m.input.ti.View(), room-inputHintGap, "")
+	return line + strings.Repeat(" ", room-lipgloss.Width(line)) + hint
 }
 
 // hintLine draws the current view's key hints, as many as fit before the key

@@ -167,12 +167,25 @@ func (p *program) waitSettled(v *ProjectsView) {
 	})
 }
 
+// nvimDir returns a new folder that holds only an nvim, for PATH.
+func nvimDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "nvim"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 // TestProjectsGolden snapshots the Projects view under teatest at 80×24
 // and 160×48: two projects with counts, one with a failed session and one
 // with a stale backlog; the doctor panel with two problems above them; the
 // no-projects screen; and a config that doesn't load. Run with -update to
 // rewrite the snapshots.
 func TestProjectsGolden(t *testing.T) {
+	// With no config to name an editor, config-error shows the default one,
+	// which is Neovim only where it is installed.
+	t.Setenv("PATH", nvimDir(t)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	for _, tc := range []struct {
 		name   string
 		config func(string) (*config.Config, error)
@@ -1063,6 +1076,8 @@ func TestEnsureConfig(t *testing.T) {
 }
 
 func TestEditorChoice(t *testing.T) {
+	bin := nvimDir(t)
+	t.Setenv("PATH", bin)
 	env := func(k string) string {
 		if k == "EDITOR" {
 			return "vim"
@@ -1080,6 +1095,13 @@ func TestEditorChoice(t *testing.T) {
 	v = NewProjectsView(ProjectsOptions{Dir: t.TempDir(), Getenv: func(string) string { return "" }})
 	if got := v.editorName(); got != "nvim" {
 		t.Errorf("with nothing set: %q, want nvim", got)
+	}
+	// On a Mac without Neovim, e opens the vim it comes with.
+	if err := os.Rename(filepath.Join(bin, "nvim"), filepath.Join(bin, "vim")); err != nil {
+		t.Fatal(err)
+	}
+	if got := v.editorName(); got != "vim" {
+		t.Errorf("with nothing set and no nvim: %q, want vim", got)
 	}
 }
 

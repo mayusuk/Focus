@@ -4,16 +4,18 @@ package e2e
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -41,7 +43,7 @@ const (
 	stateDeadline = 10 * time.Second
 )
 
-// The terminal Focus runs in.
+// The terminal Focus runs in, unless a test asks for another size.
 const (
 	termCols = 200
 	termRows = 50
@@ -101,6 +103,9 @@ func runSuite(m *testing.M) int {
 type projectSpec struct {
 	name  string
 	repos []repoSpec
+	// workflow names the project's workflow, which the test writes with
+	// world.workflow; empty for Focus's own.
+	workflow string
 }
 
 // repoSpec is one repo: acme/<name> on GitHub, with its open tickets.
@@ -112,8 +117,11 @@ type repoSpec struct {
 // ticketSpec is one open issue. Once its branch pr-#<number> is pushed, the
 // code host lists pull request pr for it, with one failed check, lint.
 type ticketSpec struct {
-	number    int
-	title     string
+	number int
+	title  string
+	// author is the login that opened it; empty for ana, who isn't the
+	// developer.
+	author    string
 	labels    []string
 	assignees []string
 	pr        int
@@ -133,9 +141,54 @@ type checkout struct {
 	before     snapshot
 }
 
+// snapshot is a checkout's branch and its commit, its git status, and the
+// hash of each file's content by path.
 type snapshot struct {
-	branch, status string
-	files          []string
+	branch, head, status string
+	files                map[string]string
+}
+
+// changes says how after differs from s, one line for each difference.
+func (s snapshot) changes(after snapshot) []string {
+	var out []string
+	for _, f := range []struct{ what, was, is string }{
+		{"branch", s.branch, after.branch}, {"commit", s.head, after.head}, {"git status", s.status, after.status},
+	} {
+		if f.was != f.is {
+			out = append(out, fmt.Sprintf("the %s was %q, is %q", f.what, f.was, f.is))
+		}
+	}
+	for _, path := range slices.Sorted(maps.Keys(s.files)) {
+		if is, ok := after.files[path]; !ok {
+			out = append(out, path+" is gone")
+		} else if is != s.files[path] {
+			out = append(out, path+" has other content")
+		}
+	}
+	for _, path := range slices.Sorted(maps.Keys(after.files)) {
+		if _, ok := s.files[path]; !ok {
+			out = append(out, path+" is new")
+		}
+	}
+	return out
+}
+
+// own takes the checkout as it is now for how Focus must leave it, after the
+// test's own agent or editor worked there. want is every change they made, as
+// changes says it, where one that ends in "…" stands for any that starts so.
+// Any other change fails the test.
+func (c *checkout) own(t *testing.T, want ...string) {
+	t.Helper()
+	after := c.snapshot(t)
+	got := c.before.changes(after)
+	if !slices.EqualFunc(got, want, func(g, w string) bool {
+		start, open := strings.CutSuffix(w, "…")
+		return g == w || open && strings.HasPrefix(g, start)
+	}) {
+		t.Fatalf("%s changed:\n%s\nwant only what the test's own agent and editor did:\n%s",
+			c.path, strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	c.before = after
 }
 
 // world is one test's machine.
@@ -157,8 +210,10 @@ type world struct {
 	notifier, osascript, lsappinfo recorder
 	// repos are the developer's checkouts, by repo name.
 	repos map[string]*checkout
-	// tuis are the focus TUIs started, whose screens a failed test shows.
-	tuis []*focusTUI
+	// tuis are the focus TUIs started, and outside the agents started outside
+	// Focus, whose screens a failed test shows.
+	tuis    []*focusTUI
+	outside []*outsideAgent
 }
 
 // newWorld sets up a machine with the projects for the test.
@@ -204,7 +259,7 @@ func newWorld(t *testing.T, projects ...projectSpec) *world {
 	w.env = append(environWithout("HOME", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_DIR",
 		"GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT", "TMUX", "TMUX_PANE",
 		"CLAUDE_CONFIG_DIR", "CODEX_HOME", "FOCUS_HOME", "FOCUS_SESSION", "FOCUS_ACTION_LOG", "FAKEAGENT_SCRIPT",
-		"FAKEAGENT_SETTINGS", "FAKEAGENT_FOCUS", "EDITOR", "VISUAL", "TERM", "LANG", "LC_ALL", "LC_CTYPE", "PATH",
+		"FAKEAGENT_SETTINGS", "FAKEAGENT_FOCUS", outsideScriptEnv, "EDITOR", "VISUAL", "TERM", "LANG", "LC_ALL", "LC_CTYPE", "PATH",
 		"GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "TERM_PROGRAM", "TERM_SESSION_ID", "ITERM_SESSION_ID", "__CFBundleIdentifier"),
 		"HOME="+w.home,
 		"CODEX_HOME="+w.codexHome,
@@ -243,7 +298,11 @@ func newWorld(t *testing.T, projects ...projectSpec) *world {
 		for _, r := range p.repos {
 			paths = append(paths, fmt.Sprintf("{ path = %q }", w.addRepo(r, &created)))
 		}
-		fmt.Fprintf(&conf, "[[project]]\nname = %q\ntracker = { kind = \"github\" }\nrepos = [%s]\n\n", p.name, strings.Join(paths, ", "))
+		fmt.Fprintf(&conf, "[[project]]\nname = %q\ntracker = { kind = \"github\" }\nrepos = [%s]\n", p.name, strings.Join(paths, ", "))
+		if p.workflow != "" {
+			fmt.Fprintf(&conf, "workflow = %q\n", p.workflow)
+		}
+		conf.WriteString("\n")
 	}
 	if err := os.WriteFile(filepath.Join(w.focusHome, "config.toml"), []byte(conf.String()), 0o644); err != nil {
 		t.Fatal(err)
@@ -256,6 +315,40 @@ func newWorld(t *testing.T, projects ...projectSpec) *world {
 		t.Fatalf("focus hooks install --yes: %v\n%s", err, out)
 	}
 	return w
+}
+
+// workflow writes the workflow called name, which a project names in its
+// projectSpec: settings are the lines between its "---" lines. Its prompt is
+// the ticket's title.
+func (w *world) workflow(name string, settings ...string) {
+	w.t.Helper()
+	dir := filepath.Join(w.focusHome, "workflows")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		w.t.Fatal(err)
+	}
+	w.writeFile(filepath.Join(dir, name+".md"), "---\n"+strings.Join(settings, "\n")+"\n---\nWork on {{ticket.title}}.\n")
+}
+
+// keymap writes the developer's keymap.toml, which Focus reads as it starts.
+func (w *world) keymap(lines ...string) {
+	w.t.Helper()
+	w.writeFile(filepath.Join(w.focusHome, "keymap.toml"), strings.Join(lines, "\n")+"\n")
+}
+
+// login makes name the login gh uses, whose tickets a workflow may start.
+func (w *world) login(name string) {
+	w.t.Helper()
+	w.record(name+"\n", "api", "user", "--jq", ".login")
+}
+
+// editor makes the program called name, such as vim, the developer's $EDITOR:
+// one that types text on a new line under the line it opens a file at, saves
+// and quits (lineEditorStub).
+func (w *world) editor(name, text string) {
+	w.t.Helper()
+	path := filepath.Join(w.bin, name)
+	writeExec(w.t, path, lineEditorStub(w.editorLog, text))
+	w.env = append(w.env, "EDITOR="+path) // the last one counts
 }
 
 // addRepo makes repo's bare remote with a first commit on main, the
@@ -427,6 +520,10 @@ const authStatus = `github.com
 
 // issueJSON is an issue as gh issue list prints it.
 func issueJSON(repo string, tk ticketSpec, created time.Time) map[string]any {
+	author := tk.author
+	if author == "" {
+		author = "ana"
+	}
 	labels, assignees := []any{}, []any{}
 	for _, l := range tk.labels {
 		labels = append(labels, map[string]any{"name": l})
@@ -437,7 +534,7 @@ func issueJSON(repo string, tk ticketSpec, created time.Time) map[string]any {
 	return map[string]any{
 		"number": tk.number, "title": tk.title, "body": "Please " + strings.ToLower(tk.title) + ".",
 		"state": "OPEN", "url": fmt.Sprintf("https://github.com/%s/issues/%d", repo, tk.number),
-		"createdAt": created.Format(time.RFC3339), "author": map[string]any{"login": "ana"},
+		"createdAt": created.Format(time.RFC3339), "author": map[string]any{"login": author},
 		"labels": labels, "assignees": assignees,
 	}
 }
@@ -660,6 +757,9 @@ func (w *world) dump() {
 	for i, u := range w.tuis {
 		t.Logf("focus TUI %d's screen:\n%s", i+1, u.term.String())
 	}
+	for _, a := range w.outside {
+		t.Logf("the terminal of the outside %s in %s:\n%s", a.agent, a.dir, a.screen.String())
+	}
 	if out, err := w.tmux("list-sessions", "-F", "#{session_name}"); err == nil {
 		for _, id := range strings.Fields(out) {
 			t.Logf("pane of session %s:\n%s", id, w.pane(id))
@@ -676,11 +776,13 @@ func (w *world) dump() {
 	}
 }
 
-// snapshot reads the checkout's branch, git status and files.
+// snapshot reads the checkout as it is now.
 func (c *checkout) snapshot(t *testing.T) snapshot {
 	t.Helper()
 	s := snapshot{
+		files:  map[string]string{},
 		branch: run(t, c.env, c.path, "git", "symbolic-ref", "--short", "HEAD"),
+		head:   run(t, c.env, c.path, "git", "rev-parse", "HEAD"),
 		status: run(t, c.env, c.path, "git", "status", "--porcelain=v1", "--untracked-files=all", "--ignored"),
 	}
 	err := filepath.WalkDir(c.path, func(p string, d fs.DirEntry, err error) error {
@@ -691,19 +793,22 @@ func (c *checkout) snapshot(t *testing.T) snapshot {
 			return filepath.SkipDir
 		}
 		if !d.IsDir() {
+			content, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
 			rel, _ := filepath.Rel(c.path, p)
-			s.files = append(s.files, rel)
+			s.files[rel] = fmt.Sprintf("%x", sha256.Sum256(content))
 		}
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sort.Strings(s.files)
 	return s
 }
 
-// focusTUI is the focus TUI on a pseudo-terminal of termCols×termRows.
+// focusTUI is the focus TUI on a pseudo-terminal.
 type focusTUI struct {
 	t      *testing.T
 	w      *world
@@ -718,19 +823,31 @@ func (w *world) startFocus() *focusTUI {
 	return w.startTUI(focusBin)
 }
 
+// startFocusSized is startFocus in a terminal of cols×rows.
+func (w *world) startFocusSized(cols, rows int) *focusTUI {
+	w.t.Helper()
+	return w.startTUISized(cols, rows, focusBin)
+}
+
 // startTUI runs a command that becomes focus's TUI in its own session, with
 // the pseudo-terminal as its controlling terminal, and waits for it to
 // draw. Clean-up asks it to stop with SIGTERM and kills it when it doesn't.
 func (w *world) startTUI(name string, args ...string) *focusTUI {
+	w.t.Helper()
+	return w.startTUISized(termCols, termRows, name, args...)
+}
+
+// startTUISized is startTUI in a terminal of cols×rows.
+func (w *world) startTUISized(cols, rows int, name string, args ...string) *focusTUI {
 	t := w.t
 	t.Helper()
 	cmd := exec.Command(name, args...)
 	cmd.Env, cmd.Dir = w.env, w.root
-	f, err := pty.StartWithAttrs(cmd, &pty.Winsize{Rows: termRows, Cols: termCols}, &syscall.SysProcAttr{Setsid: true, Setctty: true})
+	f, err := pty.StartWithAttrs(cmd, &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)}, &syscall.SysProcAttr{Setsid: true, Setctty: true})
 	if err != nil {
 		t.Fatalf("no pseudo-terminal for focus: %v", err)
 	}
-	u := &focusTUI{t: t, w: w, pty: f, term: newVT(termCols, termRows), exited: make(chan struct{})}
+	u := &focusTUI{t: t, w: w, pty: f, term: newVT(cols, rows), exited: make(chan struct{})}
 	w.tuis = append(w.tuis, u)
 	copied := make(chan struct{})
 	var out io.Writer = u.term
@@ -770,7 +887,7 @@ func (w *world) startTUI(name string, args ...string) *focusTUI {
 var keyBytes = map[string]string{
 	"enter": "\r", "esc": "\x1b", "tab": "\t", "shift+tab": "\x1b[Z", "backspace": "\x7f",
 	"up": "\x1b[A", "down": "\x1b[B", "home": "\x1b[H", "end": "\x1b[F",
-	"ctrl+w": "\x17", "ctrl+d": "\x04", "ctrl+]": "\x1d", "ctrl+c": "\x03",
+	"ctrl+w": "\x17", "ctrl+d": "\x04", "ctrl+o": "\x0f", "ctrl+]": "\x1d", "ctrl+c": "\x03",
 }
 
 // press types keys, by Bubble Tea's names or as themselves, one at a time.
