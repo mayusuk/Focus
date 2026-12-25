@@ -433,19 +433,17 @@ func TestIntegrationAttachSingleCtrlCReachesProgram(t *testing.T) {
 	h.requireState(programState{SIGINT: 1})
 }
 
-// Two Ctrl-C within the window detach: the program gets exactly one SIGINT,
-// and its session is still alive.
+// Two quick Ctrl-C presses detach, and the program sees neither, so its work
+// goes on.
 func TestIntegrationAttachQuickDoubleCtrlCDetaches(t *testing.T) {
 	h := newAttachHarness(t)
-	first := time.Now()
-	h.pressCtrlCAndWait(1)
-	if d := window/5 - time.Since(first); d > 0 {
-		time.Sleep(d)
-	}
+	h.c.press(ctrlC)
+	time.Sleep(window / 5)
+	h.requireState(programState{}) // tmux holds the first press
 	h.c.press(ctrlC)
 	h.c.requireDetached()
-	time.Sleep(200 * time.Millisecond) // give a stray SIGINT time to arrive
-	h.requireState(programState{SIGINT: 1})
+	time.Sleep(window + 200*time.Millisecond) // a held Ctrl-C would arrive by now
+	h.requireState(programState{})
 	h.requireRunning()
 }
 
@@ -486,15 +484,144 @@ func TestIntegrationAttachChangedDetachKey(t *testing.T) {
 	h.requireRunning()
 }
 
-// Another key typed inside the window reaches the program.
+// Another key inside the window sends the held Ctrl-C at once, and then the
+// key itself, whatever key it is.
 func TestIntegrationAttachOtherKeyAfterCtrlCReachesProgram(t *testing.T) {
+	for name, key := range map[string]string{"letter": "x", "enter": "\r", "escape": "\x1b", "up": "\x1b[A", "accented": "é"} {
+		t.Run(name, func(t *testing.T) {
+			ts := newTestServer(t)
+			out := filepath.Join(ts.dir, "keys")
+			tg := ts.start("keys", []string{"sh", "-c", `stty raw -echo; echo ready; exec cat > "$OUT"`}, map[string]string{"OUT": out})
+			waitFor(t, "the program to start", func() bool {
+				got, err := ts.Capture(tg, 5)
+				return err == nil && strings.Contains(got, "ready")
+			})
+			c := ts.attach(tg)
+			c.press(ctrlC)
+			time.Sleep(window / 5)
+			c.press([]byte(key)...)
+			want := "\x03" + key
+			waitFor(t, "the Ctrl-C and the key", func() bool {
+				got, _ := os.ReadFile(out)
+				return len(got) >= len(want)
+			})
+			time.Sleep(window + 200*time.Millisecond) // the Ctrl-C must not come twice
+			if got, _ := os.ReadFile(out); string(got) != want {
+				t.Errorf("the program got %q, want %q", got, want)
+			}
+			c.requireRunning()
+		})
+	}
+}
+
+// So does text pasted inside the window, except on tmux 3.4 and 3.5, which pass
+// a paste on without looking at the key bindings (tmux.conf.tmpl).
+func TestIntegrationAttachPasteAfterCtrlC(t *testing.T) {
+	ts := newTestServer(t)
+	if v := ts.tmux("-V"); strings.HasPrefix(v, "tmux 3.4") || strings.HasPrefix(v, "tmux 3.5") {
+		t.Skipf("%s sends a paste ahead of a held Ctrl-C", v)
+	}
+	out := filepath.Join(ts.dir, "keys")
+	tg := ts.start("keys", []string{"sh", "-c", `stty raw -echo; printf '\033[?2004hready'; exec cat > "$OUT"`}, map[string]string{"OUT": out})
+	waitFor(t, "the program to start", func() bool {
+		got, err := ts.Capture(tg, 5)
+		return err == nil && strings.Contains(got, "ready")
+	})
+	c := ts.attach(tg)
+	c.press(ctrlC)
+	time.Sleep(window / 5)
+	const paste = "\x1b[200~fix the bug\x1b[201~"
+	c.press([]byte(paste)...)
+	time.Sleep(window + 300*time.Millisecond)
+	if got, _ := os.ReadFile(out); string(got) != "\x03"+paste {
+		t.Errorf("the program got %q, want the Ctrl-C and then the paste", got)
+	}
+}
+
+// The mouse between two presses changes nothing: the wheel, a click or a
+// movement is not a key.
+func TestIntegrationAttachMouseBetweenCtrlCPresses(t *testing.T) {
+	for name, event := range map[string]string{"wheel": "\x1b[<64;10;10M", "click": "\x1b[<0;10;10M\x1b[<0;10;10m", "movement": "\x1b[<35;11;10M"} {
+		t.Run(name, func(t *testing.T) {
+			h := newAttachHarness(t)
+			h.c.press(ctrlC)
+			time.Sleep(window / 5)
+			h.c.press([]byte(event)...)
+			time.Sleep(window / 5)
+			h.c.press(ctrlC)
+			h.c.requireDetached()
+			time.Sleep(window + 200*time.Millisecond)
+			h.requireState(programState{})
+			h.requireRunning()
+		})
+	}
+}
+
+// The timer of a Ctrl-C that already went out, with the key after it, leaves a
+// later one alone: two more quick presses still detach unseen.
+func TestIntegrationAttachStaleCtrlCTimer(t *testing.T) {
 	h := newAttachHarness(t)
-	h.pressCtrlCAndWait(1)
+	h.c.press(ctrlC)
+	time.Sleep(window / 5)
 	h.c.press('x')
-	h.waitState("x to reach the program", func(st programState) bool { return st.Other == 1 })
+	h.waitState("the Ctrl-C and x", func(st programState) bool { return st.SIGINT == 1 && st.Other == 1 })
+	time.Sleep(window * 3 / 10)
+	h.c.press(ctrlC)
+	time.Sleep(window * 7 / 10) // the first press's timer runs out meanwhile
+	h.c.press(ctrlC)
+	h.c.requireDetached()
 	time.Sleep(window + 200*time.Millisecond)
-	h.requireAttached()
 	h.requireState(programState{SIGINT: 1, Other: 1})
+	h.requireRunning()
+}
+
+// A server that started with another detach key forgets it when the config is
+// loaded again, inside the Ctrl-C window too.
+func TestIntegrationReloadForgetsOldDetachKey(t *testing.T) {
+	h := newAttachHarness(t, func(s *Settings) { s.DetachKey = "ctrl-b" })
+	s, err := New(h.ts.Socket(), h.ts.ConfigPath(), Settings{Focus: filepath.Join(h.ts.dir, "focus bin", "focus"),
+		DetachWindowMS: int(window / time.Millisecond), DetachKey: "ctrl-]"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.reload(); err != nil {
+		t.Fatal(err)
+	}
+	h.c.press(ctrlC)
+	time.Sleep(window / 5)
+	h.c.press(0x02) // Ctrl-B
+	h.waitState("the Ctrl-C and Ctrl-B", func(st programState) bool { return st.SIGINT == 1 && st.Other == 1 })
+	h.requireAttached()
+}
+
+// The detach key inside the window detaches, and the program still gets the
+// held Ctrl-C.
+func TestIntegrationAttachDetachKeyAfterCtrlC(t *testing.T) {
+	h := newAttachHarness(t)
+	h.c.press(ctrlC)
+	time.Sleep(window / 5)
+	h.c.press(ctrlBracket)
+	h.c.requireDetached()
+	h.waitState("the held Ctrl-C", func(st programState) bool { return st.SIGINT == 1 })
+	time.Sleep(window + 200*time.Millisecond)
+	h.requireState(programState{SIGINT: 1})
+	h.requireRunning()
+}
+
+// A held Ctrl-C never reaches another session, even when the client moves to
+// one before the window closes.
+func TestIntegrationHeldCtrlCStaysOutOfOtherSessions(t *testing.T) {
+	h := newAttachHarness(t)
+	other := filepath.Join(h.ts.dir, "other.state")
+	h.ts.start("other", []string{testBinary(t)}, map[string]string{roleEnv: roleSIGINT, outEnv: other})
+	waitFor(t, "the other program to start", func() bool { _, err := readState(other); return err == nil })
+	h.c.press(ctrlC)
+	time.Sleep(window / 10)
+	h.ts.tmux("switch-client", "-c", h.c.name(), "-t", "=other:")
+	time.Sleep(window + 300*time.Millisecond)
+	if st, err := readState(other); err != nil || st != (programState{}) {
+		t.Errorf("the other session's program saw %v (err %v), want nothing", st, err)
+	}
 }
 
 // attachHarness is the SIGINT-counting program in a session, with a tmux

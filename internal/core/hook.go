@@ -363,6 +363,10 @@ func Prompted(ctx context.Context, st *store.Store, drivers Drivers, heads Heads
 // again, compared with the heads now (K15). The heads come from local refs
 // only, as for the push signal, so the hook never waits on the network.
 //
+// When the turn before was cut short, the new mark keeps the old pushed head
+// (cutShort): "continue" after an interrupt doesn't ask for more than was asked
+// before, so what the agent pushed in the turn it cut short counts.
+//
 // When the heads can't be read, the old mark stays and the problem is
 // noted; only store errors are returned. A mark Focus took meanwhile is
 // kept, since its prompt is the one this turn started on.
@@ -378,7 +382,8 @@ func (h *Hook) markTyped(ctx context.Context, id string, at time.Time, res *Resu
 	if err != nil {
 		return err
 	}
-	if focusPromptWaiting(decode(stored)) {
+	evs := decode(stored)
+	if focusPromptWaiting(evs) {
 		return nil
 	}
 	var local, pushed string
@@ -388,6 +393,7 @@ func (h *Hook) markTyped(ctx context.Context, id string, at time.Time, res *Resu
 			return nil
 		}
 	}
+	pushed = markHead(s, evs, pushed)
 	_, err = h.Store.UpdateSession(ctx, id, func(ss *store.Session) error {
 		if ss.PromptMark.At.Equal(s.PromptMark.At) {
 			ss.PromptMark = store.PromptMark{At: at, PushedHead: pushed, LocalHead: local}
@@ -418,6 +424,45 @@ func focusPromptWaiting(evs []decoded) bool {
 	return waiting
 }
 
+// cutShort reports whether the latest turn that a prompt started never came to
+// its end, before the finish signal was given: the developer interrupted it or
+// typed on while it ran, or it hit a limit. evs are the events since the prompt
+// mark. Such a turn shows as no turn-ended event, or as one without a reply
+// (Codex's Interrupt). A turn the agent started by itself counts too, unless the
+// finish signal came before it: the prompt's work was finished then. After an
+// exit or a resume the rules start again (spec.md, Session state rules).
+func cutShort(evs []decoded) bool {
+	cut, finished := false, false
+	for _, e := range evs {
+		if !e.Read {
+			continue
+		}
+		switch e.Rules.Kind {
+		case rules.KindTurnStarted:
+			cut, finished = true, false
+		case rules.KindTurnContinued:
+			cut = !finished
+		case rules.KindTurnEnded:
+			cut = cut && e.Details.Message == ""
+		case rules.KindFinishSignal:
+			cut, finished = false, true
+		case rules.KindExit, rules.KindResume:
+			cut = false
+		}
+	}
+	return cut
+}
+
+// markHead is the pushed head for a new prompt mark of s: the old mark's when
+// the turn before was cut short, and else pushed, the head now. evs are the
+// events since the old mark.
+func markHead(s store.Session, evs []decoded, pushed string) string {
+	if cutShort(evs) {
+		return s.PromptMark.PushedHead
+	}
+	return pushed
+}
+
 // prompted is Prompted, with the prompt's text kept in its event.
 func prompted(ctx context.Context, st *store.Store, drivers Drivers, heads Heads, id, text string, at time.Time) (store.Session, error) {
 	s, err := st.GetSession(ctx, id)
@@ -431,6 +476,11 @@ func prompted(ctx context.Context, st *store.Store, drivers Drivers, heads Heads
 			return store.Session{}, fmt.Errorf("read the heads for the prompt mark: %w", err)
 		}
 	}
+	stored, err := st.EventsSince(ctx, id, s.PromptMark.At)
+	if err != nil {
+		return store.Session{}, err
+	}
+	pushed = markHead(s, decode(stored), pushed)
 	if _, err := st.UpdateSession(ctx, id, func(ss *store.Session) error {
 		ss.PromptMark = store.PromptMark{At: at, PushedHead: pushed, LocalHead: local}
 		return nil

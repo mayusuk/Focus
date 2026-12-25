@@ -37,6 +37,11 @@ const (
 	// prompt may be Focus's or one the developer typed while attached, so a
 	// finish signal before it no longer counts.
 	KindTurnStarted
+	// KindTurnContinued: the agent started a turn by itself, on no one's
+	// prompt, such as when a task it ran in the background finished. It is
+	// mid-turn, but still on the latest prompt, so a finish signal given since
+	// that prompt still counts.
+	KindTurnContinued
 	// KindToolStarted: the agent is about to run a tool.
 	KindToolStarted
 	// KindToolEnded: a tool the agent ran finished.
@@ -137,6 +142,9 @@ func FactsFrom(events []Event, mark Mark, now time.Time) Facts {
 			f.MidTurn, f.TurnEnded = true, false
 			f.Permission, f.LimitOrLogin = nil, nil
 			f.FinishSignal = false
+		case KindTurnContinued:
+			f.MidTurn, f.TurnEnded = true, false
+			f.Permission, f.LimitOrLogin = nil, nil
 		case KindToolStarted, KindToolEnded:
 			f.MidTurn, f.TurnEnded = true, false
 			f.Permission = nil

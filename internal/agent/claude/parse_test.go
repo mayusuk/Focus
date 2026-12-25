@@ -34,6 +34,7 @@ type hookCase struct {
 var kindNames = map[string]rules.Kind{
 	"":                  0,
 	"TurnStarted":       rules.KindTurnStarted,
+	"TurnContinued":     rules.KindTurnContinued,
 	"ToolStarted":       rules.KindToolStarted,
 	"ToolEnded":         rules.KindToolEnded,
 	"PermissionRequest": rules.KindPermissionRequest,

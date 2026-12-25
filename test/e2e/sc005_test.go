@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -46,7 +47,6 @@ func TestSC005BothAgentsWorkTheSame(t *testing.T) {
 			"wait",
 			"permission Bash",
 			"ask "+r.second(),
-			"wait", // the first Ctrl-C of the two interrupts this one
 			"wait",
 			"commit",
 			"push",
@@ -121,16 +121,17 @@ func (r agentRun) steps(w *world, u *focusTUI) {
 	u.waitSession(waitDeadline, r.number, r.title, "Blocked: question")
 	u.waitPanel(r.second())
 
-	// Attach, and Ctrl-C twice comes back: the agent gets the first, and
-	// keeps running. The Stop hook has to be over first, or that Ctrl-C
-	// would interrupt it instead of the prompt.
-	w.waitLog("session="+id+" event=Stop ", 2)
+	// Attach, and Ctrl-C twice comes back: the agent gets neither, and keeps
+	// running.
 	r.attach(w, u, id)
 	u.write("\x03")
 	time.Sleep(60 * time.Millisecond)
 	u.write("\x03")
 	r.back(w, u)
-	w.waitPane(id, "SIGINT 1", 1)
+	time.Sleep(800 * time.Millisecond) // a held Ctrl-C would arrive by now
+	if pane := w.pane(id); strings.Contains(pane, "SIGINT") {
+		w.t.Fatalf("%s's agent was interrupted by the two Ctrl-C that detached:\n%s", ticket, pane)
+	}
 	// Then Ctrl-], which the agent never sees.
 	r.attach(w, u, id)
 	u.write("\x1d")

@@ -67,7 +67,8 @@ type Attached struct {
 	DetachKey      string
 }
 
-// DetachWindow is how soon a second Ctrl-C must follow the first to detach.
+// DetachWindow is how soon a second Ctrl-C must follow the first to detach, and
+// so how long tmux holds a single one before the agent gets it.
 func (a Attached) DetachWindow() time.Duration {
 	return time.Duration(a.DetachWindowMS) * time.Millisecond
 }

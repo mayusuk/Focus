@@ -101,7 +101,7 @@ Put a file `keymap.toml` beside `config.toml`, with only the keys you want to ch
 
 [attached]                  # while you are attached to a session
 detach_key       = "ctrl-o" # beside two quick Ctrl-C, which always return to Focus
-detach_window_ms = 400      # how quick they must be
+detach_window_ms = 400      # how quick they must be; one Ctrl-C alone reaches the agent this much later
 ```
 
 - The sections are `[global]` for every view, `[projects]`, `[project]`, `[diff]`, `[picker]` for the dispatch picker, `[link]` for the list of tickets that `L` opens, `[help]` and `[attached]`. A view's own key wins over the same key in `[global]`.
