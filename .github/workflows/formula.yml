@@ -1,0 +1,46 @@
+# Installs the Homebrew formula from a throwaway tap, against an archive of the
+# commit under test, and runs brew test. It is a job of its own, not part of
+# CI's test job, to keep that within its time limit, and runs only when the
+# packaging changes.
+#
+# GitHub runs the copy in .github/workflows/, which the owner makes from
+# packaging/workflows/ (docs/releasing.md). packaging/packaging_test.go keeps
+# the two the same.
+name: Formula
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - packaging/**
+      - .github/workflows/release.yml
+      - .github/workflows/formula.yml
+      # Homebrew builds with its own Go, so a newer one here breaks the install.
+      - go.mod
+  pull_request:
+    paths:
+      - packaging/**
+      - .github/workflows/release.yml
+      - .github/workflows/formula.yml
+      - go.mod
+
+permissions:
+  contents: read
+
+concurrency:
+  group: formula-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: install the formula
+    # GitHub's own machine, which is thrown away, since this installs packages.
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install the formula and test it
+        run: packaging/homebrew/check-install.sh
