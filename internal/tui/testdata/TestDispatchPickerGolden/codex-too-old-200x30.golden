@@ -1,14 +1,14 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Sessions │ Archived (0)                                                                                                                                                                              │
-│   No sessions yet. Pick a ticket and press d to dispatch.                                                                                                                                            │
+│ Running │ Outside │ Backlog │ Archived (0)                                                                                                                                                           │
 │   Backlog (7)                                                                                                                                                                                        │
-│ › ○ #3 Show the board's order                              ╭────────────────────────────────────────────────────────────────────────────╮                                 acme/api · feature · @dev1 │
-│   ○ #12 Add the dispatch picker                            │ Dispatch #3 Show the board's order                                         │                                                   acme/api │
-│   ○ #1 Fix the login redirect                              │                                                                            │                                     acme/web · bug · @dev2 │
-│   ○ #14 Rename the config key                              │ › Agent  ‹ Claude Code ›  ✓ ready · 2.1.353                                │                                                   acme/api │
-│   ○ #2 Handle a closed board                               │          ✗ Codex 0.118.0 is older than 0.124, the first with the hooks     │                           acme/api · bug, good first issue │
-│   ○ #4 Dark mode for the settings page                     │            Focus needs                                                     │                                                   acme/web │
-│   ○ #21 Bump Go                                            │            fix: Upgrade Codex to 0.124 or later: npm install -g            │                                                   acme/api │
+│ › ○ #3 Show the board's order                                                                                                                                             acme/api · feature · @dev1 │
+│   ○ #12 Add the dispatch picker                            ╭────────────────────────────────────────────────────────────────────────────╮                                                   acme/api │
+│   ○ #1 Fix the login redirect                              │ Dispatch #3 Show the board's order                                         │                                     acme/web · bug · @dev2 │
+│   ○ #14 Rename the config key                              │                                                                            │                                                   acme/api │
+│   ○ #2 Handle a closed board                               │ › Agent  ‹ Claude Code ›  ✓ ready · 2.1.353                                │                           acme/api · bug, good first issue │
+│   ○ #4 Dark mode for the settings page                     │          ✗ Codex 0.118.0 is older than 0.124, the first with the hooks     │                                                   acme/web │
+│   ○ #21 Bump Go                                            │            Focus needs                                                     │                                                   acme/api │
+│                                                            │            fix: Upgrade Codex to 0.124 or later: npm install -g            │                                                            │
 │                                                            │            @openai/codex@latest, or brew upgrade codex if Homebrew         │                                                            │
 │                                                            │            installed it                                                    │                                                            │
 │                                                            │   Model  ‹ opus ›                                                          │                                                            │

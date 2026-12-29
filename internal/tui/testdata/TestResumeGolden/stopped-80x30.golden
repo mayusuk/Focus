@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────╮╭──────────────────────────────╮
-│ Sessions │ Archived (0)                      ││ Peek                         │
+│ Running │ Outside │ Backlog │ Archived (0)   ││ Peek                         │
 │   Needs you (5)                              ││ ■ Stopped · Claude Code      │
 │   ✗ Failed 2h                    #17 Parse … ││ #20 Try the other parser     │
 │     Exited (exit status 3): panic: nil map   ││                              │
@@ -19,11 +19,11 @@
 │ › ■ Stopped                      #20 Try th… ││                              │
 │   Done (1)                                   ││                              │
 │   ✓ Done                         #21 Bump Go ││                              │
-│   Backlog (4)                                ││                              │
-│   ○ #3 Show the board's order       acme/api ││                              │
-│   ○ #1 Fix the login redirect       acme/web ││                              │
-│   ○ #2 Handle a closed board        acme/api ││                              │
-│   ○ #4 Dark mode for the settings…  acme/web ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
 │                                              ││                              │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────╯
 Enter peek  u resume  b next blocked  d dispatch  m mark done  A archive  ? help

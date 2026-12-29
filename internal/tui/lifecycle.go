@@ -17,7 +17,7 @@ import (
 
 // Archiving, removing and cleaning up sessions (spec.md, J5.6, US4.5, US13.2
 // to US13.6, FR-047 to FR-049; Phase 3 plan decisions 4 to 11 and 25). A
-// archives the selected session, or brings it back on the Archived page; X
+// archives the selected session, or brings it back on the Archived tab; X
 // removes it; c cleans up a Done one. What each would stop and lose is
 // checked off the UI goroutine first, and asked about.
 
@@ -29,11 +29,11 @@ const LifecycleTimeout = 2 * time.Minute
 // %s is the session.
 const ArchiveQuestion = "Archive %s? This stops its agent; its worktree and branch stay. [y/N] "
 
-// The texts of the Archived page and of the panel; Keys.Text fills in the
+// The texts of the Archived tab and of the panel; Keys.Text fills in the
 // keys.
 const (
-	// NoArchivedText is what the Archived page says when it is empty.
-	NoArchivedText = "No archived sessions. {archive} on the Sessions page archives the selected one, which then shows here."
+	// NoArchivedText is what the Archived tab says when it is empty.
+	NoArchivedText = "No archived sessions. {archive} on the Running tab archives the selected one, which then shows here: {tab-running} goes there."
 	// ArchivedText is under what an archived session shows in the panel.
 	ArchivedText = "Archived: {archive} brings it back, {remove} removes it."
 	// CleanUpText is under a Done session's output while it has a worktree.
@@ -81,7 +81,7 @@ func (v *ProjectView) lifecycleActions() []Action {
 }
 
 func (v *ProjectView) archiveHint() string {
-	if v.onArchived() {
+	if v.onTab(archivedPage) {
 		return "bring back"
 	}
 	return ""
@@ -130,10 +130,10 @@ func (v *ProjectView) lifecycle(id, what string, run func(ctx context.Context, s
 
 // archive is A: it archives the selected session, at once when its agent has
 // ended and after a question when it runs (plan decision 9). On the Archived
-// page it brings the session back (decision 10).
+// tab it brings the session back (decision 10).
 func (v *ProjectView) archive(m *Model) tea.Cmd {
 	verb := "archive"
-	if v.onArchived() {
+	if v.onTab(archivedPage) {
 		verb = "restore"
 	}
 	r, ok := v.target(m, "archive", verb)
@@ -147,7 +147,7 @@ func (v *ProjectView) archive(m *Model) tea.Cmd {
 	if r.sd.session.Archived {
 		return v.lifecycle(id, "brought back", func(ctx context.Context, s Steer) tea.Msg {
 			_, err := s.Unarchive(ctx, id)
-			return lifecycleDone{id: id, done: "Brought " + name + " back to the Sessions page", failed: "Couldn't bring " + name + " back", err: err}
+			return lifecycleDone{id: id, done: "Brought " + name + " back to the Running tab", failed: "Couldn't bring " + name + " back", err: err}
 		})
 	}
 	st := m.Store()

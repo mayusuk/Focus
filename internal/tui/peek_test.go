@@ -622,12 +622,12 @@ func TestPeekPanelStartsAfresh(t *testing.T) {
 			})
 			selectRow(p, v, "session:ask")
 			p.keys("enter")
-			if s := p.screen(); !strings.Contains(s, "Peek") || !strings.Contains(s, "Backlog (") {
+			if s := p.screen(); !strings.Contains(s, "Peek") || !strings.Contains(s, "Needs you (") {
 				t.Errorf("%s: Enter doesn't show the panel beside the list:\n%s", what, s)
 			}
 			p.keys("j")
 			p.look(func(*Model) {
-				if r, _ := v.list.Selected(); r.Key() == "session:ask" {
+				if r, _ := v.shown().Selected(); r.Key() == "session:ask" {
 					t.Errorf("%s: with the panel open again, j didn't move in the list", what)
 				}
 			})
@@ -889,13 +889,13 @@ func TestPeekHints(t *testing.T) {
 		want []string
 	}{
 		// perm and ask have no tmux target in these tests, so no attach.
-		{"perm", []string{"peek", "approve", "deny", "jump-next-blocked", "diff", "mark-done", "stop", "filter"}},
-		{"ask", []string{"peek", "reply", "jump-next-blocked", "diff", "mark-done", "stop", "filter"}},
-		{"review", []string{"peek", "reply", "attach", "jump-next-blocked", "diff", "mark-done", "stop", "filter"}},
-		{"working", []string{"peek", "attach", "jump-next-blocked", "diff", "mark-done", "stop", "filter"}},
-		{"failed", []string{"peek", "resume", "jump-next-blocked", "diff", "mark-done", "stop", "archive", "remove", "filter"}},
-		{"stopped", []string{"peek", "resume", "jump-next-blocked", "diff", "dispatch", "mark-done", "archive", "remove", "filter"}},
-		{"done", []string{"clean-up", "peek", "jump-next-blocked", "diff", "dispatch", "archive", "remove", "filter"}},
+		{"perm", []string{"peek", "approve", "deny", "jump-next-blocked", "diff", "mark-done", "stop", "tab-outside", "tab-backlog", "tab-archived"}},
+		{"ask", []string{"peek", "reply", "jump-next-blocked", "diff", "mark-done", "stop", "tab-outside", "tab-backlog", "tab-archived"}},
+		{"review", []string{"peek", "reply", "attach", "jump-next-blocked", "diff", "mark-done", "stop", "tab-outside", "tab-backlog", "tab-archived"}},
+		{"working", []string{"peek", "attach", "jump-next-blocked", "diff", "mark-done", "stop", "tab-outside", "tab-backlog", "tab-archived"}},
+		{"failed", []string{"peek", "resume", "jump-next-blocked", "diff", "mark-done", "stop", "archive", "remove", "tab-outside", "tab-backlog", "tab-archived"}},
+		{"stopped", []string{"peek", "resume", "jump-next-blocked", "diff", "dispatch", "mark-done", "archive", "remove", "tab-outside", "tab-backlog", "tab-archived"}},
+		{"done", []string{"clean-up", "peek", "jump-next-blocked", "diff", "dispatch", "archive", "remove", "tab-outside", "tab-backlog", "tab-archived"}},
 	} {
 		selectRow(p, v, "session:"+tc.row)
 		p.look(func(m *Model) {

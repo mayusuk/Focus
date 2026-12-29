@@ -236,7 +236,7 @@ func TestJumpFromEveryPlace(t *testing.T) {
 		"a Diff view":            func(s *switcher) { s.open("api"); s.openDiff("a-work") },
 		"a filtered backlog": func(s *switcher) {
 			s.open("api")
-			s.keys("f")
+			s.keys("3", "f")
 			s.typeText("bug")
 			s.keys("enter")
 			s.waitFor(5*time.Second, "the filter", func(m *Model) bool { return m.Mode() == Normal && !s.project.filter.empty() })
@@ -272,7 +272,7 @@ func TestJumpInAFilteredProject(t *testing.T) {
 	seedBacklog(t, st, tNow)
 	s := startSwitcher(t, st, configOf("api", 1))
 	s.open("api")
-	s.keys("f")
+	s.keys("3", "f")
 	s.typeText("bug")
 	s.keys("enter")
 	selectRow(s.program, s.project, "session:a-work")
@@ -392,6 +392,7 @@ func TestProjectNotInTheConfig(t *testing.T) {
 	}
 
 	s.open("old")
+	s.keys("3")
 	screen = s.screen()
 	if !strings.Contains(screen, NoBacklogText) || strings.Contains(screen, "Left behind") || strings.Contains(screen, "HTTP 502") {
 		t.Errorf("old's view doesn't say it isn't in the config, in place of its backlog:\n%s", screen)
@@ -461,6 +462,7 @@ func TestRenameWhileFocusRuns(t *testing.T) {
 	}
 	s.open("old")
 	// Put back while the developer is in it, it has a backlog again.
+	s.keys("3")
 	s.reread(configOf("old", 1))
 	waitScreen(s.program, LoadingBacklogText)
 }
@@ -492,7 +494,7 @@ func TestRowsAddUpToTheStatusLine(t *testing.T) {
 // a project that isn't in the config.
 func TestNotInConfigGolden(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {160, 30}} {
-		for _, view := range []string{"projects", "project", "none-left"} {
+		for _, view := range []string{"projects", "project", "project-outside", "project-backlog", "none-left"} {
 			t.Run(fmt.Sprintf("%s-%dx%d", view, size[0], size[1]), func(t *testing.T) {
 				st := newStore(t)
 				seedProjects(t, st, renamed...)
@@ -501,8 +503,14 @@ func TestNotInConfigGolden(t *testing.T) {
 					load = configOf()
 				}
 				s := startSwitcher(t, st, load, size[0], size[1])
-				if view == "project" {
+				if view != "projects" && view != "none-left" {
 					s.open("old")
+				}
+				switch view {
+				case "project-outside":
+					s.keys("2")
+				case "project-backlog":
+					s.keys("3")
 				}
 				out := s.screen()
 				checkSize(t, out, size[0], size[1])

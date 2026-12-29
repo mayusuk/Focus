@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────╮
-│ Sessions │ Archived (0)                                              ││ Peek                                         │
+│ Running │ Outside │ Backlog │ Archived (0)                           ││ Peek                                         │
 │   Needs you (5)                                                      ││ ◐ Working · Claude Code                      │
 │   ✗ Failed 2h                    #17 Parse the new hook payload      ││ #19 closed · Drop the old migration          │
 │     Exited (exit status 3): panic: nil map                           ││                                              │
@@ -19,12 +19,12 @@
 │   ■ Stopped                      #20 Try the other parser            ││                                              │
 │   Done (1)                                                           ││                                              │
 │   ✓ Done                         #21 Bump Go                         ││                                              │
-│   Backlog (4)                                                        ││                                              │
-│   ○ #3 Show the board's order             acme/api · feature · @dev1 ││                                              │
-│   ○ #1 Fix the login redirect                 acme/web · bug · @dev2 ││                                              │
-│   ○ #2 Handle a closed board        acme/api · bug, good first issue ││                                              │
-│   ○ #4 Dark mode for the settings page                      acme/web ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
 │                                                                      ││                                              │
 ╰──────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯
-Enter peek  a attach  b next blocked  m mark done  s stop  f filter backlog  R refresh backlog  A archive  ? help
+Enter peek  a attach  b next blocked  m mark done  s stop  2 Outside  3 Backlog  4 Archived  A archive  X remove  ? help
  NORMAL  api                                                                             Blocked 5 (1 failed) · Review 1

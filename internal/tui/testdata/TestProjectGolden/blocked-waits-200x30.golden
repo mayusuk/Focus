@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Sessions │ Archived (0)                                                                                                                                                                              │
+│ Running │ Outside │ Backlog │ Archived (0)                                                                                                                                                           │
 │   Needs you (3)                                                                                                                                                                                      │
 │ › ◆ Blocked: permission 3h   #32 Waits three hours  acme/api  pr-#32  Claude Code  opus  focus                                                                                                       │
 │     Wants to use Bash: rm -rf build                                                                                                                                                                  │
@@ -9,14 +9,14 @@
 │     Wants to use Bash: go test ./...                                                                                                                                                                 │
 │   Working (1)                                                                                                                                                                                        │
 │   ◐ Working                  #34 Works              acme/api  pr-#34  Claude Code  opus  focus                                                                                                       │
-│   Backlog (7)                                                                                                                                                                                        │
-│   ○ #3 Show the board's order                                                                                                                                             acme/api · feature · @dev1 │
-│   ○ #12 Add the dispatch picker                                                                                                                                                             acme/api │
-│   ○ #1 Fix the login redirect                                                                                                                                                 acme/web · bug · @dev2 │
-│   ○ #14 Rename the config key                                                                                                                                                               acme/api │
-│   ○ #2 Handle a closed board                                                                                                                                        acme/api · bug, good first issue │
-│   ○ #4 Dark mode for the settings page                                                                                                                                                      acme/web │
-│   ○ #21 Bump Go                                                                                                                                                                             acme/api │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -26,5 +26,5 @@
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-Enter peek  b next blocked  m mark done  s stop  f filter backlog  R refresh backlog  A archive  X remove  Tab next page  j down  k up  / search  Esc back  : command  ? help
+Enter peek  b next blocked  m mark done  s stop  2 Outside  3 Backlog  4 Archived  A archive  X remove  Tab next page  j down  k up  / search  Esc back  : command  ? help
  NORMAL  api                                                                                                                                                                        Blocked 3 · Review 0

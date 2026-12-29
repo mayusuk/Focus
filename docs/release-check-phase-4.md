@@ -84,13 +84,13 @@ Tick each when the steps named beside it went as written.
 
    | # | What should happen | By the hints alone |
    | --- | --- | --- |
-   | 1 | They open the project | [ ] |
+   | 1 | They open the project, and find its tickets on the Backlog tab | [ ] |
    | 2 | They select ticket A among the four and dispatch it | [ ] |
-   | 3 | The row shows **Blocked: question**, and they notice | [ ] |
+   | 3 | They find its session on the Running tab. The row shows **Blocked: question**, and they notice | [ ] |
    | 4 | They read the question in full, and answer it | [ ] |
    | 5 | The row shows **Blocked: permission**. They read the command, and approve it | [ ] |
 
-   Look closely at three places: moving the selection, which the hint line leaves out on a ticket when it is short of room; sending the answer, where the line they type on ends with `Enter send  Esc cancel`; and whether they find `?`. For a first-time user who knows vim the first may be no guess at all. If the agent never asks for permission, its settings allow the command: have them reply "Now run `curl -sI https://example.org`", or note that no permission came up.
+   Look closely at four places: going from one tab to another, which the hint line names on an empty tab and on a ticket; moving the selection, which the hint line leaves out on a ticket when it is short of room; sending the answer, where the line they type on ends with `Enter send  Esc cancel`; and whether they find `?`. For a first-time user who knows vim the second may be no guess at all. If the agent never asks for permission, its settings allow the command: have them reply "Now run `curl -sI https://example.org`", or note that no permission came up.
 7. Ask what they would have liked to see, and add it to the table of guesses.
 
 ## 2. Edit from the diff (US7)
@@ -116,7 +116,7 @@ repos   = [{ path = "~/code/focus-sample" }]
 
 Step 1 already dispatched A on the other Mac. If its pull request is open, close it and delete its branch on GitHub, so A can start afresh here.
 
-1. Run `focus`, open `sample`, and dispatch A. Answer its question and its permission. When it has written the file, reply: "Now change the first and the last line of the README, commit nothing, then stop and wait." Wait until it is Blocked again.
+1. Run `focus`, open `sample`, and dispatch A on Backlog (`3`). Its session is on Running (`1`). Answer its question and its permission. When it has written the file, reply: "Now change the first and the last line of the README, commit nothing, then stop and wait." Wait until it is Blocked again.
 2. Press `D` and Enter on `README.md`, move to the last changed line, and press `e`. Go through the list with your own editor. Then quit Focus, set another one that isn't vim, such as `export EDITOR=nano` or `export EDITOR="code --wait"`, start Focus and go through it again.
 
    | # | Step | Your editor | Another |
@@ -143,11 +143,11 @@ Focus's hooks run inside the agent and find Focus's folder by this variable. In 
 
    | # | What should happen | Claude Code | Codex |
    | --- | --- | --- | --- |
-   | 1 | Within a few seconds it shows under **Unlinked**, with `!` for your own checkout | [ ] | [ ] |
+   | 1 | Within a few seconds it shows on `sample`'s **Outside** tab (`2`), with `!` for your own checkout | [ ] | [ ] |
    | 2 | When it asks, the row shows **Blocked: question** and the blocked count goes up | [ ] | [ ] |
    | 3 | From the Projects view, `b` opens it. The panel has the question, the terminal, its tty (compare with `tty` in that tab) and the folder | [ ] | [ ] |
    | 4 | `a` and `r` do nothing but say where to go | [ ] | [ ] |
-   | 5 | `L` lists the open tickets. Choose B: the session moves among the others, and B leaves the backlog | [ ] | [ ] |
+   | 5 | `L` lists the open tickets. Choose B: a message says that the session moved to Running, where it is among the others, and B leaves the backlog | [ ] | [ ] |
    | 6 | `D` shows the line about colours, and says that it shows your own changes too | [ ] | [ ] |
    | 7 | Answer it in its own tab: the row goes to Working, and back to Blocked when it stops | [ ] | [ ] |
    | 8 | Leave the agent (`/exit`, or Ctrl-D): the row goes, and B is back in the backlog | [ ] | [ ] |
@@ -233,7 +233,7 @@ A and B have had a session by now, and a workflow never takes such a ticket agai
    ```
 
    Add `workflow = "ship"` to the project in `config.toml`. C was never dispatched, so close it on GitHub, or the workflow takes it as a third.
-3. Run `focus` and touch nothing. Within about a minute the status line says "ship started #\<F\> in sample", the newest ticket of yours. G stays in the backlog above it. Open `sample`: the top says "ship starts your tickets · 1 of 1 running", and the row's origin is `workflow`.
+3. Run `focus` and touch nothing. Within about a minute the status line says "ship started #\<F\> in sample", the newest ticket of yours. G stays in the backlog above it. Open `sample`: the top of Running says "ship starts your tickets · 1 of 1 running", and the row's origin is `workflow`.
 4. While F runs, E doesn't start. Answer F's questions and permissions as they come. Once F has its pull request and shows **Ready for review**, E starts within about a minute.
 5. When E is Ready for review too, the top says "ship waits: no ticket of yours left". D and G never started. Quit Focus, open one more issue as yourself and wait two minutes: nothing starts (`tmux ls` doesn't show Focus's sessions; `gh pr list --repo <you>/focus-sample` and `ls "$FOCUS_HOME"/worktrees/sample/focus-sample` show no new one). Close that issue again, take the `workflow` line out of the config, and start Focus.
 6. **Your checkout (SC-006):**

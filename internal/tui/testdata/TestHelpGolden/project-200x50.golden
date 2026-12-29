@@ -1,29 +1,32 @@
-╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Sessions │ Archived (0)                                    ╭────────────────────────────────────────────────────────────────────────────╮                                                            │
-│   Needs you (5)                                            │ Help                                                                  1/37 │                                                            │
-│ › ✗ Failed 2h                    #17 Parse the new hook pay│   Project view                                                             │17  Claude Code  opus  focus                                │
-│     Exited (exit status 3): panic: nil map                 │ › Esc           back               back                                    │                                                            │
-│   ◆ Blocked: unclear 30m         #16 Retry gh on a 502     │   Enter         peek               peek                                    │16  Claude Code  opus  focus                                │
-│     no hook call from the agent since the prompt; run focus│   u             resume             resume                                  │                                                            │
-│   ◆ Blocked: question 12m        #14 Rename the config key │   r             reply              reply                                   │14  Claude Code  opus  focus                                │
-│     Asks: Should I keep the old key as an alias?           │   y             approve            approve                                 │                                                            │
-│   ◆ Blocked: permission 4m       #12 Add the dispatch picke│   n             deny               deny                                    │12  Claude Code  opus  focus                                │
-│     Wants to use Bash: npm test -- --watch=false           │   s             stop               stop                                    │                                                            │
-│   ◆ Blocked: limit or login 1m   #15 Cache the board query │   m             mark-done          mark done                               │15  Claude Code  opus  focus                                │
-│     usage limit: Limit resets at 3pm                       │   A             archive            archive                                 │                                                            │
-│   Ready for review (1)                                     │   X             remove             remove                                  │                                                            │
-│   ● Ready for review             #18 Show the PR's checks  │   c             clean-up           clean up                                │18  Claude Code  opus  focus                                │
-│   Working (1)                                              │   a             attach             attach                                  │                                                            │
-│   ◐ Working                      #19 Drop the old migration│   L             link               link to a ticket                        │19  Claude Code  opus  focus                                │
-│   Stopped (1)                                              │   d             dispatch           dispatch                                │                                                            │
-│   ■ Stopped                      #20 Try the other parser  │   Ctrl-D        dispatch-again     dispatch again                          │20  Claude Code  opus  focus                                │
-│   Done (1)                                                 │   h  ←          close-group        close group                             │                                                            │
-│   ✓ Done                         #21 Bump Go               │   f             filter             filter backlog                          │21  Claude Code  opus  focus                                │
-│   Backlog (4)                                              │   R             refresh            refresh backlog                         │                                                            │
-│   ○ #3 Show the board's order                              │   D             diff               diff                                    │                                 acme/api · feature · @dev1 │
-│   ○ #1 Fix the login redirect                              │                                                                            │                                     acme/web · bug · @dev2 │
-│   ○ #2 Handle a closed board                               │   Every view                                                               │                           acme/api · bug, good first issue │
-│   ○ #4 Dark mode for the settings page                     │   j  ↓          down               down                                    │                                                   acme/web │
+╭────────────────────────────────────────────────────────────╭────────────────────────────────────────────────────────────────────────────╮────────────────────────────────────────────────────────────╮
+│ Running │ Outside │ Backlog │ Archived (0)                 │ Help                                                                  1/41 │                                                            │
+│   Needs you (5)                                            │   Project view                                                             │                                                            │
+│ › ✗ Failed 2h                    #17 Parse the new hook pay│ › Esc           back               back                                    │17  Claude Code  opus  focus                                │
+│     Exited (exit status 3): panic: nil map                 │   Enter         peek               peek                                    │                                                            │
+│   ◆ Blocked: unclear 30m         #16 Retry gh on a 502     │   u             resume             resume                                  │16  Claude Code  opus  focus                                │
+│     no hook call from the agent since the prompt; run focus│   r             reply              reply                                   │                                                            │
+│   ◆ Blocked: question 12m        #14 Rename the config key │   y             approve            approve                                 │14  Claude Code  opus  focus                                │
+│     Asks: Should I keep the old key as an alias?           │   n             deny               deny                                    │                                                            │
+│   ◆ Blocked: permission 4m       #12 Add the dispatch picke│   s             stop               stop                                    │12  Claude Code  opus  focus                                │
+│     Wants to use Bash: npm test -- --watch=false           │   m             mark-done          mark done                               │                                                            │
+│   ◆ Blocked: limit or login 1m   #15 Cache the board query │   A             archive            archive                                 │15  Claude Code  opus  focus                                │
+│     usage limit: Limit resets at 3pm                       │   X             remove             remove                                  │                                                            │
+│   Ready for review (1)                                     │   c             clean-up           clean up                                │                                                            │
+│   ● Ready for review             #18 Show the PR's checks  │   a             attach             attach                                  │18  Claude Code  opus  focus                                │
+│   Working (1)                                              │   1             tab-running        the Running tab                         │                                                            │
+│   ◐ Working                      #19 Drop the old migration│   2             tab-outside        the Outside tab                         │19  Claude Code  opus  focus                                │
+│   Stopped (1)                                              │   3             tab-backlog        the Backlog tab                         │                                                            │
+│   ■ Stopped                      #20 Try the other parser  │   4             tab-archived       the Archived tab                        │20  Claude Code  opus  focus                                │
+│   Done (1)                                                 │   L             link               link to a ticket                        │                                                            │
+│   ✓ Done                         #21 Bump Go               │   d             dispatch           dispatch                                │21  Claude Code  opus  focus                                │
+│                                                            │   Ctrl-D        dispatch-again     dispatch again                          │                                                            │
+│                                                            │   h  ←          close-group        close group                             │                                                            │
+│                                                            │   f             filter             filter backlog                          │                                                            │
+│                                                            │   R             refresh            refresh backlog                         │                                                            │
+│                                                            │   D             diff               diff                                    │                                                            │
+│                                                            │                                                                            │                                                            │
+│                                                            │   Every view                                                               │                                                            │
+│                                                            │   j  ↓          down               down                                    │                                                            │
 │                                                            │   k  ↑          up                 up                                      │                                                            │
 │                                                            │   gg  Home      top                top                                     │                                                            │
 │                                                            │   G  End        bottom             bottom                                  │                                                            │
@@ -40,9 +43,6 @@
 │                                                            │   b             jump-next-blocked  next blocked                            │                                                            │
 │                                                            │                                                                            │                                                            │
 │                                                            │   While attached to a session                                              │                                                            │
-│                                                            │   Ctrl-C                           interrupt the agent                     │                                                            │
-│                                                            │   Ctrl-C twice                     back to Focus                           │                                                            │
-│                                                            │   Ctrl-]                           back to Focus                           │                                                            │
 │                                                            ╰────────────────────────────────────────────────────────────────────────────╯                                                            │
 │                                                                                                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

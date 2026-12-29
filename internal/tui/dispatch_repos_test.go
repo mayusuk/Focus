@@ -177,7 +177,7 @@ func TestDispatchRepoHints(t *testing.T) {
 
 // TestDispatchReposResults: when all, some or none of the repos start, the
 // message says how many and where, with the first error, and the group's row
-// is selected. When nothing was stored, the ticket is back in the backlog
+// is on Running. When nothing was stored, the ticket is back in the backlog
 // and can be dispatched again (US10.1; Phase 3 plan decision 12).
 func TestDispatchReposResults(t *testing.T) {
 	noServer, noBranch := errors.New("tmux: no server running"), errors.New("fatal: bad base\nhint: fetch it.")
@@ -191,13 +191,13 @@ func TestDispatchReposResults(t *testing.T) {
 		{"all", nil, "Started 3 sessions on #3, in acme/api, acme/web and acme/docs: Claude Code · opus, each in a new worktree.", false,
 			"api Working · web Working · docs Working"},
 		{"one not", map[string]error{"web": noServer},
-			"#3 didn't start in acme/web: tmux: no server running. Started 2 of 3 sessions, in acme/api and acme/docs. The group's row shows them all.", true,
+			"#3 didn't start in acme/web: tmux: no server running. Started 2 of 3 sessions, in acme/api and acme/docs. The group's row on Running shows them all.", true,
 			"api Working · web Failed"},
 		{"two not", map[string]error{"api": noBranch, "web": noServer},
-			"#3 didn't start in acme/api and acme/web: fatal: bad base hint: fetch it. Started 1 of 3 sessions, in acme/docs. The group's row shows them all.", true,
+			"#3 didn't start in acme/api and acme/web: fatal: bad base hint: fetch it. Started 1 of 3 sessions, in acme/docs. The group's row on Running shows them all.", true,
 			"api Failed"},
 		{"none", map[string]error{"api": noServer, "web": noServer, "docs": noServer},
-			"Couldn't dispatch #3 in acme/api, acme/web and acme/docs: tmux: no server running. The group's row shows them all.", true,
+			"Couldn't dispatch #3 in acme/api, acme/web and acme/docs: tmux: no server running. The group's row on Running shows them all.", true,
 			"api Failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -210,7 +210,7 @@ func TestDispatchReposResults(t *testing.T) {
 			if failed := waitMessage(p, tc.msg); failed != tc.failed {
 				t.Errorf("shown as an error: %v, want %v", failed, tc.failed)
 			}
-			wantSelected(p, v, "dispatched", "group:group-1")
+			wantOnRunning(p, v, "group:group-1")
 			p.look(func(*Model) {
 				if len(v.starting) != 0 || slices.Contains(rowKeys(v), "ticket:acme/api#3") {
 					t.Errorf("the ticket is still starting: rows %v", rowKeys(v))
@@ -243,7 +243,7 @@ func TestDispatchReposResults(t *testing.T) {
 			if msg, _ := m.Message(); strings.Contains(msg, "group's row") {
 				t.Errorf("the message names a row there isn't: %q", msg)
 			}
-			if r, _ := v.list.Selected(); r.Key() != "ticket:acme/api#3" || r.(ticketRow).starting {
+			if r, _ := v.shown().Selected(); r.Key() != "ticket:acme/api#3" || r.(ticketRow).starting {
 				t.Errorf("selected %q, want the ticket, not starting", r.Key())
 			}
 		})
@@ -252,7 +252,7 @@ func TestDispatchReposResults(t *testing.T) {
 		}
 		p.keys("d", "j", "j", "l", " ", "enter")
 		waitRequests(p, f, 2)
-		wantSelected(p, v, "dispatched again", "group:group-2")
+		wantOnRunning(p, v, "group:group-2")
 	})
 	t.Run("refused as a whole", func(t *testing.T) {
 		p, v, _ := startDispatch(t, dispatchSetup{status: readyClaude, size: []int{200, 30},
@@ -324,7 +324,7 @@ func TestDispatchReposStarting(t *testing.T) {
 	p.keys("d")
 	waitMessage(p, "#2 is already starting")
 	close(release)
-	wantSelected(p, v, "started", "group:group-1")
+	wantOnRunning(p, v, "group:group-1")
 	if after := backlog(); slices.Contains(after, "ticket:acme/api#2") {
 		t.Errorf("the ticket is still in the backlog: %v", after)
 	}
@@ -332,14 +332,14 @@ func TestDispatchReposStarting(t *testing.T) {
 
 // TestDispatchReposSettle: the row leaves the backlog once every session has
 // been in the view's data, whenever it was: before the dispatch was done, in
-// parts, or in a session archived since. With one session left of the group,
-// that one is selected. Another project never shows the row.
+// parts, or in a session archived since. Dispatched again from a
+// session, the group's row is selected, or the one session left of it. Another project never shows the row.
 func TestDispatchReposSettle(t *testing.T) {
 	t2 := dispatchTicket{id: tracker.TicketID{Repo: "acme/api", Number: 2}}
 	member := func(name string) store.Session {
 		return store.Session{ID: name, Project: "api", Repo: "acme/" + name, TicketRepo: "acme/api", TicketNumber: 2, GroupID: "g", State: "working"}
 	}
-	done := dispatchDone{ticket: t2, out: core.Dispatched{Session: member("api"), GroupID: "g"}}
+	done := dispatchDone{ticket: t2, again: true, out: core.Dispatched{Session: member("api"), GroupID: "g"}}
 	for _, r := range reposConfig("api", "web").Projects[0].Repos {
 		done.out.Repos = append(done.out.Repos, core.RepoDispatched{Repo: r, Session: member(r.GitHub.Name)})
 	}
@@ -365,15 +365,15 @@ func TestDispatchReposSettle(t *testing.T) {
 		return m, v, show, func() bool { return slices.Contains(rowKeys(v), "ticket:acme/api#2") }
 	}
 	selected := func(v *ProjectView) string {
-		r, _ := v.list.Selected()
+		r, _ := v.shown().Selected()
 		return r.Key()
 	}
 	t.Run("in parts, after", func(t *testing.T) {
 		m, v, show, starting := setup(t)
 		v.dispatched(m, done)
 		show("api")
-		if !starting() || selected(v) == "session:api" {
-			t.Errorf("with one session: starting %v, selected %s", starting(), selected(v))
+		if !starting() || v.selectKey != "group:g" {
+			t.Errorf("with one session: starting %v, still to select %q", starting(), v.selectKey)
 		}
 		show("api", "web")
 		if starting() || selected(v) != "group:g" {

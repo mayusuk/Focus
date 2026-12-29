@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -214,7 +215,7 @@ func TestWorkflowHeaderGolden(t *testing.T) {
 			want: "ship-feature waits: #7 in web couldn't start: no network"},
 		{name: "start-lost", state: core.SchedulerState{Login: "dev1", Lost: map[string]core.StartFailure{"api": lost("api", 2)}}, others: true,
 			want: "ship-feature waits: no ticket of yours left, and #2 couldn't start: no network"},
-		{name: "filtering", session: at(rules.Working, 0), state: known, keys: []string{"f"}, want: "ship-feature starts your tickets · 1 of 1 running"},
+		{name: "filtering", session: at(rules.Failed, 0), state: known, keys: []string{"3", "f"}, want: "ship-feature waits: #40 failed and holds its slot"},
 	} {
 		for _, size := range [][2]int{{80, 30}, {200, 30}} {
 			t.Run(fmt.Sprintf("%s-%dx%d", tc.name, size[0], size[1]), func(t *testing.T) {
@@ -253,6 +254,36 @@ func TestWorkflowHeaderGolden(t *testing.T) {
 				}
 				golden.RequireEqual(t, out)
 			})
+		}
+	}
+}
+
+// TestWorkflowHeaderTabs: how the workflow stands shows on Running, on Backlog
+// only while a problem keeps it from starting tickets, and nowhere else.
+func TestWorkflowHeaderTabs(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		state core.SchedulerState
+		want  []int
+	}{
+		{"starting", core.SchedulerState{Login: "dev1"}, []int{runningPage}},
+		{"a problem", core.SchedulerState{LoginErr: errors.New("no answer")}, []int{runningPage, backlogPage}},
+	} {
+		for _, width := range []int{80, 200} {
+			st := newStore(t)
+			seedBacklog(t, st, tNow)
+			p, v := startProject(t, st, ProjectOptions{Scheduler: func() core.SchedulerState { return tc.state }}, width, 30)
+			p.look(func(*Model) { v.SetConfig(startsTickets(1), nil) })
+			var got []int
+			for page := range numPages {
+				p.keys(tabs[page].key)
+				if strings.Contains(listText(p.screen()), "ship-feature") {
+					got = append(got, page)
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("%s at %d columns: the workflow shows on tabs %v, want %v", tc.name, width, got, tc.want)
+			}
 		}
 	}
 }

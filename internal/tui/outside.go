@@ -337,23 +337,25 @@ func (v *ProjectView) outsideHere() []store.OutsideSession {
 	return out
 }
 
-// followOutside keeps up with the outside session that was selected before the
-// list was read again. One that has ended closes the panel; the message waits
-// for Shown, which has the model.
-func (v *ProjectView) followOutside(was outsideRow) {
+// followOutside keeps up with the outside session that was selected on tab page
+// before the list was read again. When that tab shows and the session has ended,
+// the panel closes; the message waits for Shown, which has the model.
+func (v *ProjectView) followOutside(page int, was outsideRow) {
 	here := v.outsideHere()
 	if hasOutside(here, was.Key()) {
 		return
 	}
 	next, says := outsideGone(was.o, v.data.allOutside, here)
 	if next == "" {
-		v.closePeek()
-		v.gone = says
+		if v.onTab(page) {
+			v.closePeek()
+			v.gone = says
+		}
 		return
 	}
-	for i, r := range v.list.Rows() {
+	for i, r := range v.lists[page].Rows() {
 		if r.Key() == next {
-			v.list.Select(i)
+			v.lists[page].Select(i)
 		}
 	}
 }
@@ -395,7 +397,11 @@ func (v *ProjectView) OpenOutside(m *Model, o store.OutsideSession) tea.Cmd {
 		project = core.OutsideProject(v.projects(), o)
 	}
 	if project != "" {
-		return v.openRow(m, project, outsideKey(o))
+		page := outsidePage
+		if o.TicketNumber != 0 {
+			page = runningPage
+		}
+		return v.openRow(m, project, outsideKey(o), page)
 	}
 	pv, ok := m.views[Projects].(*ProjectsView)
 	if !ok {
@@ -528,7 +534,7 @@ func (v *ProjectView) link(m *Model) tea.Cmd {
 	}
 	r, ok := v.selectedOutside()
 	if !ok {
-		m.Inform(LinkOnlyOutsideText)
+		m.Inform(v.there(outsidePage, LinkOnlyOutsideText))
 		return nil
 	}
 	if r.o.TicketNumber == 0 && len(v.openTickets()) == 0 {
@@ -607,7 +613,7 @@ func (l *linker) choose(m *Model) tea.Cmd {
 		defer cancel()
 		if r.none {
 			_, err := st.UnlinkOutside(ctx, o.Agent, o.AgentSessionID)
-			return linkDone{done: fmt.Sprintf("Unlinked %s from #%d", outsideAgent(o), o.TicketNumber), err: err}
+			return linkDone{done: fmt.Sprintf("Unlinked %s from #%d%s", outsideAgent(o), o.TicketNumber, movedTo(outsidePage)), err: err}
 		}
 		_, err := st.LinkOutside(ctx, o.Agent, o.AgentSessionID, r.t.Repo, r.t.Number)
 		if errors.Is(err, store.ErrNotFound) {
@@ -616,9 +622,17 @@ func (l *linker) choose(m *Model) tea.Cmd {
 				err = fmt.Errorf("#%d is no longer among the project's tickets", r.t.Number)
 			}
 		}
-		return linkDone{done: fmt.Sprintf("Linked %s to #%d", outsideAgent(o), r.t.Number), err: err}
+		done := fmt.Sprintf("Linked %s to #%d", outsideAgent(o), r.t.Number)
+		if o.TicketNumber == 0 {
+			done += movedTo(runningPage)
+		}
+		return linkDone{done: done, err: err}
 	}
 }
+
+// movedTo ends the message of a link that moves the session to tab page, where
+// the developer doesn't follow it.
+func movedTo(page int) string { return ": it moved to " + tabs[page].title }
 
 // linked says what a link did.
 func (v *ProjectView) linked(m *Model, d linkDone) tea.Cmd {

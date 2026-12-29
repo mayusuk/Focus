@@ -105,6 +105,9 @@ func (f *outsideGit) begin(s outsider, opts DiffOptions, size ...int) {
 		if m.Current().ID() != view || f.project.lastCfg == nil {
 			return false
 		}
+		if view == Project {
+			return pick(f.project, key)
+		}
 		l := m.Current().Panes()[0].Page().List
 		i := slices.IndexFunc(l.Rows(), func(r Row) bool { return r.Key() == key })
 		if i >= 0 {

@@ -149,21 +149,32 @@ func startDispatch(t *testing.T, s dispatchSetup) (*program, *ProjectView, *fake
 	return p, v, f
 }
 
-// selectRow selects the row with key.
+// selectRow selects the row with key, on the tab that holds it.
 func selectRow(p *program, v *ProjectView, key string) {
 	p.t.Helper()
 	found := false
 	p.look(func(m *Model) {
-		for i, r := range v.list.Rows() {
-			if r.Key() == key {
-				v.list.Select(i)
-				found = true
-			}
-		}
+		found = pick(v, key)
 	})
 	if !found {
 		p.t.Fatalf("no row %q in %v", key, keysOf(p, v))
 	}
+}
+
+// wantOnRunning waits for a dispatch's row, with key, on the Running tab, checks
+// that the developer is still on Backlog (FR-051), and then goes to the row.
+func wantOnRunning(p *program, v *ProjectView, key string) {
+	p.t.Helper()
+	p.waitFor(5*time.Second, key+" on Running", func(*Model) bool {
+		page, _, ok := rowOf(v, key)
+		return ok && page == runningPage
+	})
+	p.look(func(*Model) {
+		if !v.onTab(backlogPage) {
+			p.t.Errorf("the dispatch left Backlog for tab %d", v.panes[0].PageIndex())
+		}
+		pick(v, key)
+	})
 }
 
 // waitChecked waits for the open picker's check of agent.
@@ -194,8 +205,8 @@ func waitMessage(p *program, text string) (failure bool) {
 
 // TestDispatchDefaults: d then Enter dispatches at once with the project's
 // agent and model and the ticket's own repo (US1.1, US1.6, US1.7); the
-// ticket leaves the backlog and its session shows under Working, selected
-// (US1.3, US1.9).
+// ticket leaves the backlog, where the developer stays, and its session shows
+// under Working on Running (US1.3, US1.9, FR-051).
 func TestDispatchDefaults(t *testing.T) {
 	for _, tc := range []struct {
 		ticket   string
@@ -216,10 +227,7 @@ func TestDispatchDefaults(t *testing.T) {
 				t.Errorf("request %+v, want api's %v with claude, opus and %s, no note", r, tc.id, tc.repoPath)
 			}
 			waitMessage(p, fmt.Sprintf("Started Claude Code · opus on #%d in a new worktree, on pr-#%d.", tc.id.Number, tc.id.Number))
-			p.waitFor(5*time.Second, "the new session, selected", func(m *Model) bool {
-				r, ok := v.list.Selected()
-				return ok && r.Key() == "session:fs-1"
-			})
+			wantOnRunning(p, v, "session:fs-1")
 			for _, k := range keysOf(p, v) {
 				if k == tc.ticket {
 					t.Errorf("%s is still in the backlog", tc.ticket)
@@ -316,7 +324,7 @@ func TestDispatchCancel(t *testing.T) {
 	// The list's keys work again.
 	p.keys("j")
 	p.look(func(m *Model) {
-		if r, _ := v.list.Selected(); r.Key() != "ticket:acme/api#12" {
+		if r, _ := v.shown().Selected(); r.Key() != "ticket:acme/api#12" {
 			t.Errorf("j selected %q", r.Key())
 		}
 	})
@@ -682,7 +690,7 @@ func TestDispatchAgainUsesTheTicketsRepo(t *testing.T) {
 }
 
 // TestDispatchError: a failed dispatch shows its error in the message
-// area; a session that failed to start shows Failed on its row, selected.
+// area, on Backlog; a session that failed to start shows Failed on its row.
 func TestDispatchError(t *testing.T) {
 	t.Run("refused", func(t *testing.T) {
 		p, v, _ := startDispatch(t, dispatchSetup{status: readyClaude,
@@ -699,7 +707,7 @@ func TestDispatchError(t *testing.T) {
 		}
 		// The ticket is still in the backlog, no longer starting.
 		p.look(func(m *Model) {
-			if r, _ := v.list.Selected(); r.Key() != "ticket:acme/api#3" || r.(ticketRow).starting {
+			if r, _ := v.shown().Selected(); r.Key() != "ticket:acme/api#3" || r.(ticketRow).starting {
 				t.Errorf("selected %q, want the ticket, not starting", r.Key())
 			}
 		})
@@ -718,10 +726,8 @@ func TestDispatchError(t *testing.T) {
 		selectRow(p, v, "ticket:acme/api#3")
 		p.keys("d", "enter")
 		waitMessage(p, "Couldn't dispatch #3: start Claude Code: tmux: no server running")
-		p.waitFor(5*time.Second, "the Failed session, selected", func(m *Model) bool {
-			r, ok := v.list.Selected()
-			return ok && r.Key() == "session:fs-1"
-		})
+		waitMessage(p, "Its session is on Running.")
+		wantOnRunning(p, v, "session:fs-1")
 		if s := p.screen(); !strings.Contains(s, "Failed") || !strings.Contains(s, "tmux: no server running") {
 			t.Errorf("no Failed row:\n%s", s)
 		}
@@ -772,7 +778,7 @@ func TestDispatchStaysStartingUntilTheSessionShows(t *testing.T) {
 		v.starting = map[string]*startingTicket{t3.key(): {project: "api", ticket: t3, seen: map[string]bool{}}}
 		before := v.data
 		starting := func() bool {
-			for _, r := range v.list.Rows() {
+			for _, r := range v.lists[backlogPage].Rows() {
 				if tr, ok := r.(ticketRow); ok && tr.t.Number == 3 {
 					return tr.starting
 				}
@@ -845,7 +851,7 @@ func TestDispatchWithoutConfigOrDispatcher(t *testing.T) {
 		st := newStore(t)
 		p, _ := startProject(t, st, ProjectOptions{})
 		p.keys("d")
-		waitMessage(p, "Select a backlog ticket to dispatch it")
+		waitMessage(p, "Select a ticket to dispatch it, on the Backlog tab: 3 goes there")
 	})
 }
 

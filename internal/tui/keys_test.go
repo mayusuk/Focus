@@ -216,7 +216,7 @@ func newSweep(t *testing.T, keys map[string]string) *sweep {
 	for _, a := range defaultKeys().reg.Actions() {
 		for _, k := range a.Keys {
 			switch l := KeyLabel(k); l {
-			case "a", "A", ":": // a is a word and : is punctuation: see below
+			case "a", "A", ":", "1", "2", "3", "4": // a word, punctuation and numbers: see below
 			default:
 				labels = append(labels, regexp.QuoteMeta(l))
 			}
@@ -224,7 +224,8 @@ func newSweep(t *testing.T, keys map[string]string) *sweep {
 	}
 	return &sweep{t: t, keys: keys, literal: regexp.MustCompile(
 		`(?m)(?:^|[\s(·/│])(?:` + strings.Join(labels, "|") + `)(?:[\s,;:.)/│]|$)` +
-			`|(?:attach with|[Pp]ress) [aA:](?:\W|$)|(?:^|[.:;·│] *)[aA] (?:tries|brings|archives?|attach|on the)\b`)}
+			`|(?:attach with|[Pp]ress) [aA:](?:\W|$)|(?:^|[.:;·│] *)[aA] (?:tries|brings|archives?|attach|on the)\b` +
+			`|(?:^|[\s:])[1-4] (?:goes|Running|Outside|Backlog|Archived)\b`)}
 }
 
 // typed are the keys of Insert mode, which can't be moved, and marks that
@@ -261,12 +262,15 @@ func TestSweepFindsLiteralKeys(t *testing.T) {
 		"y approve · n deny":                               true,
 		"Ctrl-W, then":                                     true,
 		"page: Tab goes there":                             true,
+		"on the Backlog tab: 3 goes there":                 true,
+		"d dispatch  1 Running  4 Archived":                true,
 		"press / to search":                                true,
 		"Enter peeks at the selected session":              true,
 		"A permission request waits":                       false,
 		"Wants to use a tool":                              false,
 		"it's done: a remote didn't answer":                false,
 		":resume resumes it":                               false,
+		"Archived (4)":                                     false,
 		"Stop #7? Its worktree and branch stay.":           false,
 		"Type quit and press Ж. Sessions keep running.":    false,
 		"Couldn't read acme/api: gh: HTTP 502 (try later)": false,
@@ -300,12 +304,12 @@ func sweepSessions() []seeded {
 	)
 }
 
-// each selects every row of the Project view, on both pages, with the ticket
+// each selects every row of the Project view, on every tab, with the ticket
 // group open.
 func (r *router) each(fn func(key string)) {
 	v := r.project
 	v.setGroupOpen("g", true)
-	for page, l := range []*List{v.list, v.archived} {
+	for page, l := range v.lists {
 		v.panes[0].ShowPage(page)
 		for i := range l.Rows() {
 			row := l.Rows()[i]
@@ -316,7 +320,7 @@ func (r *router) each(fn func(key string)) {
 			fn(row.Key())
 		}
 	}
-	v.panes[0].ShowPage(sessionsPage)
+	v.panes[0].ShowPage(runningPage)
 }
 
 // TestTextsFollowTheKeys moves every action to another key, goes through the
@@ -351,7 +355,6 @@ func TestTextsFollowTheKeys(t *testing.T) {
 			"session:cleaned":     {"diff"},
 			"session:old-stopped": {"archive", "remove"},
 			"session:old-done":    {"archive", "remove"},
-			"ticket:acme/api#3":   {"dispatch"},
 		}
 		for _, open := range []bool{false, true} {
 			v.peek.open = open
@@ -359,8 +362,8 @@ func TestTextsFollowTheKeys(t *testing.T) {
 				what := fmt.Sprintf("the panel on %s, open %v", key, open)
 				text := strings.Join([]string{v.peekAbove(200, 60), v.peek.requests.Render(200, 60), m.hintLine()}, "\n")
 				switch {
-				case !open && strings.HasPrefix(key, "ticket:"):
-					s.check(what, m.hintLine(), "dispatch")
+				case strings.HasPrefix(key, "ticket:"): // which has no panel
+					s.check(what, m.hintLine(), "dispatch", "tab-running")
 				case !open: // only the hints show
 					s.check(what, m.hintLine(), "peek")
 				default:
@@ -374,7 +377,7 @@ func TestTextsFollowTheKeys(t *testing.T) {
 			t.Errorf("no such rows: %v", want)
 		}
 		v.setGroupOpen("g", false)
-		v.list.Select(slices.IndexFunc(v.list.Rows(), func(r Row) bool { return r.Key() == "group:g" }))
+		pick(v, "group:g")
 		s.check("a closed group's panel", v.peekAbove(200, 60), "peek")
 		s.check("a closed group's advice", func() string { a, _ := v.SelectedGroup(); return a }(), "peek")
 	})
@@ -413,7 +416,7 @@ func TestTextsFollowTheKeys(t *testing.T) {
 		s.t = t
 		r.each(func(row string) {
 			for _, a := range m.reg.Actions() {
-				if _, ok := m.reg.Key(Project, a.Name); !ok || slices.Contains([]string{"back", "diff", "next-page", "prev-page", "close-group", "down", "up", "top", "bottom", "zoom", "next-pane"}, a.Name) {
+				if _, ok := m.reg.Key(Project, a.Name); !ok || slices.Contains([]string{"back", "diff", "next-page", "prev-page", "tab-running", "tab-outside", "tab-backlog", "tab-archived", "close-group", "down", "up", "top", "bottom", "zoom", "next-pane"}, a.Name) {
 					continue // these move away from the row
 				}
 				r.heard = nil
@@ -436,8 +439,8 @@ func TestTextsFollowTheKeys(t *testing.T) {
 		})
 		v.panes[0].ShowPage(archivedPage)
 		v.openFilter(m)
-		s.check("the filter on the Archived page", r.said(), "next-page")
-		v.panes[0].ShowPage(sessionsPage)
+		s.check("the filter on the Archived tab", r.said(), "tab-backlog")
+		v.panes[0].ShowPage(runningPage)
 		m.findNext(true)
 		s.check("n before a search", r.said(), "search")
 		r.press("ctrl+c")
@@ -450,7 +453,7 @@ func TestTextsFollowTheKeys(t *testing.T) {
 
 	t.Run("messages", func(t *testing.T) {
 		s.t = t
-		v.list.Select(slices.IndexFunc(v.list.Rows(), func(r Row) bool { return r.Key() == "session:working" }))
+		pick(v, "session:working")
 		uncommitted := core.Removal{Work: workspace.RemovalCheck{Uncommitted: []string{"a"}}}
 		noConv := fmt.Errorf("x: %w", core.ErrNoConversation)
 		job := func(id string, clean bool) removal { return removal{id: id, name: "#1", clean: clean} }
@@ -511,7 +514,14 @@ func TestTextsFollowTheKeys(t *testing.T) {
 		s.t = t
 		data, was := v.data, v.data
 		defer func() { v.data = was; v.setRows() }()
-		rows := func() string { v.setRows(); return v.list.Render(200, 60) + "\n" + v.archived.Render(200, 60) }
+		rows := func() string {
+			v.setRows()
+			var out []string
+			for _, l := range v.lists {
+				out = append(out, l.Render(200, 60))
+			}
+			return strings.Join(out, "\n")
+		}
 		data.sessions, data.archived = nil, nil
 		v.data = data
 		s.check("no sessions", rows(), "dispatch", "archive")
@@ -654,7 +664,7 @@ func TestActionWithoutAKey(t *testing.T) {
 	r := newRouter(t, st, noKey("resume", "picker-type", "picker-prev-choice"))
 	v := r.project
 	v.peek.open = true
-	v.list.Select(slices.IndexFunc(v.list.Rows(), func(r Row) bool { return r.Key() == "session:stopped" }))
+	pick(v, "session:stopped")
 	if text := ansi.Strip(v.peekAbove(200, 60)); !strings.Contains(text, ":resume resumes it, with a prompt") {
 		t.Errorf("the panel:\n%s", text)
 	}

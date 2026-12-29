@@ -59,7 +59,7 @@ func TestSC005BothAgentsWorkTheSame(t *testing.T) {
 
 	u := w.startFocus()
 	u.openProject("shop")
-	u.waitText("Backlog (2)")
+	u.waitBacklog(2)
 	for _, r := range runs {
 		u.dispatchTo(r.agent, r.model, r.number, r.title)
 	}
@@ -182,7 +182,7 @@ func (r agentRun) attach(w *world, u *focusTUI, id string) {
 	w.t.Helper()
 	u.press("a")
 	w.waitClients("attached to #"+fmt.Sprint(r.number), id)
-	u.waitGone("Backlog (")
+	u.waitGone("Archived (")
 	u.waitGone("Back from")
 }
 
@@ -191,5 +191,5 @@ func (r agentRun) back(w *world, u *focusTUI) {
 	w.t.Helper()
 	w.waitClients("detached")
 	u.waitStatus(fmt.Sprintf("Back from #%d. It keeps running.", r.number))
-	u.waitText("Backlog (")
+	u.waitText("Archived (")
 }

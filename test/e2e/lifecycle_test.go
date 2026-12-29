@@ -32,7 +32,7 @@ func TestRemove(t *testing.T) {
 	u.waitSession(waitDeadline, 3, "Rename the queue", "Blocked: question")
 	u.dispatch(4, "Trim the logs")
 	u.waitSession(waitDeadline, 4, "Trim the logs", "Ready for review")
-	u.waitText("Backlog (0)")
+	u.waitBacklog(0)
 
 	// An uncommitted file: refused, with nothing asked and nothing gone.
 	draft := filepath.Join(w.worktree("shop", "api", 1), "draft.txt")
@@ -59,7 +59,7 @@ func TestRemove(t *testing.T) {
 	u.waitText("pr-#2 has 1 commit that is on no remote. Delete the branch too? [y/N]")
 	u.answer("n")
 	u.waitStatus("Removed #2 with its worktree; branch pr-#2 stays; its ticket is back in the backlog")
-	u.waitText("Backlog (1)")
+	u.waitBacklog(1)
 	if dir := w.worktree("shop", "api", 2); w.exists(dir) {
 		t.Errorf("the worktree %s is still there", dir)
 	}
@@ -75,7 +75,7 @@ func TestRemove(t *testing.T) {
 	u.waitText("pr-#3 has 1 commit that is on no remote. Delete the branch too? [y/N]")
 	u.answer("y")
 	u.waitStatus("Removed #3 with its worktree and branch; its ticket is back in the backlog")
-	u.waitText("Backlog (2)")
+	u.waitBacklog(2)
 	w.checkGone("shop", "api", 3)
 
 	// Everything pushed: one question, and the pushed branch stays on GitHub.
@@ -84,7 +84,7 @@ func TestRemove(t *testing.T) {
 	u.waitText("Remove #4 with its worktree and branch pr-#4?")
 	u.answer("y")
 	u.waitStatus("Removed #4 with its worktree and branch; its ticket is back in the backlog")
-	u.waitText("Backlog (3)")
+	u.waitBacklog(3)
 	w.checkGone("shop", "api", 4)
 	w.git(w.bare("api"), "rev-parse", "--verify", "refs/heads/"+branchOf(4))
 
@@ -93,7 +93,7 @@ func TestRemove(t *testing.T) {
 }
 
 // TestArchive is US13.2 and US13.6: an archived session leaves the list and
-// its ticket returns to the backlog; the Archived page keeps the session with
+// its ticket returns to the backlog; the Archived tab keeps the session with
 // its state and summary; and bringing it back takes the ticket out again.
 // The session is Codex's, since the fake Claude Code writes no transcript for
 // Focus to read a summary from.
@@ -106,14 +106,14 @@ func TestArchive(t *testing.T) {
 	u.openProject("shop")
 	u.dispatchTo("Codex", "gpt-6.3-astra", 7, title)
 	u.waitSession(waitDeadline, 7, title, "Blocked: question")
-	u.waitText("Backlog (1)")
+	u.waitBacklog(1)
 	u.press("A")
 	u.waitText("Archive #7? This stops its agent; its worktree and branch stay. [y/N]")
 	u.answer("y")
 	u.waitStatus("Archived #7; its ticket is back in the backlog")
-	u.waitText("Backlog (2)")
 	u.waitText("Archived (1)")
 	u.waitText("No sessions yet.")
+	u.waitBacklog(2)
 	if dir := w.worktree("shop", "api", 7); !w.exists(dir) {
 		t.Errorf("archiving deleted the worktree %s", dir)
 	}
@@ -126,13 +126,13 @@ func TestArchive(t *testing.T) {
 	u.waitText("shop", "Backlog 2")
 	u.openProject("shop")
 
-	// The Archived page has the session as it was.
-	u.press("tab")
+	// The Archived tab has the session as it was.
+	u.press("4")
 	u.waitText("› ", "Stopped", "#7 "+title, question)
 	u.press("A")
-	u.waitStatus("Brought #7 back to the Sessions page")
+	u.waitStatus("Brought #7 back to the Running tab")
 	u.waitText("Archived (0)")
-	u.press("shift+tab")
-	u.waitText("Backlog (1)")
+	u.press("1")
+	u.waitBacklog(1)
 	u.waitSession(waitDeadline, 7, title, "Stopped")
 }

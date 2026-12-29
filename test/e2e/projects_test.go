@@ -38,8 +38,9 @@ func TestTwoProjectsOneAcrossTwoRepos(t *testing.T) {
 	u.openProject("shop")
 	u.dispatchInto(7, "Add the store", "api", "web")
 	u.waitStatus("Started 2 sessions on #7, in acme/api and acme/web")
+	u.toRunning()
 	u.waitGroup(waitDeadline, ticket, "Blocked: question", "api Blocked: question", "web Working")
-	u.waitText("Backlog (1)")
+	u.waitBacklog(1)
 	api, web := w.session("api", 7), w.session("web", 7)
 
 	// One ticket in the other project.
@@ -118,12 +119,12 @@ func TestTwoProjectsOneAcrossTwoRepos(t *testing.T) {
 	u.press("A")
 	u.waitStatus("Archived #7 in acme/web  ")
 	u.waitText("Archived (1)")
-	u.waitText("Backlog (1)")
+	u.waitBacklog(1)
 	u.waitText("› ", "Done", ticket, "acme/api")
 	u.press("A")
 	u.waitStatus("Archived #7 in acme/api; its ticket is back in the backlog")
 	u.waitText("Archived (2)")
-	u.waitText("Backlog (2)")
+	u.waitBacklog(2)
 }
 
 // TestARepoThatDoesNotStart is a dispatch into two repos of which one can't
@@ -148,6 +149,7 @@ func TestARepoThatDoesNotStart(t *testing.T) {
 	u.openProject("shop")
 	u.dispatchInto(7, "Add the store", "api", "web")
 	u.waitStatus("#7 didn't start in acme/web:")
+	u.toRunning()
 	u.waitGroup(waitDeadline, ticket, "Failed", "api Working", "web Failed")
 
 	// api's session works on, up to its pull request.

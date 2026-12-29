@@ -370,7 +370,7 @@ func (v *ProjectView) closeGroup(m *Model) tea.Cmd {
 		v.setGroupOpen(r.sd.session.GroupID, false)
 		return nil
 	}
-	m.Inform("Select a ticket group, or one of its sessions, to close the group")
+	m.Inform(v.there(runningPage, "Select a ticket group, or one of its sessions, to close the group"))
 	return nil
 }
 
@@ -385,30 +385,7 @@ func rowGroup(r Row) string {
 	return ""
 }
 
-// selectSession keeps the selection among the sessions when the last one in
-// the list went, by a removal or an archive: it goes to the one before,
-// rather than on to the backlog.
-func (v *ProjectView) selectSession(was Row) {
-	isSession := func(r Row) bool {
-		switch r.(type) {
-		case sessionRow, groupRow, outsideRow:
-			return true
-		}
-		return false
-	}
-	if now, ok := v.list.Selected(); !isSession(was) || !ok || isSession(now) {
-		return
-	}
-	rows := v.list.Rows()
-	for i := len(rows) - 1; i >= 0; i-- {
-		if isSession(rows[i]) {
-			v.list.Select(i)
-			return
-		}
-	}
-}
-
-// selectRelated keeps the selection near row was when the list no longer
+// selectRelated keeps Running's selection near row was when the list no longer
 // has it: on its ticket group's row, or on the one session left of the
 // group.
 func (v *ProjectView) selectRelated(was Row) {
@@ -417,7 +394,7 @@ func (v *ProjectView) selectRelated(was Row) {
 		return
 	}
 	at := -1
-	for i, r := range v.list.Rows() {
+	for i, r := range v.lists[runningPage].Rows() {
 		if r.Key() == was.Key() {
 			return
 		}
@@ -426,7 +403,7 @@ func (v *ProjectView) selectRelated(was Row) {
 		}
 	}
 	if at >= 0 {
-		v.list.Select(at)
+		v.lists[runningPage].Select(at)
 	}
 }
 

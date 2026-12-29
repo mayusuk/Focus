@@ -23,9 +23,10 @@ func sideBySide(t *testing.T) {
 }
 
 // TestOutsideSession is US8 for both agents, with the same steps: a session in
-// the developer's checkout shows under Unlinked with no key pressed. It asks,
+// the developer's checkout shows on Outside with no key pressed. It asks,
 // which raises the count and notifies; b reaches it, and attach says where it
-// runs. Linked, it takes its ticket out of the backlog; its diff shows what it
+// runs. Linked, it moves to Running and takes its ticket out
+// of the backlog; its diff shows what it
 // changed, and e edits a file there. It exits, and is gone, and the ticket is
 // back.
 func TestOutsideSession(t *testing.T) {
@@ -39,10 +40,12 @@ func TestOutsideSession(t *testing.T) {
 			checkout := w.repos["api"]
 			u := w.startFocus()
 			u.openProject("shop")
-			u.waitText("Backlog (2)")
+			u.waitBacklog(2)
+			u.press("2")
+			u.waitText("No outside sessions.")
 
 			a := w.startOutside(kind.command, checkout.path, "prompt", "wait", "commit", "ask "+question, "wait", "exit")
-			u.waitText("Unlinked (1)")
+			u.waitText("Working (1)")
 			// The mark says that it works in the developer's own checkout.
 			u.waitText("Working", "! ", "No summary yet")
 			w.waitNotifications(0, 0)
@@ -73,8 +76,8 @@ func TestOutsideSession(t *testing.T) {
 			u.find("#7 Add the store")
 			u.press("enter")
 			u.waitStatus("Linked the " + kind.label + " session to #7")
-			u.waitGone("Unlinked (")
-			u.waitText("Backlog (1)")
+			u.waitText("No outside sessions.")
+			u.waitBacklog(1)
 			u.waitSession(waitDeadline, 7, "Add the store", "Blocked: question")
 
 			// The diff has the developer's changes too, and says so. The
@@ -98,6 +101,7 @@ func TestOutsideSession(t *testing.T) {
 			a.typeLine("Blue.")
 			a.waitExit()
 			u.waitStatus("The " + kind.label + " session ended")
+			u.toBacklog()
 			u.waitText("Backlog (2)")
 			u.waitText("○ #7 Add the store")
 			u.waitStatus("Blocked 0")
@@ -158,6 +162,8 @@ func TestOutsideWorktreeAndNoTerminal(t *testing.T) {
 			w.git(w.repos["api"].path, "worktree", "add", "--quiet", "-b", "side", side, "main")
 			u := w.startFocus()
 			u.openProject("shop")
+			u.press("2")
+			u.waitText("No outside sessions.")
 
 			// It works on its second prompt once the first turn's hooks are
 			// over, and asks again once the second prompt's are.
@@ -168,7 +174,7 @@ func TestOutsideWorktreeAndNoTerminal(t *testing.T) {
 
 			// The next one to start shows alone.
 			a := w.startOutside(kind.command, side, "prompt", "commit", "ask Shall I push it?", "wait")
-			u.waitText("Unlinked (1)")
+			u.waitText("Needs you (1)")
 			u.waitStatus("Blocked 1")
 			all, err := w.openStore().OutsideSessions(context.Background())
 			if err != nil {
@@ -190,11 +196,11 @@ func TestOutsideWorktreeAndNoTerminal(t *testing.T) {
 				t.Errorf("the worktree's diff shows the developer's checkout:\n%s", u.term.String())
 			}
 			u.press("q")
-			u.waitText("Unlinked (1)")
+			u.waitText("Needs you (1)")
 
 			a.kill()
 			u.waitStatus("The " + kind.label + " session ended")
-			u.waitGone("Unlinked (")
+			u.waitText("No outside sessions.")
 		})
 	}
 }

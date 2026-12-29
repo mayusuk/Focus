@@ -45,7 +45,7 @@ Tick each when the steps named beside it went as written.
 - [ ] **US4.5, FR-049**: after squash merges whose branches GitHub deleted, clean up asked nothing about unpushed commits (steps 3.7 and 4.4).
 - [ ] **US13.3**: a session with an uncommitted file was not removed, and the file is still there (step 5.1).
 - [ ] **US13.4**: Focus asked before it deleted a branch with an unpushed commit, and n kept the branch (step 5.2).
-- [ ] **US13.2, US13.6**: an archived session went to the Archived page and its ticket to the backlog, and both came back (step 5.4).
+- [ ] **US13.2, US13.6**: an archived session went to the Archived tab and its ticket to the backlog, and both came back (step 5.4).
 - [ ] **US6, J0.5**: a project added while Focus ran got its backlog without a restart (step 6).
 - [ ] **SC-006**: the repos' own checkouts kept their branch, `git status` and files (step 7).
 
@@ -103,7 +103,7 @@ Tick each when the steps named beside it went as written.
 
 ## 1. Resume after a crash and a stop (US13.1)
 
-Run `focus`, open `sample`, and dispatch **A to Claude Code** (`d`, Enter) and **B to Codex** (`d`, `l`, Enter). Wait until both are **Blocked: question**. Go through the list with A, then with B, and tick a cell when it went as written.
+Run `focus`, open `sample`, and on Backlog (`3`) dispatch **A to Claude Code** (`d`, Enter) and **B to Codex** (`d`, `l`, Enter). On Running (`1`), wait until both are **Blocked: question**. Go through the list with A, then with B, and tick a cell when it went as written.
 
 | # | Step | Claude Code (A) | Codex (B) |
 | --- | --- | --- | --- |
@@ -174,7 +174,7 @@ Codex installed with npm runs as a `node` process that starts another; kill the 
 
    Press `X` on F and answer `y`. A second question says that `pr-#<F>` has 1 commit that is on no remote. Answer `n`: the session and its worktree go, F is back in the backlog, and `git -C ~/code/focus-web log -1 --format=%s 'pr-#<F>'` still prints "not pushed".
 3. Dispatch F again. Its branch is `pr-#<F>-2`, since the first name is taken. Commit in `pr-<F>-2` as above, press `X`, and answer `y` to both questions: this time the branch goes too.
-4. **Archive.** Press `A` on E and answer `y`. E is in the backlog again, and the pane's header says `Archived (1)`. Tab shows the Archived page, with E's state and what it last said. `A` there brings it back; Shift-Tab shows it **Stopped** on the Sessions page, and E has left the backlog.
+4. **Archive.** Press `A` on E and answer `y`. E is in the backlog again, and the tabs say `Archived (1)`. `4` shows the Archived tab, with E's state and what it last said. `A` there brings it back; `1` shows it **Stopped** on the Running tab, and E has left the backlog.
 5. Remove E with `X`.
 
 ## 6. A project added while Focus runs (US6, J0.5)

@@ -111,45 +111,60 @@ func startedTicket(s core.WorkflowStart) string {
 const standingMinHeight = 8
 
 // standingFits reports whether how the workflow stands fits in room columns
-// of the header, after what else that says.
-func (v *ProjectView) standingFits(room int) bool {
-	parts := append(v.statusParts(), v.standingText())
+// of tab page's header, after what else that says.
+func (v *ProjectView) standingFits(page, room int) bool {
+	parts := append(v.statusParts(page), v.standingOn(page))
 	return lipgloss.Width(strings.Join(parts, statusSep())) <= room
 }
 
-// standingText says how the project's workflow with auto_start stands: that
-// it starts tickets and how many sessions run, or why it waits. It is empty
-// for a project without one.
-func (v *ProjectView) standingText() string {
+// standingOn is how the workflow stands as tab page shows it: always on
+// Running, whose sessions it is about, and on Backlog while a problem keeps it
+// from starting any, since a project with nothing running is watched there.
+func (v *ProjectView) standingOn(page int) string {
+	text, problem := v.standing()
+	switch {
+	case text == "":
+	case problem && (page == runningPage || page == backlogPage):
+		return styles.blocked.Render(text)
+	case page == runningPage:
+		return styles.muted.Render(text)
+	}
+	return ""
+}
+
+// standing says how the project's workflow with auto_start stands: that it
+// starts tickets and how many sessions run, or why it waits, and whether that
+// is a problem. The text is empty for a project without one.
+func (v *ProjectView) standing() (text string, problem bool) {
 	if v.opts.Scheduler == nil || !v.loaded || v.lastCfg == nil {
-		return ""
+		return "", false
 	}
 	p := v.lastCfg.Project(v.Project())
 	if p == nil {
-		return ""
+		return "", false
 	}
 	now := v.opts.Now()
 	st, ok := core.StandingOf(core.StandingFacts{Project: *p, Sessions: v.data.active, Taken: v.data.taken,
 		Backlog: v.data.backlog, State: v.opts.Scheduler(), Now: now})
 	if !ok {
-		return ""
+		return "", false
 	}
 	name := oneLine(st.Workflow)
 	running := fmt.Sprintf(" · %d of %d running", st.Running, st.Limit)
 	why := ""
 	switch st.Wait {
 	case core.NotWaiting:
-		return styles.muted.Render(name + " starts your tickets" + running)
+		return name + " starts your tickets" + running, false
 	case core.WaitTicket:
 		if st.Start.Err != nil {
 			why = "no ticket of yours left, and " + startFailure(st.Start, p.Name)
 			break
 		}
-		// Nothing is wrong, so it isn't lit.
+		// Nothing is wrong.
 		if st.Running == 0 {
 			running = ""
 		}
-		return styles.muted.Render(name + " waits: no ticket of yours left" + running)
+		return name + " waits: no ticket of yours left" + running, false
 	case core.WaitFailed:
 		where := ticketName(st.Failed)
 		if st.Failed.Project != p.Name {
@@ -164,7 +179,7 @@ func (v *ProjectView) standingText() string {
 		case b.Error != "":
 			why = "the last backlog refresh failed"
 		case b.FetchedAt.IsZero():
-			return styles.muted.Render(name + " waits for the backlog")
+			return name + " waits for the backlog", false
 		default:
 			why = "the backlog is " + age(now.Sub(b.FetchedAt)) + " old"
 		}
@@ -177,7 +192,7 @@ func (v *ProjectView) standingText() string {
 	if st.Running == 0 {
 		running = ""
 	}
-	return styles.blocked.Render(name + " waits: " + why + running)
+	return name + " waits: " + why + running, true
 }
 
 // startFailure says which start failed and why, and in which project unless

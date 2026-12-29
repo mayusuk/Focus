@@ -1,0 +1,30 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Running │ Outside │ Backlog │ Archived (0)                                                                                                                                                           │
+│   Backlog (7)                                                                                                                                                                                        │
+│ › ○ #3 Show the board's order                                                                                                                                             acme/api · feature · @dev1 │
+│   ○ #12 Add the dispatch picker                                                                                                                                                             acme/api │
+│   ○ #1 Fix the login redirect                                                                                                                                                 acme/web · bug · @dev2 │
+│   ○ #14 Rename the config key                                                                                                                                                               acme/api │
+│   ○ #2 Handle a closed board                                                                                                                                        acme/api · bug, good first issue │
+│   ○ #4 Dark mode for the settings page                                                                                                                                                      acme/web │
+│   ○ #21 Bump Go                                                                                                                                                                             acme/api │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+d dispatch  b next blocked  1 Running  f filter backlog  R refresh backlog  2 Outside  4 Archived  Tab next page  j down  k up  / search  Esc back  : command  ? help
+ NORMAL  api                                                                                                                                                                        Blocked 0 · Review 0

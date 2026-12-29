@@ -73,7 +73,7 @@ func TestOpenRequest(t *testing.T) {
 		}, "web", "w-fail"},
 		"typing a filter": {func(p *program, v *ProjectView) {
 			inProject("api")(p, v)
-			p.keys("f")
+			p.keys("3", "f")
 			p.typeText("no:assignee")
 		}, "api", "a-ask"},
 		"a key half pressed": {func(p *program, _ *ProjectView) { p.keys("g") }, "web", "w-fail"},
@@ -117,9 +117,10 @@ func TestOpenRequestWithThePickerOpen(t *testing.T) {
 		var st *store.Store
 		p.look(func(m *Model) {
 			st = m.Store()
-			for i, r := range v.list.Rows() {
+			for i, r := range v.lists[backlogPage].Rows() {
 				if _, ok := r.(ticketRow); ok {
-					v.list.Select(i)
+					v.panes[0].ShowPage(backlogPage)
+					v.lists[backlogPage].Select(i)
 				}
 			}
 		})
@@ -150,7 +151,7 @@ func TestOpenRequestWithThePickerOpen(t *testing.T) {
 func TestOpenRequestForAMissingSession(t *testing.T) {
 	for id, says := range map[string]string{
 		"no-such": "Session no-such no longer exists",
-		"a-old":   "#107 is archived: it is on the Archived page of api", // named by its ticket, as in other messages
+		"a-old":   "#107 is archived: it is on the Archived tab of api", // named by its ticket, as in other messages
 	} {
 		st := newStore(t)
 		seedProjects(t, st, jumpSessions...)

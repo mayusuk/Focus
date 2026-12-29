@@ -42,7 +42,7 @@ type seeded struct {
 	// in place of acme/api and pr-#<ticket>.
 	group, repo, branch string
 	// cleaned leaves the session without a worktree, and archived puts it on
-	// the Archived page.
+	// the Archived tab.
 	cleaned, archived bool
 }
 
@@ -185,24 +185,30 @@ func keysOf(p *program, v *ProjectView) []string {
 	return out
 }
 
-// rowKeys are the keys of the list's selectable rows, in order. It reads
-// the list, so a test calls it on the UI goroutine, as keysOf does.
+// rowKeys are the keys of the rows that can be selected on the Running, Outside
+// and Backlog tabs, in order. It reads the lists, so a test calls it on the UI
+// goroutine, as keysOf does.
 func rowKeys(v *ProjectView) []string {
 	var out []string
-	for _, r := range v.list.Rows() {
-		if selectable(r) {
-			out = append(out, r.Key())
+	for _, l := range v.lists[:archivedPage] {
+		for _, r := range l.Rows() {
+			if selectable(r) {
+				out = append(out, r.Key())
+			}
 		}
 	}
 	return out
 }
 
 // TestProjectGolden snapshots the Project view under teatest at 80 and 200
-// columns: one session in each state above the backlog; a group of
-// Blocked sessions with different waits; a stale backlog; a filtered
-// backlog and the filter being typed; and each empty state. Run with
+// columns: one session in each state; a group of Blocked sessions with
+// different waits; the backlog, a stale one, a filtered one and the filter
+// being typed; and each empty state. Run with
 // -update to rewrite the snapshots.
 func TestProjectGolden(t *testing.T) {
+	onTab := func(page int) func(p *program) {
+		return func(p *program) { p.keys(tabs[page].key) }
+	}
 	for _, tc := range []struct {
 		name string
 		seed func(t *testing.T, st *store.Store)
@@ -230,12 +236,12 @@ func TestProjectGolden(t *testing.T) {
 			if err := st.RecordTicketError(ctx, "api", "gh: HTTP 502 Bad Gateway", tNow.Add(-time.Minute)); err != nil {
 				t.Fatal(err)
 			}
-		}},
+		}, keys: onTab(backlogPage)},
 		{name: "filtered", seed: func(t *testing.T, st *store.Store) {
 			seedSessions(t, st, everyState[5])
 			seedBacklog(t, st, tNow.Add(-time.Minute))
 		}, keys: func(p *program) {
-			p.keys("f")
+			p.keys("3", "f")
 			p.typeText("bug, @dev2")
 			p.keys("enter")
 		}},
@@ -243,7 +249,7 @@ func TestProjectGolden(t *testing.T) {
 			seedSessions(t, st, everyState[5])
 			seedBacklog(t, st, tNow.Add(-time.Minute))
 		}, keys: func(p *program) {
-			p.keys("f")
+			p.keys("3", "f")
 			p.typeText("feat")
 		}},
 		{name: "no-sessions", seed: func(t *testing.T, st *store.Store) {
@@ -254,13 +260,15 @@ func TestProjectGolden(t *testing.T) {
 			if err := st.ReplaceTickets(ctx, "api", nil, tNow.Add(-time.Minute)); err != nil {
 				t.Fatal(err)
 			}
-		}},
+		}, keys: onTab(backlogPage)},
+		{name: "backlog", seed: func(t *testing.T, st *store.Store) { seedBacklog(t, st, tNow.Add(-time.Minute)) }, keys: onTab(backlogPage)},
+		{name: "no-outside", seed: func(t *testing.T, st *store.Store) {}, keys: onTab(outsidePage)},
 		{name: "codex", seed: func(t *testing.T, st *store.Store) {
 			seedSessions(t, st, codexSession,
 				seeded{id: "cl", ticket: 34, title: "Works", status: rules.Status{State: rules.Working}, since: time.Minute})
 			seedBacklog(t, st, tNow.Add(-time.Minute))
 		}},
-		{name: "loading-backlog", seed: func(t *testing.T, st *store.Store) {}},
+		{name: "loading-backlog", seed: func(t *testing.T, st *store.Store) {}, keys: onTab(backlogPage)},
 	} {
 		for _, size := range [][2]int{{80, 30}, {200, 30}} {
 			t.Run(fmt.Sprintf("%s-%dx%d", tc.name, size[0], size[1]), func(t *testing.T) {
@@ -301,9 +309,11 @@ func TestProjectOrder(t *testing.T) {
 	}
 	var headings []string
 	p.look(func(m *Model) {
-		for _, r := range v.list.Rows() {
-			if !selectable(r) {
-				headings = append(headings, r.Text())
+		for _, l := range []*List{v.lists[runningPage], v.lists[backlogPage]} {
+			for _, r := range l.Rows() {
+				if !selectable(r) {
+					headings = append(headings, r.Text())
+				}
 			}
 		}
 	})
@@ -323,7 +333,7 @@ func TestProjectRowMovesWithoutAKey(t *testing.T) {
 	p, v := startProject(t, st, ProjectOptions{}, 200, 40)
 	p.keys("j") // from the review row to the working one
 	p.look(func(m *Model) {
-		if r, _ := v.list.Selected(); r.Key() != "session:working" {
+		if r, _ := v.shown().Selected(); r.Key() != "session:working" {
 			t.Fatalf("selected %s, want the working session", r.Key())
 		}
 	})
@@ -344,7 +354,7 @@ func TestProjectRowMovesWithoutAKey(t *testing.T) {
 		return len(keys) > 0 && keys[0] == "session:working"
 	})
 	p.look(func(m *Model) {
-		if r, _ := v.list.Selected(); r.Key() != "session:working" {
+		if r, _ := v.shown().Selected(); r.Key() != "session:working" {
 			t.Errorf("selected %s after the move, want the session that moved", r.Key())
 		}
 	})
@@ -373,7 +383,6 @@ func TestProjectDispatchedTicket(t *testing.T) {
 	}
 	screen := p.screen()
 	for _, want := range []string{
-		"Backlog (5)",
 		"#12 Add the dispatch picker",
 		"#20 Try the other parser",
 		"#21 Bump Go",
@@ -381,6 +390,10 @@ func TestProjectDispatchedTicket(t *testing.T) {
 		if !strings.Contains(screen, want) {
 			t.Errorf("the screen doesn't show %q:\n%s", want, screen)
 		}
+	}
+	p.keys("3")
+	if s := p.screen(); !strings.Contains(s, "Backlog (5)") {
+		t.Errorf("the backlog doesn't count 5:\n%s", s)
 	}
 	// The status line's backlog count agrees.
 	p.look(func(m *Model) {
@@ -555,7 +568,7 @@ func TestProjectFilter(t *testing.T) {
 		}
 	}
 
-	p.keys("f")
+	p.keys("3", "f")
 	p.typeText("bu")
 	p.keys("tab")
 	p.look(func(m *Model) {
@@ -653,7 +666,7 @@ func TestShowProjectSwitches(t *testing.T) {
 	seedBacklog(t, st, tNow.Add(-time.Minute))
 	addSession(t, st, "web", rules.Working, 0)
 	p, v := startProject(t, st, ProjectOptions{}, 200, 40)
-	p.keys("f")
+	p.keys("3", "f")
 	p.typeText("bug")
 	p.keys("enter")
 	p.look(func(m *Model) {
@@ -667,8 +680,12 @@ func TestShowProjectSwitches(t *testing.T) {
 	p.tm.Send(reload())
 	p.waitFor(5*time.Second, "web to load", func(m *Model) bool { return v.loaded })
 	screen := p.screen()
-	if strings.Contains(screen, "Show the PR's checks") || !strings.Contains(screen, "Working (1)") || !strings.Contains(screen, LoadingBacklogText) {
+	if strings.Contains(screen, "Show the PR's checks") || !strings.Contains(screen, "Working (1)") {
 		t.Errorf("web's view:\n%s", screen)
+	}
+	p.keys("3")
+	if s := p.screen(); !strings.Contains(s, LoadingBacklogText) {
+		t.Errorf("web's backlog:\n%s", s)
 	}
 	if line := p.statusLine(); !strings.Contains(line, "web") {
 		t.Errorf("status line %q doesn't name web", line)

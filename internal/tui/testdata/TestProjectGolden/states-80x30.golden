@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────────────╮
-│ Sessions │ Archived (0)                                                      │
+│ Running │ Outside │ Backlog │ Archived (0)                                   │
 │   Needs you (5)                                                              │
 │ › ✗ Failed 2h                    #17 Parse the new hook payload              │
 │     Exited (exit status 3): panic: nil map                                   │
@@ -19,11 +19,11 @@
 │   ■ Stopped                      #20 Try the other parser                    │
 │   Done (1)                                                                   │
 │   ✓ Done                         #21 Bump Go                                 │
-│   Backlog (4)                                                                │
-│   ○ #3 Show the board's order                     acme/api · feature · @dev1 │
-│   ○ #1 Fix the login redirect                         acme/web · bug · @dev2 │
-│   ○ #2 Handle a closed board                acme/api · bug, good first issue │
-│   ○ #4 Dark mode for the settings page                              acme/web │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 Enter peek  u resume  b next blocked  m mark done  s stop  A archive  ? help

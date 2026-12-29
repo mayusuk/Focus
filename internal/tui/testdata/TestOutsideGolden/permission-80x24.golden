@@ -1,24 +1,24 @@
 ╭──────────────────────────────────────────────╮╭──────────────────────────────╮
-│ Sessions │ Archived (0)                      ││ Peek                         │
-│   Working (1)                                ││ ◆ Blocked: permission <1m ·… │
-│   ◐ Working                  #3 Show the bo… ││                              │
-│   Unlinked (3)                               ││ It runs in iTerm2 (ttys002), │
-│   ◆ Blocked: question <1m    ! Speeds up th… ││ in /src/api-try: answer it   │
-│     Asks: Shall I drop the old index?        ││ there.                       │
-│ › ◆ Blocked: permission <1m  Tries another … ││                              │
-│     Wants to use Bash: make test             ││ Wants to use Bash            │
-│   ◐ Working                  Writes the docs ││   make test                  │
-│   Backlog (6)                                ││                              │
-│   ○ #12 Add the dispatch picker     acme/api ││ Summary:                     │
-│   ○ #1 Fix the login redirect       acme/web ││ Tries another parser         │
-│   ○ #14 Rename the config key       acme/api ││                              │
-│   ○ #2 Handle a closed board        acme/api ││ Its latest message:          │
-│   ○ #4 Dark mode for the settings…  acme/web ││ I'll run the tests.          │
-│   ○ #21 Bump Go                     acme/api ││                              │
+│ Running │ Outside │ Backlog │ Archived (0)   ││ Peek                         │
+│   Needs you (2)                              ││ ◆ Blocked: permission <1m ·… │
+│   ◆ Blocked: question <1m    ! Speeds up th… ││                              │
+│     Asks: Shall I drop the old index?        ││ It runs in iTerm2 (ttys002), │
+│ › ◆ Blocked: permission <1m  Tries another … ││ in /src/api-try: answer it   │
+│     Wants to use Bash: make test             ││ there.                       │
+│   Working (1)                                ││                              │
+│   ◐ Working                  Writes the docs ││ Wants to use Bash            │
+│                                              ││   make test                  │
+│                                              ││                              │
+│                                              ││ Summary:                     │
+│                                              ││ Tries another parser         │
+│                                              ││                              │
+│                                              ││ Its latest message:          │
+│                                              ││ I'll run the tests.          │
+│                                              ││                              │
 │                                              ││                              │
 │                                              ││                              │
 │                                              ││                              │
 │                                              ││                              │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────╯
-Enter peek  L link to a ticket  b next blocked  D diff  f filter backlog  ? help
+Enter peek  L link to a ticket  b next blocked  D diff  1 Running  ? help
  NORMAL  Projects › api                                     Blocked 3 · Review 0

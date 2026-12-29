@@ -1,11 +1,11 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Sessions │ Archived (0)  ship-feature waits: #40 failed and holds its slot                                                                                                                           │
+│ Running │ Outside │ Backlog │ Archived (0)  ship-feature waits: #40 failed and holds its slot                                                                                                        │
 │   Needs you (1)                                                                                                                                                                                      │
 │ › ✗ Failed 3m   #40 Taken by the workflow  acme/api  pr-#40  Claude Code  opus  workflow                                                                                                             │
 │     Exited                                                                                                                                                                                           │
-│   Backlog (2)                                                                                                                                                                                        │
-│   ○ #3 Show the board's order                                                                                                                                                               acme/api │
-│   ○ #2 Handle a closed board                                                                                                                                                                acme/api │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -26,5 +26,5 @@
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-Enter peek  u resume  b next blocked  m mark done  s stop  A archive  X remove  f filter backlog  R refresh backlog  Tab next page  j down  k up  / search  Esc back  : command  ? help
+Enter peek  u resume  b next blocked  m mark done  s stop  A archive  X remove  2 Outside  3 Backlog  4 Archived  Tab next page  j down  k up  / search  Esc back  : command  ? help
  NORMAL  api                                                                                                                                                             Blocked 1 (1 failed) · Review 0

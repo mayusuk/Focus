@@ -1,5 +1,5 @@
 ╭─╭──────────────────────────────────────────────────────────────────────────╮─╮
-│ │ Help                                                                1/37 │ │
+│ │ Help                                                                1/41 │ │
 │ │   Project view                                                           │ │
 │ │ › Esc           back               back                                  │ │
 │ │   Enter         peek               peek                                  │ │
@@ -13,10 +13,10 @@
 │ │   X             remove             remove                                │ │
 │ │   c             clean-up           clean up                              │ │
 │ │   a             attach             attach                                │ │
-│ │   L             link               link to a ticket                      │ │
-│ │   d             dispatch           dispatch                              │ │
-│ │   Ctrl-D        dispatch-again     dispatch again                        │ │
-│ │   h  ←          close-group        close group                           │ │
+│ │   1             tab-running        the Running tab                       │ │
+│ │   2             tab-outside        the Outside tab                       │ │
+│ │   3             tab-backlog        the Backlog tab                       │ │
+│ │   4             tab-archived       the Archived tab                      │ │
 │ ╰──────────────────────────────────────────────────────────────────────────╯ │
 │   ✓ Done                         #21 Bump Go                                 │
 ╰──────────────────────────────────────────────────────────────────────────────╯

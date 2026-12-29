@@ -21,22 +21,38 @@ import (
 	"github.com/mayusuk/focus/internal/tracker"
 )
 
-// The Project view's empty states (FR-045); Keys.Text fills in the keys.
+// The Project view's empty states (FR-045); Keys.Text fills in the keys. The
+// Archived tab's is NoArchivedText.
 const (
-	NoSessionsText     = "No sessions yet. Pick a ticket and press {dispatch} to dispatch."
-	EmptyBacklogText   = "The backlog is empty"
+	NoSessionsText     = "No sessions yet. {tab-backlog} goes to the backlog: pick a ticket there and press {dispatch} to dispatch."
+	NoOutsideText      = "No outside sessions. A Claude Code or Codex session you start in a terminal, in one of this project's repos, shows here from its first prompt, once focus hooks install has added Focus's hooks."
+	EmptyBacklogText   = "The backlog is empty. A new issue on GitHub shows here; {refresh} looks for one now."
 	LoadingBacklogText = "Loading the backlog…"
 	NoMatchText        = "No tickets match the filter. {back} clears it."
-	// These two are for a project that isn't in the config.
+	// These are for a project that isn't in the config. AddProjectText says
+	// what to do next; %s is the key that opens the config.
 	NoBacklogText      = "This project isn't in the config, so it has no backlog here. Its sessions work as usual."
 	NoSessionsLeftText = "No sessions left."
+	NoOutsideLeftText  = "This project isn't in the config, so sessions started outside Focus don't show here."
+	AddProjectText     = "To use the project again, add it to the config: {back} goes back to the projects, and %s there opens it."
 )
 
-// The pages of the first pane.
+// The first pane's pages, which are the view's tabs (FR-051), in order.
 const (
-	sessionsPage = iota
+	runningPage = iota
+	outsidePage
+	backlogPage
 	archivedPage
+	numPages
 )
+
+// tabs are each tab's name, and the action and key that show it.
+var tabs = [numPages]struct{ title, action, key string }{
+	runningPage:  {"Running", "tab-running", "1"},
+	outsidePage:  {"Outside", "tab-outside", "2"},
+	backlogPage:  {"Backlog", "tab-backlog", "3"},
+	archivedPage: {"Archived", "tab-archived", "4"},
+}
 
 // noAssignee is the filter's word for tickets with no assignee, as GitHub's
 // search writes it.
@@ -74,16 +90,17 @@ type ProjectOptions struct {
 	Scheduler func() core.SchedulerState
 }
 
-// ProjectView is the Project view (spec.md, Views): one project's sessions
-// in state order (FR-014), each with its row (FR-011), then its backlog
-// (FR-003), which a filter narrows (FR-004). Its archived sessions have a
-// page of their own beside those. The peek panel's pane sits beside the list.
+// ProjectView is the Project view (spec.md, Views): one project in four tabs
+// (FR-051). Running has the sessions Focus or a workflow started, and the
+// outside ones linked to a ticket, in state order (FR-014), each with its row
+// (FR-011). Outside has the other outside sessions, Backlog the tickets
+// (FR-003), which a filter narrows (FR-004), and Archived the archived
+// sessions. The peek panel's pane sits beside the list.
 type ProjectView struct {
 	opts ProjectOptions
-	// list is the Sessions page's list, and archived the Archived page's.
-	list     *List
-	archived *List
-	panes    []*Pane
+	// lists are the tabs' lists, each with a selection of its own.
+	lists [numPages]*List
+	panes []*Pane
 	// keys names the keys in the view's texts.
 	keys Keys
 
@@ -112,9 +129,10 @@ type ProjectView struct {
 	pickers int
 	// starting holds the tickets being dispatched, by their keys, whose rows
 	// show Starting…; selectKey is the row to select once it shows, such as
-	// the session a dispatch made.
+	// the session a dispatch made, and showKey says to show its tab then too.
 	starting  map[string]*startingTicket
 	selectKey string
+	showKey   bool
 	// attaching is the session whose check before an attach is running,
 	// empty when none is, and attachGen counts the checks started, so a
 	// late one that isn't the latest is dropped.
@@ -184,13 +202,19 @@ func NewProjectView(opts ProjectOptions) *ProjectView {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	v := &ProjectView{opts: opts, list: &List{Empty: "Loading…"}, archived: &List{Empty: "Loading…"}}
+	v := &ProjectView{opts: opts}
 	v.peek.requests = &List{}
+	pages := make([]*Page, numPages)
+	for i := range pages {
+		v.lists[i] = &List{Empty: "Loading…"}
+		pages[i] = &Page{Title: tabs[i].title, List: v.lists[i]}
+	}
+	for _, i := range []int{runningPage, backlogPage} {
+		pages[i].Above = func(width, height int) string { return v.above(i, width, height) }
+		pages[i].Status = func(room int) string { return v.status(i, room) }
+	}
 	v.panes = []*Pane{
-		{Weight: 3, Pages: []*Page{
-			{Title: "Sessions", List: v.list, Above: v.above, Status: v.status},
-			{Title: "Archived", List: v.archived},
-		}},
+		{Weight: 3, Pages: pages},
 		// The peek panel: what the selected session shows, above the
 		// permission requests it holds. Closed, it leaves the list the width.
 		{Weight: 2, Pages: []*Page{{Title: "Peek", List: v.peek.requests, Above: v.peekAbove}}, Hidden: v.peekHidden},
@@ -218,13 +242,64 @@ func (v *ProjectView) Title() string {
 	return "Project"
 }
 
-// List returns the list of sessions and tickets.
-func (v *ProjectView) List() *List { return v.list }
+// onTab reports whether the tab at page shows.
+func (v *ProjectView) onTab(page int) bool { return v.panes[0].PageIndex() == page }
 
-// onArchived reports whether the Archived page shows.
-func (v *ProjectView) onArchived() bool { return v.panes[0].PageIndex() == archivedPage }
+// showTab shows the tab at page. On the one that shows it does nothing.
+func (v *ProjectView) showTab(m *Model, page int) {
+	if v.onTab(page) {
+		return
+	}
+	v.panes[0].ShowPage(page)
+	v.PageTurned(m)
+}
 
-// shown is the list on the page shown, whose selection the keys, the hints
+// PageTurned implements PageTurner: each tab starts at full width, so the panel
+// closes. A row still on its way no longer takes the developer to its tab.
+func (v *ProjectView) PageTurned(m *Model) {
+	if v.showKey {
+		v.selectKey, v.showKey = "", false
+	}
+	v.closePeek()
+	resetPanes(m, Project)
+}
+
+// tabActions show each tab with one key.
+func (v *ProjectView) tabActions() []Action {
+	out := make([]Action, numPages)
+	for i, t := range tabs {
+		out[i] = Action{Name: t.action, Views: []ViewID{Project}, Keys: []string{t.key}, Hint: "the " + t.title + " tab",
+			HintNow: func() string { return t.title },
+			Run: func(m *Model) tea.Cmd {
+				v.showTab(m, i)
+				return nil
+			}}
+	}
+	return out
+}
+
+// tabHints are the actions of the tabs that don't show, those at first before
+// the others.
+func (v *ProjectView) tabHints(first ...int) []string {
+	var out []string
+	for _, page := range append(first, runningPage, outsidePage, backlogPage, archivedPage) {
+		if name := tabs[page].action; !v.onTab(page) && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// there is text, which says what an action works on, and on another tab than
+// page's, where that is and the key that goes there.
+func (v *ProjectView) there(page int, text string) string {
+	if v.onTab(page) {
+		return text
+	}
+	return text + v.text(", on the "+tabs[page].title+" tab: {"+tabs[page].action+"} goes there")
+}
+
+// shown is the list on the tab shown, whose selection the keys, the hints
 // and the peek panel go by.
 func (v *ProjectView) shown() *List { return v.panes[0].Page().List }
 
@@ -254,15 +329,16 @@ func (v *ProjectView) ShowProject(name string) {
 	}
 	v.data, v.loaded, v.filter, v.choosing = projectData{}, false, backlogFilter{}, false
 	v.openGroups, v.gone = nil, ""
+	v.selectKey, v.showKey = "", false
 	v.closePeek()
-	for _, l := range []*List{v.list, v.archived} {
+	for _, l := range v.lists {
 		l.SetRows(nil)
 		l.Select(0)
 	}
-	v.panes[0].ShowPage(sessionsPage)
+	v.panes[0].ShowPage(runningPage)
 }
 
-// Actions are the view's own: dispatch a ticket, or a finished session's
+// Actions are the view's own: show a tab; dispatch a ticket, or a finished session's
 // ticket again; close a ticket group; filter and refresh the backlog; the
 // peek panel's; archive, remove and clean up; attach; link an outside session
 // to a ticket; and b, which jumps to the next blocked session from any view.
@@ -270,7 +346,7 @@ func (v *ProjectView) ShowProject(name string) {
 // scopes.
 func (v *ProjectView) Actions() []Action {
 	in := []ViewID{Project}
-	actions := append(append(v.peekActions(), v.lifecycleActions()...), v.attachActions()...)
+	actions := append(append(append(v.peekActions(), v.lifecycleActions()...), v.attachActions()...), v.tabActions()...)
 	actions = append(append(actions, v.pickerActions()...), v.linkActions()...)
 	return append(actions,
 		Action{Name: "dispatch", Views: in, Keys: []string{"d"}, Hint: "dispatch", Run: v.dispatch},
@@ -285,41 +361,44 @@ func (v *ProjectView) Actions() []Action {
 // columns (SC-008): on a session's row, clean up when it is Done and has a
 // worktree, the peek panel's answers and attach when they apply to its state;
 // on a ticket group's row, Enter, and dispatch once every session is Stopped
-// or Done; on a ticket, dispatch. The jump to the next blocked session follows
-// on every row, and then what else applies: diff, dispatch once the session is
-// Stopped or Done, mark done and stop, and archive and remove, which come
-// early once the agent has ended. The Archived page's hints leave out what
-// works only on the Sessions page, and zoom shows only while the panel is
-// open, since it is refused without it.
+// or Done; on a ticket, dispatch; on a tab with nothing to select, the other
+// tabs. The jump to the next blocked session follows on every row, and then
+// what else applies: diff, dispatch once the session is Stopped or Done, mark
+// done and stop, and archive and remove, which come early once the agent has
+// ended. The other tabs come next, but on a ticket Running comes before the
+// filter, since that is where a dispatched ticket goes. Zoom shows only while
+// the panel is open, since it is refused without it.
 func (v *ProjectView) Hints() []string {
 	out := v.peekHints()
-	move := []string{"down", "up", "search"}
+	move := []string{"next-page", "down", "up", "search"}
 	if !v.peekHidden() {
 		move = append(move, "zoom")
 	}
 	move = append(move, "back", "command-line")
-	r, isSession := v.selectedSession()
-	_, isOutside := v.selectedOutside()
-	if v.onArchived() {
-		if isSession {
-			out = append(out, "archive", "remove")
+	row, _ := v.shown().Selected()
+	switch r := row.(type) {
+	case nil:
+		if v.onTab(backlogPage) {
+			out = append(append(out, v.tabHints()...), "refresh", "filter", "jump-next-blocked")
+			break
 		}
-		out = append(out, "jump-next-blocked", "next-page")
-		if isSession {
-			out = append(out, "diff")
+		out = append(append(out, v.tabHints(backlogPage)...), "jump-next-blocked")
+	case ticketRow:
+		out = append(out, "dispatch", "jump-next-blocked", tabs[runningPage].action, "filter", "refresh")
+		out = append(out, v.tabHints()[1:]...)
+	case groupRow:
+		if r.g.finished() {
+			out = append(out, "dispatch")
 		}
-		return append(out, move...)
-	}
-	tail := []string{"filter", "refresh"}
-	if g, isGroup := v.selectedGroup(); (isGroup && g.g.finished()) || (!isGroup && !isSession && !isOutside) {
-		out = append(out, "dispatch")
-	}
-	out = append(out, "jump-next-blocked")
-	if isOutside {
-		out = append(out, "diff")
-	}
-	if isSession {
-		out = append(out, "diff")
+		out = append(append(out, "jump-next-blocked"), v.tabHints()...)
+	case outsideRow:
+		out = append(append(out, "jump-next-blocked", "diff"), v.tabHints()...)
+	case sessionRow:
+		if v.onTab(archivedPage) {
+			out = append(append(out, "archive", "remove", "jump-next-blocked", "diff"), v.tabHints()...)
+			break
+		}
+		out = append(out, "jump-next-blocked", "diff")
 		if v.refusal("stop", r) != "" {
 			out = append(out, "dispatch")
 		}
@@ -331,14 +410,15 @@ func (v *ProjectView) Hints() []string {
 		if r.member != "" {
 			out = append(out, "close-group")
 		}
+		ends := []string{"archive", "remove"}
 		switch st, _ := r.status(); st.State {
 		case rules.Stopped, rules.Failed, rules.Done:
-			tail = append([]string{"archive", "remove"}, tail...)
+			out = append(append(out, ends...), v.tabHints()...)
 		default:
-			tail = append(tail, "archive", "remove")
+			out = append(append(out, v.tabHints()...), ends...)
 		}
 	}
-	out = append(append(append(out, tail...), "next-page"), move...)
+	out = append(out, move...)
 	if v.notInConfig() {
 		out = slices.DeleteFunc(out, func(name string) bool { return name == "dispatch" || name == "filter" || name == "refresh" })
 	}
@@ -471,25 +551,43 @@ func (v *ProjectView) Show(data any) {
 	}
 	v.data, v.loaded = d, true
 	v.settleStarting()
-	// A row about to be selected leaves the last one behind.
-	pending := v.selectKey != ""
-	was, isOutside := v.selectedOutside()
+	pending, jumping := v.selectKey != "", v.showKey
+	was := map[int]outsideRow{}
+	for _, page := range []int{runningPage, outsidePage} {
+		row, _ := v.lists[page].Selected()
+		if r, ok := row.(outsideRow); ok {
+			was[page] = r
+		}
+	}
 	v.setRows()
-	if isOutside && !pending {
-		v.followOutside(was)
+	// A row about to be selected leaves the last one of its tab behind: that is
+	// the tab a jump shows, and Running after a dispatch again.
+	awaited := runningPage
+	if jumping {
+		awaited = v.panes[0].PageIndex()
+	}
+	for page, r := range was {
+		if !pending || page != awaited {
+			v.followOutside(page, r)
+		}
+	}
+	// The last row may have left the tab, as when the session is linked or
+	// archived: then there is nothing left to peek at.
+	if _, ok := v.shown().Selected(); !ok && v.selectKey == "" {
+		v.closePeek()
 	}
 }
 
 // Clear closes the peek panel, or else clears an active filter, so Esc
-// does that before it goes back. The filter is the Sessions page's, so on
-// the Archived page Esc leaves it.
+// does that before it goes back. The filter is the Backlog tab's, so on
+// the others Esc leaves it.
 func (v *ProjectView) Clear(m *Model) bool {
 	if v.peek.open {
 		v.closePeek()
 		resetPanes(m, Project)
 		return true
 	}
-	if v.filter.empty() || v.onArchived() {
+	if v.filter.empty() || !v.onTab(backlogPage) {
 		return false
 	}
 	v.filter = backlogFilter{}
@@ -522,8 +620,8 @@ func (v *ProjectView) openFilter(m *Model) tea.Cmd {
 		m.Inform(NoBacklogText)
 		return nil
 	}
-	if v.onArchived() {
-		m.Inform(v.text("The filter narrows the backlog, on the Sessions page: {next-page} goes there"))
+	if !v.onTab(backlogPage) {
+		m.Inform(v.there(backlogPage, "The filter narrows the backlog"))
 		return nil
 	}
 	before := v.filter
@@ -637,14 +735,15 @@ func (v *ProjectView) seen() (labels, assignees []string) {
 	return labels, assignees
 }
 
-// above is how the workflow stands, when the header has no room for it, and
-// what the filter can name while it is being typed.
-func (v *ProjectView) above(width, height int) string {
+// above is what tab page shows above its list: how the workflow stands, when
+// the header has no room for it, and what the filter can name while it is being
+// typed.
+func (v *ProjectView) above(page, width, height int) string {
 	var parts []string
-	if text := v.standingText(); text != "" && height >= standingMinHeight && !v.standingFits(v.panes[0].statusRoom(width)) {
+	if text := v.standingOn(page); text != "" && height >= standingMinHeight && !v.standingFits(page, v.panes[0].statusRoom(width)) {
 		parts = append(parts, strings.Join(wrapItem("", text, width), "\n"))
 	}
-	if v.choosing {
+	if v.choosing && page == backlogPage {
 		parts = append(parts, v.choicesText(width))
 	}
 	return strings.Join(parts, "\n")
@@ -671,11 +770,12 @@ func (v *ProjectView) choicesText(width int) string {
 	return strings.Join(append(lines, ""), "\n")
 }
 
-// status is the pane header's: the active filter, a stale backlog's age and
-// error, and how the workflow stands, when that fits in room.
-func (v *ProjectView) status(room int) string {
-	parts := v.statusParts()
-	if text := v.standingText(); text != "" && v.standingFits(room) {
+// status is what the pane's header says on tab page: on Backlog the active
+// filter and a stale backlog's age and error, and how the workflow stands, when
+// that fits in room.
+func (v *ProjectView) status(page, room int) string {
+	parts := v.statusParts(page)
+	if text := v.standingOn(page); text != "" && v.standingFits(page, room) {
 		parts = append(parts, text)
 	}
 	return strings.Join(parts, statusSep())
@@ -683,8 +783,11 @@ func (v *ProjectView) status(room int) string {
 
 func statusSep() string { return styles.muted.Render(" · ") }
 
-// statusParts are what the header says beside how the workflow stands.
-func (v *ProjectView) statusParts() []string {
+// statusParts are what tab page's header says beside how the workflow stands.
+func (v *ProjectView) statusParts(page int) []string {
+	if page != backlogPage {
+		return nil
+	}
 	var parts []string
 	if !v.filter.empty() {
 		parts = append(parts, styles.review.Render("Backlog filter: "+v.filter.String()))
@@ -778,27 +881,77 @@ func (v *ProjectView) repos() []config.Repo {
 	return nil
 }
 
-// setRows rebuilds the list: the sessions and ticket groups in their places,
-// each place under its heading, then the outside sessions with no ticket under
-// Unlinked, then the backlog under its own. An open
-// group's sessions follow its row, whatever their own state.
+// setRows rebuilds every tab's list, and selects the row selectKey names, if it
+// shows now.
 func (v *ProjectView) setRows() {
 	v.setArchived()
 	if !v.loaded {
-		v.list.Empty = "Loading…"
-		v.list.SetRows(nil)
+		for _, l := range v.lists {
+			l.Empty = "Loading…"
+			l.SetRows(nil)
+		}
 		return
 	}
-	var rows []Row
 	linked, unlinked := v.outsideEntries()
-	entries := orderEntries(append(groupSessions(v.data.sessions, v.repos()), linked...))
-	if len(entries) == 0 && len(unlinked) == 0 {
-		text := NoSessionsText
-		if v.notInConfig() {
-			text = NoSessionsLeftText
-		}
-		rows = append(rows, NoteRow{ID: "note:sessions", Label: v.text(text)})
+	running := v.lists[runningPage]
+	was, had := running.Selected()
+	running.SetRows(v.runningRows(linked))
+	if had {
+		v.selectRelated(was)
 	}
+	v.lists[outsidePage].SetRows(v.outsideRows(unlinked))
+	v.lists[backlogPage].SetRows(v.backlogRows())
+	if v.selectKey == "" {
+		return
+	}
+	for _, page := range []int{runningPage, outsidePage} {
+		for i, r := range v.lists[page].Rows() {
+			if !v.wanted(r) {
+				continue
+			}
+			v.lists[page].Select(i)
+			if v.showKey {
+				v.panes[0].ShowPage(page)
+			}
+			v.selectKey, v.showKey = "", false
+			return
+		}
+	}
+}
+
+// runningRows are the Running tab's: the project's sessions and ticket groups,
+// and the outside sessions linked to a ticket, in their places.
+func (v *ProjectView) runningRows(linked []listEntry) []Row {
+	entries := append(groupSessions(v.data.sessions, v.repos()), linked...)
+	if len(entries) == 0 {
+		return []Row{NoteRow{ID: "note:sessions", Label: v.emptyText(NoSessionsText, NoSessionsLeftText)}}
+	}
+	return v.entryRows(entries)
+}
+
+// outsideRows are the Outside tab's: the outside sessions with no ticket, in
+// their places.
+func (v *ProjectView) outsideRows(unlinked []listEntry) []Row {
+	if len(unlinked) == 0 {
+		return []Row{NoteRow{ID: "note:outside", Label: v.emptyText(NoOutsideText, NoOutsideLeftText)}}
+	}
+	return v.entryRows(unlinked)
+}
+
+// emptyText is an empty tab's text, or for a project that isn't in the config,
+// gone and how to add the project.
+func (v *ProjectView) emptyText(text, gone string) string {
+	if v.notInConfig() {
+		return gone + " " + v.text(AddProjectText, v.keys.Label(Projects, "edit-config"))
+	}
+	return v.text(text)
+}
+
+// entryRows are the rows of entries in state order, each place under its
+// heading. An open group's sessions follow its row, whatever their own state.
+func (v *ProjectView) entryRows(entries []listEntry) []Row {
+	var rows []Row
+	entries = orderEntries(entries)
 	cols := &sessionColumns{}
 	inPlace := map[group]int{}
 	for _, e := range entries {
@@ -829,30 +982,7 @@ func (v *ProjectView) setRows() {
 			}
 		}
 	}
-	if len(unlinked) > 0 {
-		rows = append(rows, NoteRow{ID: "heading:unlinked", Label: fmt.Sprintf("Unlinked (%d)", len(unlinked))})
-		for _, e := range unlinked {
-			rows = append(rows, v.outsideRowOf(e, cols))
-		}
-	}
-	rows = append(rows, v.backlogRows()...)
-	v.list.Empty = ""
-	was, had := v.list.Selected()
-	v.list.SetRows(rows)
-	if had {
-		v.selectSession(was)
-		v.selectRelated(was)
-	}
-	if v.selectKey == "" {
-		return
-	}
-	for i, r := range rows {
-		if v.wanted(r) {
-			v.list.Select(i)
-			v.selectKey = ""
-			break
-		}
-	}
+	return rows
 }
 
 // wanted reports whether r is the row to select: selectKey's, or the one
@@ -874,16 +1004,15 @@ func (v *ProjectView) wanted(r Row) bool {
 	return true
 }
 
-// setArchived rebuilds the Archived page: each archived session with the same
-// row as the others (US13.6), and how many there are in the page's title.
+// setArchived rebuilds the Archived tab: each archived session with the same
+// row as the others (US13.6), and how many there are in the tab's title.
 func (v *ProjectView) setArchived() {
 	page := v.panes[0].Pages[archivedPage]
 	if !v.loaded {
-		page.Title = "Archived"
-		v.archived.SetRows(nil)
+		page.Title = tabs[archivedPage].title
 		return
 	}
-	page.Title = fmt.Sprintf("Archived (%d)", len(v.data.archived))
+	page.Title = fmt.Sprintf("%s (%d)", tabs[archivedPage].title, len(v.data.archived))
 	rows := []Row{}
 	cols := &sessionColumns{}
 	for _, sd := range v.data.archived {
@@ -894,7 +1023,7 @@ func (v *ProjectView) setArchived() {
 	if len(rows) == 0 {
 		rows = append(rows, NoteRow{ID: "note:archived", Label: v.text(NoArchivedText)})
 	}
-	v.archived.SetRows(rows)
+	v.lists[archivedPage].SetRows(rows)
 }
 
 // groupOpen reports whether group g's sessions show. A session about to be
@@ -915,14 +1044,15 @@ func (v *ProjectView) groupOpen(g ticketGroup) bool {
 // why there are none.
 func (v *ProjectView) backlogRows() []Row {
 	if v.notInConfig() {
-		return []Row{NoteRow{ID: "heading:backlog", Label: "Backlog"}, NoteRow{ID: "note:backlog", Label: NoBacklogText}}
+		return []Row{NoteRow{ID: "heading:backlog", Label: "Backlog"}, NoteRow{ID: "note:backlog", Label: v.emptyText("", NoBacklogText)}}
 	}
 	b := v.data.backlog
 	all := v.backlogTickets()
 	shown := v.filter.apply(all)
 	heading := fmt.Sprintf("Backlog (%d)", len(all))
 	if !v.filter.empty() {
-		heading = fmt.Sprintf("Backlog (%d of %d)", len(shown), len(all))
+		// The header names the filter too, but a narrow one cuts it short.
+		heading = fmt.Sprintf("Backlog (%d of %d) · filter: %s", len(shown), len(all), oneLine(v.filter.String()))
 	}
 	rows := []Row{NoteRow{ID: "heading:backlog", Label: heading}}
 	switch {
@@ -940,7 +1070,7 @@ func (v *ProjectView) backlogRows() []Row {
 	}
 	switch {
 	case len(all) == 0:
-		return append(rows, NoteRow{ID: "note:backlog", Label: EmptyBacklogText})
+		return append(rows, NoteRow{ID: "note:backlog", Label: v.text(EmptyBacklogText)})
 	case len(shown) == 0:
 		return append(rows, NoteRow{ID: "note:backlog", Label: v.text(NoMatchText)})
 	}

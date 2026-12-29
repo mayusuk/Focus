@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────────────╮
-│ Sessions │ Archived (0)                                                      │
+│ Running │ Outside │ Backlog │ Archived (0)                                   │
 │   Working (1)                                                                │
 │ ╭──────────────────────────────────────────────────────────────────────────╮ │
 │ │ Link the Claude Code session to a ticket                             2/8 │ │
@@ -12,9 +12,9 @@
 │ │   ○ #4 Dark mode for the settings page                          acme/web │ │
 │ │   ○ #21 Bump Go                                                 acme/api │ │
 │ ╰──────────────────────────────────────────────────────────────────────────╯ │
-│   ○ #2 Handle a closed board                acme/api · bug, good first issue │
-│   ○ #4 Dark mode for the settings page                              acme/web │
-│   ○ #21 Bump Go                                                     acme/api │
+│                                                                              │
+│                                                                              │
+│                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │

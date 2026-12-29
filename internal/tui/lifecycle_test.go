@@ -84,7 +84,7 @@ func waitSelected(p *program, v *ProjectView, key string) {
 	})
 }
 
-// waitNotListed waits for session id to leave the Sessions page.
+// waitNotListed waits for session id to leave the Running tab.
 func waitNotListed(p *program, v *ProjectView, id string) {
 	p.t.Helper()
 	p.waitFor(5*time.Second, id+" to leave the list", func(m *Model) bool {
@@ -92,16 +92,16 @@ func waitNotListed(p *program, v *ProjectView, id string) {
 	})
 }
 
-// toArchived turns to the Archived page and selects session id there.
+// toArchived shows the Archived tab and selects session id there.
 func toArchived(p *program, v *ProjectView, id string) {
 	p.t.Helper()
-	p.keys("tab")
+	p.keys("4")
 	p.look(func(m *Model) {
-		i := slices.IndexFunc(v.archived.Rows(), func(r Row) bool { return r.Key() == "session:"+id })
-		if !v.onArchived() || i < 0 {
+		i := slices.IndexFunc(v.lists[archivedPage].Rows(), func(r Row) bool { return r.Key() == "session:"+id })
+		if !v.onTab(archivedPage) || i < 0 {
 			p.t.Fatalf("%s is not on the page shown", id)
 		}
-		v.archived.Select(i)
+		v.lists[archivedPage].Select(i)
 	})
 }
 
@@ -197,13 +197,13 @@ func TestArchiveFails(t *testing.T) {
 	}
 }
 
-// TestArchivedPage: Tab shows the archived sessions with their state and
-// summary. The motions, search, peek and the hints work on that page's list,
-// A brings a session back, and Tab goes back to the Sessions page.
+// TestArchivedPage: the Archived tab shows the archived sessions with their
+// state and summary. The motions, search, peek and the hints work on its list, A
+// brings a session back, and Tab goes round to the Running tab.
 func TestArchivedPage(t *testing.T) {
 	p, v, f := startLife(t, peekSetup{}, archivedRows...)
 	selectRow(p, v, "session:working")
-	p.keys("tab")
+	p.keys("shift+tab")
 	s := p.screen()
 	for _, want := range []string{"Archived (2)", "Stopped", "#2 Handle a closed board", "Half of the board code",
 		"#9 Print the version", "Merged with a test", "A bring back", "X remove", "D"} {
@@ -217,7 +217,9 @@ func TestArchivedPage(t *testing.T) {
 
 	p.keys("G", "enter")
 	first, second := "", ""
-	p.look(func(m *Model) { first, second = v.archived.Rows()[0].Key(), v.archived.Rows()[1].Key() })
+	p.look(func(m *Model) {
+		first, second = v.lists[archivedPage].Rows()[0].Key(), v.lists[archivedPage].Rows()[1].Key()
+	})
 	waitSelected(p, v, second)
 	p.keys("k")
 	waitSelected(p, v, first)
@@ -235,10 +237,10 @@ func TestArchivedPage(t *testing.T) {
 	})
 
 	p.keys("A")
-	waitMessage(p, "Brought #9 back to the Sessions page")
+	waitMessage(p, "Brought #9 back to the Running tab")
 	waitSelected(p, v, "session:old")
 	wantCalls(p, f, steerCall{"Unarchive", "olddone", ""})
-	p.waitFor(5*time.Second, "#9 on the Sessions page", func(m *Model) bool {
+	p.waitFor(5*time.Second, "#9 on the Running tab", func(m *Model) bool {
 		return slices.Contains(rowKeys(v), "session:olddone")
 	})
 	p.keys("tab")
@@ -262,7 +264,7 @@ func TestArchivedPageRefuses(t *testing.T) {
 		waitMessage(p, "#2 is archived: A brings it back first")
 	}
 	p.keys("f")
-	waitMessage(p, "The filter narrows the backlog, on the Sessions page: Tab goes there")
+	waitMessage(p, "The filter narrows the backlog, on the Backlog tab: 3 goes there")
 	p.look(func(m *Model) {
 		if m.Mode() != Normal || m.Overlay() != nil {
 			t.Error("a refused key opened something")
@@ -271,7 +273,7 @@ func TestArchivedPageRefuses(t *testing.T) {
 	wantCalls(p, f)
 }
 
-// TestArchivedPageRemoves: X works on the Archived page too, and there it
+// TestArchivedPageRemoves: X works on the Archived tab too, and there it
 // doesn't advise archiving.
 func TestArchivedPageRemoves(t *testing.T) {
 	p, v, f := startLife(t, peekSetup{}, archivedRows...)
@@ -293,7 +295,7 @@ func TestArchivedPageRemoves(t *testing.T) {
 	wantCalls(p, f, steerCall{"Remove", "old", ""})
 }
 
-// TestArchivedPageIsLeft: b and another project's view show the Sessions page.
+// TestArchivedPageIsLeft: b and another project's view show the Running tab.
 func TestArchivedPageIsLeft(t *testing.T) {
 	p, v, _ := startLife(t, peekSetup{}, archivedRows...)
 	toArchived(p, v, "old")
@@ -302,8 +304,8 @@ func TestArchivedPageIsLeft(t *testing.T) {
 	p.look(func(m *Model) {
 		v.panes[0].ShowPage(archivedPage)
 		v.ShowProject("web")
-		if v.onArchived() || len(v.archived.Rows()) != 0 {
-			t.Error("another project opens on the Archived page, or with this one's sessions")
+		if v.onTab(archivedPage) || len(v.lists[archivedPage].Rows()) != 0 {
+			t.Error("another project opens on the Archived tab, or with this one's sessions")
 		}
 	})
 }
@@ -465,7 +467,7 @@ func TestRemovalQuestionsAt80Columns(t *testing.T) {
 		v.ShowProject("api")
 		s := store.Session{ID: "a", Project: "api", TicketNumber: 20}
 		v.Show(projectData{project: "api", sessions: []sessionData{{session: s}}})
-		v.list.Select(1)
+		v.lists[runningPage].Select(1)
 		m := newModel(t, Options{Views: []View{v}})
 		m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 		tc.job.id = "a"
@@ -843,7 +845,7 @@ func TestMergeInAnotherProject(t *testing.T) {
 	}
 }
 
-// TestLifecycleGolden snapshots the Archived page with sessions and empty,
+// TestLifecycleGolden snapshots the Archived tab with sessions and empty,
 // and a Done row's hints and panel before and after a cleanup. Run with
 // -update to rewrite the snapshots.
 func TestLifecycleGolden(t *testing.T) {
@@ -864,7 +866,7 @@ func TestLifecycleGolden(t *testing.T) {
 				p, v, _ := startLife(t, peekSetup{sessions: tc.sessions, size: []int{width, 30}})
 				switch tc.row {
 				case "":
-					p.keys("tab")
+					p.keys("4")
 				case "old":
 					toArchived(p, v, "old")
 				default:

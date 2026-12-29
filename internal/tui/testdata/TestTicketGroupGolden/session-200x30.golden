@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
-│ Sessions │ Archived (0)                                                                                              ││ Peek                                                                         │
+│ Running │ Outside │ Backlog │ Archived (0)                                                                           ││ Peek                                                                         │
 │   Needs you (3)                                                                                                      ││ ◆ Blocked: question 4m · Claude Code                                         │
 │   ◆ Blocked: question 1h     #12 Add the dispatch picker  acme/api  pr-#12  Claude Code  opus  focus                 ││ api #7 Add rate limits                                                       │
 │     Asks:                                                                                                            ││                                                                              │
@@ -10,13 +10,13 @@
 │     ● Ready for review       web #7 Add rate limits       acme/web  pr-#7   Claude Code  opus  focus                 ││                                                                              │
 │   ◆ Blocked: question 1m     #13 Newer question           acme/api  pr-#13  Claude Code  opus  focus                 ││                                                                              │
 │     Asks:                                                                                                            ││                                                                              │
-│   Backlog (6)                                                                                                        ││                                                                              │
-│   ○ #3 Show the board's order                                                             acme/api · feature · @dev1 ││                                                                              │
-│   ○ #1 Fix the login redirect                                                                 acme/web · bug · @dev2 ││                                                                              │
-│   ○ #14 Rename the config key                                                                               acme/api ││                                                                              │
-│   ○ #2 Handle a closed board                                                        acme/api · bug, good first issue ││                                                                              │
-│   ○ #4 Dark mode for the settings page                                                                      acme/web ││                                                                              │
-│   ○ #21 Bump Go                                                                                             acme/api ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
@@ -26,5 +26,5 @@
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
-Enter peek  r reply  a attach  b next blocked  m mark done  s stop  h close group  f filter backlog  R refresh backlog  A archive  X remove  Tab next page  j down  k up  / search  z zoom  ? help
+Enter peek  r reply  a attach  b next blocked  m mark done  s stop  h close group  2 Outside  3 Backlog  4 Archived  A archive  X remove  Tab next page  j down  k up  / search  z zoom  ? help
  NORMAL  api                                                                                                                                                                        Blocked 3 · Review 1

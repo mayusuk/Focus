@@ -455,7 +455,7 @@ func TestDiffOnlySessions(t *testing.T) {
 	}
 	f.start(f.options())
 	f.p.waitFor(5*time.Second, "the backlog", func(m *Model) bool { return len(rowKeys(f.pv)) == 2 })
-	f.p.keys("j", "D")
+	f.p.keys("3", "D")
 	if msg := f.p.statusLine(); !strings.Contains(msg, "Select a session") {
 		t.Errorf("D on a ticket said %q", msg)
 	}

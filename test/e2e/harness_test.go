@@ -1062,25 +1062,54 @@ func (u *focusTUI) openProject(name string) {
 	u.find(name)
 	u.press("enter")
 	u.waitStatus("Projects › " + name)
+	u.waitText("Archived (") // whose count comes with the project's data
+}
+
+// toBacklog shows the open project's Backlog tab, the only one with that
+// heading.
+func (u *focusTUI) toBacklog() {
+	u.t.Helper()
+	u.press("3")
 	u.waitText("Backlog (")
 }
 
-// dispatch dispatches the ticket with the default choices: d on its row,
-// then Enter in the picker once the agent's check is back.
+// toRunning shows the open project's Running tab.
+func (u *focusTUI) toRunning() {
+	u.t.Helper()
+	u.press("1")
+	u.waitGone("Backlog (")
+}
+
+// waitBacklog waits for the open project's backlog to have n tickets, on its
+// tab, and goes to Running.
+func (u *focusTUI) waitBacklog(n int) {
+	u.t.Helper()
+	u.toBacklog()
+	u.waitText(fmt.Sprintf("Backlog (%d)", n))
+	u.toRunning()
+}
+
+// dispatch dispatches the ticket with the default choices: d on its row on
+// Backlog, then Enter in the picker once the agent's check is back. It goes to
+// Running once the session has started.
 func (u *focusTUI) dispatch(number int, title string) {
 	u.t.Helper()
+	u.toBacklog()
 	u.find(fmt.Sprintf("#%d %s", number, title))
 	u.press("d")
 	u.waitText(fmt.Sprintf("Dispatch #%d %s", number, title))
 	u.waitText("Agent", "Claude Code", "✓ ready")
 	u.press("enter")
 	u.waitStatus(fmt.Sprintf("on #%d in a new worktree, on pr-#%d.", number, number))
+	u.toRunning()
 }
 
 // dispatchTo dispatches the ticket to the agent called label with model,
-// the first the picker lists for it, both chosen in the picker.
+// the first the picker lists for it, both chosen in the picker, and goes to
+// Running.
 func (u *focusTUI) dispatchTo(label, model string, number int, title string) {
 	u.t.Helper()
+	u.toBacklog()
 	u.find(fmt.Sprintf("#%d %s", number, title))
 	u.press("d")
 	u.waitText(fmt.Sprintf("Dispatch #%d %s", number, title))
@@ -1093,6 +1122,7 @@ func (u *focusTUI) dispatchTo(label, model string, number int, title string) {
 	u.waitText("Model", model)
 	u.press("enter")
 	u.waitStatus(fmt.Sprintf("Started %s · %s on #%d in a new worktree, on pr-#%d.", label, model, number, number))
+	u.toRunning()
 }
 
 // waitPanel waits for the open peek panel to show text, which the session's
@@ -1125,10 +1155,11 @@ func (u *focusTUI) waitSession(within time.Duration, number int, title, state st
 }
 
 // dispatchInto dispatches the ticket of repo own into own and other, a
-// project's two repos, both chosen in the picker. The caller waits for what
-// it did, since a repo may not start.
+// project's two repos, both chosen in the picker. The caller waits, on
+// Backlog, for what it did, since a repo may not start.
 func (u *focusTUI) dispatchInto(number int, title, own, other string) {
 	u.t.Helper()
+	u.toBacklog()
 	u.find(fmt.Sprintf("#%d %s", number, title))
 	u.press("d")
 	u.waitText(fmt.Sprintf("Dispatch #%d %s", number, title))

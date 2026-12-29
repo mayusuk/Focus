@@ -116,20 +116,20 @@ Tick each when the steps named beside it went as written.
 ## 2. Start the day (J1, US1)
 
 1. The Projects view lists both projects with their working, blocked, ready for review and backlog counts. Move with `j` and `k`, `G` and `g g`; `/` searches.
-2. Select `sample` and press Enter. The Project view shows its backlog.
+2. Select `sample` and press Enter. The Project view opens on Running, which says there are no sessions yet. Press `3`: Backlog shows its tickets.
 3. **R5:** the backlog lists C, A, D, B: the board's manual order. Drag D to the top of the board, wait a minute or press `R` in Focus, and check that the backlog follows.
 4. Press `f`, type a label one of the issues has (add one on GitHub first if none has), and press Enter: the backlog narrows and its heading says how many of how many. Esc clears the filter.
 
 ## 3. Dispatch (J2, US1)
 
 1. Select issue A and press `d`. The picker shows the agent (Claude Code, ready, with its version), the model and the repo. Press Enter.
-2. The status line says Focus started Claude Code on the ticket in a new worktree, on branch `pr-#<A>`. A leaves the backlog, and its session appears under Working with its ticket and branch.
+2. The status line says Focus started Claude Code on the ticket in a new worktree, on branch `pr-#<A>`. A leaves the backlog, where you stay. Press `1`: its session is on Running, under Working, with its ticket and branch.
 3. Without leaving Focus, check that the worktree exists: it is under `$FOCUS_HOME/worktrees/sample/focus-sample/`. (Read it later from another tab if you like; for SC-001 the point is that you don't need to.)
 
 ## 4. Unblock (J3, US2, US3)
 
 1. **SC-002:** Claude Code asks to run `ls -la` (issue A's body). Within 10 seconds of the dialog appearing in the agent's pane, A's row shows **Blocked: permission**, with "Wants to use Bash". To time it, attach first (`a`), watch for the dialog, and detach with Ctrl-] at once: the row must already say Blocked, or say it within 10 seconds of the dialog.
-2. **SC-003:** dispatch E in `sample-2` too (Esc to the Projects view, open `sample-2`, `d`, Enter), and wait for it to ask which license to use: **Blocked: question**. Then open `sample` again and move the cursor to D in the backlog. Press `b` once. Focus goes to the session that has waited longest, A, with its request open in the peek panel. Press `b` again from there: it goes on to E, in `sample-2`, with its question open.
+2. **SC-003:** dispatch E in `sample-2` too (Esc to the Projects view, open `sample-2`, `3`, `d`, Enter), and wait for it to ask which license to use: **Blocked: question**. Then open `sample` again and move the cursor to D on Backlog (`3`). Press `b` once. Focus goes to the session that has waited longest, A, with its request open in the peek panel. Press `b` again from there: it goes on to E, in `sample-2`, with its question open.
 3. **Approve and deny:** on A, Enter opens the peek panel: it shows the exact command. Press `y`: "Approved Bash for #<A>", and Claude Code runs `ls -la`. When it asks to run `git log`, press `n`, type a note such as "Skip the log, it isn't needed.", and press Enter: Claude Code reads the note and goes on. Both times the session goes back to Working.
 4. **R1 for Claude Code:** let the next permission request wait, untouched, for more than 10 minutes. Then answer it with `y` from the panel: Claude Code goes on. For the release, wait for another request (ask for one with a reply such as "Run `pwd` before writing the file."), then press `a` to attach: the request is released, and Claude Code's own permission dialog is on screen. Answer it there, then detach with Ctrl-]. Copy the `PermissionRequest` payload Focus logged (`$FOCUS_HOME/focus.log`, the `event=PermissionRequest` lines) into the R1 findings if they need a captured one.
 5. **Reply:** when A asks which tone to use, it shows as Blocked: question. In the peek panel press `r`, type "Friendly and short.", and press Enter: "Sent the reply to #<A>", and the session goes back to Working.
