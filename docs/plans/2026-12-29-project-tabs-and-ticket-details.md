@@ -24,18 +24,25 @@ The Project view's first pane gets four pages, each with its own `List`: Running
 
 The peek pane is hidden through `Pane.Hidden` while the panel is closed. Ticket details are a state of the Project view rather than a sixth view: while they show, they take the whole body, and Esc returns to the page, row and panel they were opened from.
 
-The tasks build on each other in `project.go`, so they are worked one at a time, in order.
+The tasks build on each other in `project.go`, so each depends on the one before it, and they are worked one at a time.
 
 ## Decisions
 
 - **D1** [gap] FR-051: The tab keys are `1` to `4`, as actions of their own that can be remapped. Why: the owner chose number keys; no action uses digits.
 - **D2** [gap] FR-052: `t` opens a session's ticket, and `]` and `[` move to the next and previous ticket on the ticket page. Why: the keys are free there, and `]` and `[` already mean next and previous in the Diff view.
-- **D3** [ambiguity] FR-051: The first tab is chosen once, when a project is opened and its data has loaded. A later refresh never changes the tab. Why: a tab that moves by itself would take the developer's place away.
+- **D3** [ambiguity] FR-051: The first tab is chosen once, when a project is opened from the Projects view and its data has loaded. That includes opening the same project again. Coming back from Diff, Help, an attach or the editor keeps the tab, and a later refresh never changes it. Why: a tab that moves by itself would take the developer's place away.
 - **D4** [ambiguity] FR-051: With Running empty and an outside session blocked, the project opens on Backlog, and Outside's badge shows. Why: it follows the rule as the owner chose it.
-- **D5** [gap] FR-051: When the bar doesn't fit, inactive tabs shorten their names first and keep their badges. Why: at 80 columns with peek open the bar has about 44 columns, and the badge matters most.
+- **D5** [gap] FR-051: When the bar doesn't fit, the tabs' counts go first, then inactive tabs shorten their names. Keys and badges always stay. The filter, stale and workflow texts take what room is left, and each also shows in full above or in its tab's list. Why: at 80 columns with peek open the bar has about 44 columns, and the badge matters most.
 - **D6** [gap] FR-052: A ticket's description shows as rendered Markdown, using Glamour v2 (`charm.land/glamour/v2`). Why: the owner asked for it. In a trial, v2.2.0 built with this repository's Bubble Tea and Lip Gloss versions and wrapped to the width given. It adds dependencies such as goldmark and chroma, and raises a few that exist.
 - **D7** [gap] FR-052: Comments and an open-in-browser key are left to issue #216. Why: the owner asked for no comments for now.
-- **D8** [gap] FR-049: The Done line starts folded each time a project is opened, and shows `✓ Done (n)`. Why: Done sessions need the least attention.
+- **D8** [gap] FR-049: The Done line starts folded each time a project is opened, in D3's sense, and shows `✓ Done (n)`. Why: Done sessions need the least attention.
+- **D9** [gap] FR-040, FR-017: Enter on a ticket group's row keeps opening and closing the group. The note that a finished group's ticket is still open, which only the group's panel showed, moves to a line under the group's row. Why: with the panel hidden, no key would reach it.
+- **D10** [ambiguity] US8.3: After linking an outside session, the developer stays in Outside, and a message says the session moved to Running. Unlinking from Running stays in Running in the same way. Why: it matches staying in Backlog after a dispatch.
+- **D11** [gap] FR-051, FR-049: Tab counts, badges and the Done line count sessions, so a group of two counts as two. Backlog's count is its tickets. State headings keep counting rows. Why: the status line counts sessions, and the badges must agree with it.
+- **D12** [gap] FR-035: How the project's workflow stands shows on the Running tab. Why: it is about the sessions there.
+- **D13** [gap] FR-017: The peek panel closes when the developer goes to another tab. Why: Backlog has nothing to peek at, and each tab then starts at full width.
+- **D14** [gap] FR-026: Search finds a folded Done session only while the Done line is open, unlike a closed ticket group, whose row matches its sessions. Why: one line for many finished sessions would match almost anything.
+- **D15** [gap] FR-052: A dispatch from a session's ticket page goes back to the tab the page was opened from. Why: dispatching never moves the developer to another tab.
 
 ## Out of scope
 
@@ -52,7 +59,7 @@ The tasks build on each other in `project.go`, so they are worked one at a time,
 ## Tasks
 
 ### T1: Hide the peek panel until the developer opens it (#225)
-Give the Project view's peek pane (`NewProjectView` in `internal/tui/project.go`) a `Hidden` function that is true while `v.peek.open` is false, so the list takes the full width. Enter, the jump key, a notification and `focus open` show it as they do now. Remove the placeholder text the closed panel showed. Focus and zoom must stay right when the panel closes while it has them. Spec: Views table, Peek panel; FR-017; FR-038.
+Give the Project view's peek pane (`NewProjectView` in `internal/tui/project.go`) a `Hidden` function that is true while `v.peek.open` is false, so the list takes the full width. Enter, the jump key, a notification and `focus open` show it as they do now. Remove the placeholder text the closed panel showed. Focus and zoom must stay right when the panel closes while it has them. A ticket group's row needs care: today its panel text shows even while the panel is closed (`peekAbove`), and Esc on it closes the panel and also leaves the project (`ProjectView.Clear`). Follow D9. Spec: Views table, Peek panel; FR-017; FR-038.
 
 **Depends on:** —
 
@@ -61,6 +68,8 @@ Give the Project view's peek pane (`NewProjectView` in `internal/tui/project.go`
 - Enter on a session opens the panel beside the list, and Enter again closes it.
 - The jump key, a notification and `focus open` open a session with the panel showing.
 - Closing the panel while it is focused or zoomed gives the focus back to the list, unzoomed.
+- A finished ticket group whose ticket is still open says so under its row, without the panel (D9).
+- With the panel open, one Esc closes only the panel, on every kind of row.
 - Next-pane and zoom do nothing harmful while only one pane shows, and the hints leave out what doesn't apply.
 - Snapshots and the end-to-end tests are updated, and `scripts/check.sh` passes.
 
@@ -73,16 +82,19 @@ Replace the single list in `internal/tui/project.go` with one `List` per page, i
 - Each kind of row shows in its own tab only, and state order holds in Running and Outside.
 - `1` to `4`, Tab and Shift-Tab reach every tab, the keys can be remapped, and the hints and Help name them.
 - The jump key, a notification and `focus open` show the tab that holds the session, select it and open peek.
-- Linking an outside session moves it to Running, and unlinking moves it to Outside, with the selection following it.
+- Linking an outside session moves it to Running, and unlinking moves it to Outside. The tab that shows doesn't change, the selection goes to a neighbouring row, and a message says where the session went (D10).
+- Archived keeps its order, the latest first.
+- The panel closes when the tab changes (D13), and the workflow's standing shows on Running (D12).
 - After a dispatch from Backlog, Backlog still shows, a message says the session started, and the selection stays near the dispatched ticket. A failed dispatch still says why.
 - Each empty tab says so and what to do next (FR-045), including for a project that isn't in the config.
 - The filter applies to Backlog; asking for it on another tab says where it works.
 - A test goes over every action of the Project view on every tab: each works or says why not.
 - Each tab keeps its own selection when the developer leaves it and comes back.
+- `README.md` and `docs/release-check-phase-4.md` describe the tabs instead of the Archived page and Unlinked.
 - Snapshots and the end-to-end tests are updated, and `scripts/check.sh` passes.
 
 ### T3: Show counts and badges on the tabs, and choose the first tab (#227)
-Show each tab's count in the page bar, and an amber `◆n` on Running and Outside for their blocked and failed sessions (FR-051). When a project is opened, show Running, or Backlog when Running is empty (D3, D4). When the bar doesn't fit, shorten the inactive tabs' names first (D5). The code is in `internal/tui/project.go` and the pane header in `internal/tui/view.go`.
+Show each tab's count in the page bar (D11), and an amber `◆n` on Running and Outside for their blocked and failed sessions (FR-051). When a project is opened, show Running, or Backlog when Running is empty (D3, D4). `ShowProject` does nothing when the project is the same one, so opening it again needs its own handling. When the bar doesn't fit, follow D5. The code is in `internal/tui/project.go` and the pane header in `internal/tui/view.go`.
 
 **Depends on:** T2
 
@@ -90,15 +102,17 @@ Show each tab's count in the page bar, and an amber `◆n` on Running and Outsid
 - Running and Outside show how many of their sessions are blocked or failed, in amber, and show no badge at zero. The count updates without a key being pressed.
 - The badge can be read without colour.
 - A project with anything in Running opens on Running; one with nothing there opens on Backlog.
+- Archived never shows a badge, even with a Failed session in it.
+- Opening the same project again from the Projects view chooses the tab afresh; coming back from Diff, Help, an attach or the editor keeps it.
 - A session starting, ending or being archived never changes the tab that shows.
 - The jump key and notifications override the first tab.
 - At 80 columns with peek open, all four tabs, their keys and their badges fit, and the active tab shows its full name.
 - Snapshots cover the bar at 80 and 200 columns with peek open and closed, and `scripts/check.sh` passes.
 
 ### T4: Fold Done sessions into one line (#228)
-In the Running tab, show Done sessions and Done ticket groups as one line, `✓ Done (n)`, after the stopped ones (FR-049). Enter opens and closes it, as it does a ticket group. It starts folded each time a project is opened (D8). See `openGroups` and `groupRow` in `internal/tui/ticket_group.go` for the pattern.
+In the Running tab, show Done sessions and Done ticket groups as one line, `✓ Done (n)`, after the stopped ones (FR-049, D11). Enter opens and closes it, as it does a ticket group. It starts folded each time a project is opened (D8). See `openGroups` and `groupRow` in `internal/tui/ticket_group.go` for the pattern.
 
-**Depends on:** T2
+**Depends on:** T3
 
 **Acceptance criteria:**
 - With one or more Done sessions, one line shows their count; with none, no line shows.
@@ -106,13 +120,14 @@ In the Running tab, show Done sessions and Done ticket groups as one line, `✓ 
 - Selecting a Done session from elsewhere, such as `focus open`, opens the line.
 - When the selected session becomes Done, it stays selected and visible, and the cleanup offer still follows.
 - Actions on the folded line that need a session say to open it first.
-- Search finds a Done session only while the line is open.
-- Snapshots are updated, and `scripts/check.sh --unit` passes.
+- Search finds a Done session only while the line is open (D14).
+- Opening the same project again from the Projects view folds the line.
+- Snapshots and the end-to-end tests are updated, and `scripts/check.sh` passes. `test/e2e/zz_suite_test.go` and `projects_test.go` look for Done rows.
 
 ### T5: Read a ticket's details from the backlog (#229)
 Enter on a ticket in the Backlog tab opens its details over the whole body of the Project view (FR-052): title, repository, labels, author, assignees, age and description, from the stored ticket (`internal/store/tickets.go`). It is a state of the Project view, not a new view. `j`, `k`, `gg` and `G` scroll, `]` and `[` move to the next and previous ticket in the list as filtered, `d` dispatches, and Esc returns to the ticket's row. A last line says that comments aren't shown and that the agent gets them at dispatch (FR-009). The description shows as rendered Markdown through Glamour v2 (D6), in a style that uses the palette in `internal/tui/style.go`, and is rendered again only when the ticket or the width changes.
 
-**Depends on:** T2
+**Depends on:** T4
 
 **Acceptance criteria:**
 - Enter opens the details at full width without a network call, and Esc returns to the row of the ticket last shown.
@@ -124,7 +139,7 @@ Enter on a ticket in the Backlog tab opens its details over the whole body of th
 - Control characters and escape sequences in any ticket field can't move the cursor or change colours, including ones written as HTML entities; a test covers each field.
 - A ticket that leaves the backlog while it is open stays readable, and the page says it is gone from the list.
 - The jump key and notifications leave the page and open their session.
-- Snapshots at 80 and 200 columns are added, the hints and Help list the keys, and `scripts/check.sh --unit` passes.
+- Snapshots at 80 and 200 columns are added, the hints, Help and `README.md` list the keys, the end-to-end tests are updated, and `scripts/check.sh` passes.
 
 ### T6: Open a session's ticket with one key (#230)
 `t` on a session's row, on a ticket group's row, or while peek is open shows that session's ticket on the page from T5 (FR-052). Esc returns to the same tab and row, with peek as it was. Peek's header names the ticket with the key beside it. `d` keeps the existing dispatch-again rules and warning (US1.5).
@@ -138,5 +153,5 @@ Enter on a ticket in the Backlog tab opens its details over the whole body of th
 - A ticket no longer in the stored list shows what the session kept, and says the description isn't available.
 - `]` and `[` don't move between tickets when the page was opened from a session.
 - A session that becomes blocked while the page is open raises the counts and leaves the page open.
-- `d` from here follows the dispatch-again rules, with the warning.
-- Peek, hints and Help show the key, snapshots are updated, and `scripts/check.sh --unit` passes.
+- `d` from here follows the dispatch-again rules, with the warning, and a dispatch goes back to the tab the page was opened from (D15).
+- Peek, hints, Help and `README.md` show the key, snapshots and the end-to-end tests are updated, and `scripts/check.sh` passes.

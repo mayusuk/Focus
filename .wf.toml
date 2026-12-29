@@ -31,7 +31,8 @@ Run the whole scripts/check.sh, without --unit, when a change touches test/e2e, 
 
 # Checks run in order from the worktree root, without a shell. They gate the
 # base branch before a work branch is created, and the branch before it is pushed.
-# Mirror CI. `env` adds environment variables. `when_exists` reports the step as
+# This gate is a subset of CI, which also runs the integration and end-to-end
+# tests and a stress run (scripts/check.sh --stress 3); see the notes above. `env` adds environment variables. `when_exists` reports the step as
 # NOT AVAILABLE (never a silent pass) while that path is missing.
 [[verify]]
 name = "check"

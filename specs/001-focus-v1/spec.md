@@ -57,7 +57,7 @@ The developer acts at four points: dispatching, unblocking, steering and reviewi
 ### J1 · Start the day
 
 1. The developer opens Focus and sees every project with its working, blocked, ready for review and backlog counts.
-2. They open a project. It opens on the Running tab, or on Backlog when nothing is in Running. In Running, blocked and failed sessions sit at the top, then ones ready for review, then working ones, then stopped ones, then Done ones. The Outside, Backlog and Archived tabs are one key away, and a badge shows how many sessions in a tab need the developer.
+2. They open a project. It opens on the Running tab, or on Backlog when nothing is in Running. In Running, blocked and failed sessions sit at the top, then ones ready for review, then working ones, then stopped ones, then Done ones. The Outside, Backlog and Archived tabs are one key away, and badges on Running and Outside show how many of their sessions need the developer.
 
 ### J2 · Dispatch a ticket
 
@@ -121,7 +121,7 @@ The Must stories make the smallest Focus worth using; Should and Could stories c
 8. **Given** any view, **when** any session is blocked, **then** the blocked count shows in the status line.
 9. **Given** Focus was closed, **when** it reopens, **then** running sessions reappear with their current state.
 10. **Given** a project with sessions in Running, **when** the developer opens it, **then** the Running tab shows; with none, the Backlog tab shows.
-11. **Given** any tab of a project, **when** a session in another of its tabs becomes blocked or fails, **then** that tab's badge counts it.
+11. **Given** any tab of a project, **when** a session in Running or Outside becomes blocked or fails, **then** that tab's badge counts it.
 
 ### US3 · Unblock or steer an agent (Must)
 
@@ -177,7 +177,7 @@ The Must stories make the smallest Focus worth using; Should and Could stories c
 **Why:** sessions you start in another terminal still need you (P2), though they are rare. **Independent test:** start Claude Code in a project's repository outside Focus and see it appear, marked as started outside Focus.
 
 1. **Given** a Claude Code or Codex session started in another terminal, in a project's repository, **when** Focus is open, **then** it appears in that project, marked as started outside Focus.
-2. **Given** a session with no ticket, **then** it shows in the Outside tab with its state and summary.
+2. **Given** a session with no ticket in one of a project's repositories, **then** it shows in that project's Outside tab with its state and summary.
 3. **Given** an unlinked session, **when** the developer links it to a ticket, **then** it moves to the Running tab, under that ticket.
 4. **Given** an outside session Focus can't attach to, **when** the developer tries, **then** Focus says where it runs.
 
@@ -257,7 +257,7 @@ Each requirement is testable and says what, not how.
 | FR-011 | Sessions | Focus MUST show every session in a project: ones Focus started, ones the project's workflow started on its own, and Claude Code or Codex sessions started outside Focus, even with no ticket. Each shows its ticket (if any), repository, agent, model, branch, state, one-line summary, origin (Focus, workflow or outside), wait time while Blocked, and pull request state once one exists. This is the one definition of a session row; other sections refer to it. |
 | FR-012 | Sessions | Each session MUST be in one state: Working, Blocked, Ready for review, Done, Failed or Stopped. Blocked means the agent is waiting on the developer: a permission prompt is pending, or it is idle with no finish signal. That covers a question asked in its reply and an error only they can clear. When Focus can't tell why an agent stopped, the session is Blocked. Ready for review means the agent is idle after its workflow's finish signal, a pull request opened by default. Done means the agent is idle and its pull request has merged, or the developer has marked it done. A closed ticket shows on its row but doesn't make it Done. A ticket marked blocked in the tracker doesn't count. Session state rules, below, lists every rule in order. |
 | FR-013 | Sessions | Focus MUST update states without the developer refreshing. |
-| FR-014 | Sessions | In every tab that lists sessions (FR-051), Focus MUST list blocked and failed sessions first, with the question, permission or error each waits on and how long it has waited. Sessions ready for review MUST come next, then working ones, then stopped ones, then Done ones. A ticket group shows as one row, placed by its group state (FR-040). |
+| FR-014 | Sessions | In the Running and Outside tabs (FR-051), Focus MUST list blocked and failed sessions first, with the question, permission or error each waits on and how long it has waited. Sessions ready for review MUST come next, then working ones, then stopped ones, then Done ones. A ticket group shows as one row, placed by its group state (FR-040). The Archived tab lists the latest archived first. |
 | FR-015 | Sessions | Focus MUST show the counts of blocked sessions and of sessions ready for review, across all projects, in every view, including while attached. Every blocked count, here and in FR-002, includes failed sessions and shows how many, such as 'Blocked 3 (1 failed)'. |
 | FR-016 | Sessions | Sessions MUST keep running when Focus closes, and reappear with their state when it reopens. |
 | FR-017 | Steering | Focus MUST let the developer peek at a session's latest output or pending question, and reply, without attaching. The panel MUST also approve or deny a permission prompt; a prompt with other choices sends the developer to attach. |
@@ -279,7 +279,7 @@ Each requirement is testable and says what, not how.
 | FR-033 | Platform | Version 1 MUST run on macOS in iTerm2 and Terminal.app, and MUST NOT need the developer to learn tmux. Running Focus inside the developer's own tmux is not supported in version 1. Only one Focus may be open at a time; opening a second one says Focus is already open. |
 | FR-034 | Platform | Focus MUST record where each session runs (this machine in version 1), so other machines and cloud agents can be added later. |
 | FR-035 | Sessions | A project's workflow MAY start sessions on its own, such as taking the next ticket; those sessions MUST look and behave like dispatched ones. A workflow MUST only take tickets the developer created. It MAY start sessions only while Focus is open, and never more at once than its own limit, one by default. |
-| FR-036 | Sessions | Sessions started outside Focus MUST show their state and summary, in the Outside tab while they have no ticket and in Running once linked to one (FR-037). Where Focus can't attach to one, it MUST say where the session runs. |
+| FR-036 | Sessions | Sessions started outside Focus MUST show their state and summary, in their project's Outside tab while they have no ticket and in its Running tab once linked to one (FR-037). Those in no configured project show under Other sessions in the Projects view. Where Focus can't attach to one, it MUST say where the session runs. |
 | FR-037 | Sessions | Focus MUST let the developer link an unlinked session to a ticket. |
 | FR-038 | Steering | In every view, one key MUST jump to the next blocked or failed session, in any project, with its peek panel open. While attached, keys go to the agent, so the developer detaches first. From a session's row, peek, attach and diff MUST take one key each. |
 | FR-039 | Sessions | When a session becomes blocked or fails, Focus MUST send a system notification (Notification Center on macOS) naming the session and its question or error, even when Focus isn't open; choosing it MUST open that session in Focus. If Focus isn't running, choosing it MUST open Focus in the developer's main terminal, iTerm2 by default. Focus MUST NOT notify while its window is in front, since the status line already shows the count. While the developer's editor is open from Focus (FR-024), Focus counts as not in front, since its status line is hidden. Sessions that block within a few seconds of each other MUST share one notification that says how many. Focus MUST NOT bypass the system's Do Not Disturb or Focus settings. |
@@ -294,8 +294,8 @@ Each requirement is testable and says what, not how.
 | FR-048 | Sessions | Focus MUST let the developer remove a session, deleting its worktree and local branch. It MUST NOT delete a worktree with uncommitted changes, and MUST ask before deleting a branch with unpushed commits. |
 | FR-049 | Sessions | When a session becomes Done, Focus MUST offer to remove its worktree and local branch, under the same guard as FR-048. Until the developer archives or removes it, a Done session MUST stay in the project's list, after stopped sessions (FR-014). Done sessions fold into one line with their count, which the developer can open. |
 | FR-050 | Sessions | Focus MUST let the developer mark a session done. It then shows as Done, and FR-049's cleanup offer follows. |
-| FR-051 | Sessions | The Project view MUST have four tabs, in this order: Running, Outside, Backlog and Archived. Running holds every unarchived session that Focus or a workflow started, whatever its state, and outside sessions linked to a ticket. Outside holds the project's outside sessions with no ticket. Each tab MUST be reachable with one key of its own as well as Tab and Shift-Tab (FR-027). A tab with blocked or failed sessions MUST show how many in a badge. A project MUST open on Running, or on Backlog when Running is empty, unless the jump key (FR-038) or a notification (FR-039) opens a session. After a dispatch from Backlog, the developer MUST stay in Backlog. |
-| FR-052 | Backlog | Focus MUST let the developer read a ticket's details, read-only and at full width: its title, description, repository, labels, author, assignees and age. They open from the ticket's row in Backlog, and with one key from the row or peek panel of a session that has a ticket. Going back MUST return to the same place. Version 1 doesn't show comments there, and says that the agent gets them at dispatch (FR-009). |
+| FR-051 | Sessions | The Project view MUST have four tabs, in this order: Running, Outside, Backlog and Archived. Running holds every unarchived session that Focus or a workflow started, whatever its state, and outside sessions linked to a ticket. Outside holds the project's outside sessions with no ticket. Each tab MUST be reachable with one key of its own as well as Tab and Shift-Tab (FR-027). Running and Outside MUST each show how many of their sessions are blocked or failed in a badge, which includes failed ones as every blocked count does (FR-015); Archived shows none, since an archived session leaves the counts (FR-047). A project opened from the Projects view MUST show Running, or Backlog when Running is empty, unless the jump key (FR-038) or a notification (FR-039) opens a session. After a dispatch from Backlog, the developer MUST stay in Backlog. |
+| FR-052 | Backlog | Focus MUST let the developer read a ticket's details, read-only and at full width: its title, description, repository, labels, author, assignees and age. Where Focus no longer has some of these for a session's ticket, it MUST say so. They open from the ticket's row in Backlog, and with one key from the row or peek panel of a session that has a ticket. Going back MUST return to the same place. Version 1 doesn't show comments there, and says that the agent gets them at dispatch (FR-009). |
 
 ### Session state rules
 
@@ -337,7 +337,7 @@ Version 1 has five views, and 'every view' in this spec means all five. The stat
 | View | What it shows |
 | --- | --- |
 | Projects | Every project with its counts, and Other sessions: outside sessions in repositories that aren't a configured project. On first run, what's missing and what to do next |
-| Project | One project in four tabs: Running, Outside, Backlog and Archived (FR-051), with sessions in state order (FR-014). A ticket's details open in this view, at full width (FR-052) |
+| Project | One project in four tabs: Running, Outside, Backlog and Archived (FR-051), with the sessions in Running and Outside in state order (FR-014). A ticket's details open in this view, at full width (FR-052) |
 | Peek panel | Beside the Project view, hidden until the developer opens it: a session's latest output, or the question or permission it waits on, with reply, approve and deny |
 | Diff | A session's worktree or pull request diff, with its files, hunks and checks |
 | Help | Every key of the view it was opened from |
