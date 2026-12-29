@@ -144,7 +144,7 @@ Codex installed with npm runs as a `node` process that starts another; kill the 
 3. Let both finish. Answer their questions and permissions with `b`, `r` and `y` as they come. If one stops before its pull request, reply "Push the branch and open the draft PR now." The row shows **Ready for review** only once both have one.
 4. On GitHub, open issue C: its timeline mentions **both pull requests**. Neither pull request lists C under "Development", as one that would close it does. Both bodies say `Part of <you>/focus-api#<C>` (`Part of #<C>` will do in `focus-api`).
 5. Mark the `focus-api` pull request ready and **squash and merge** it. GitHub deletes its branch. **C is still open.** Within about 30 seconds the status line says that session is Done and that `c` cleans it up.
-6. Squash and merge the other one. The row shows **Done**, and C is still open. On the closed row, the panel says that no pull request closes C.
+6. Squash and merge the other one. The row shows **Done**, and C is still open. A line under the closed row says that C is still open and no pull request closes it.
 7. Open the row, and press `c` on each session. Each asks once, and says nothing about commits that are on no remote. Answer `y`: "Cleaned up #\<C\> in …", and the session stays in the list as Done. Check that the worktrees and local branches are gone:
 
    ```sh

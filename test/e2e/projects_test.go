@@ -88,10 +88,14 @@ func TestTwoProjectsOneAcrossTwoRepos(t *testing.T) {
 	// A poll between the two merges sees only api's; the next one sees web's.
 	u.waitGroup(core.PRsEvery+waitDeadline, ticket, "Done", "api Done", "web Done")
 
-	// The group's panel says what is left to do on GitHub.
+	// The group's row says what is left to do on GitHub, with the panel closed.
+	// Esc on the row closes only the panel.
 	u.press("h")
 	u.waitText("▸ ", "api Done · web Done")
-	u.waitText("Every session is done, but no pull request closes")
+	u.press("esc")
+	u.waitPanelClosed()
+	u.waitStatus("Projects › shop")
+	u.waitText("acme/api#7 is still open, and no pull request closes it: close it on GitHub.")
 	u.press("enter")
 	u.waitText("▾ ", "api Done · web Done")
 

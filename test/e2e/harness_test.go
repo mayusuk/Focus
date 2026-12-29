@@ -1109,6 +1109,13 @@ func (u *focusTUI) waitPanel(text string) {
 	})
 }
 
+// waitPanelClosed waits for the peek panel to leave the screen, which gives the
+// list the whole width.
+func (u *focusTUI) waitPanelClosed() {
+	u.t.Helper()
+	u.waitGone(" Peek ")
+}
+
 // waitSession waits for the session row of ticket number to show state.
 func (u *focusTUI) waitSession(within time.Duration, number int, title, state string) time.Duration {
 	u.t.Helper()
