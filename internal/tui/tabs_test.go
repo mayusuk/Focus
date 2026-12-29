@@ -213,6 +213,40 @@ func TestWrongTabSays(t *testing.T) {
 	}
 }
 
+// TestDispatchNotInTheConfig: with no row to dispatch from, d in a project that
+// isn't in the config says that it has no backlog, as f and R do, on every tab.
+func TestDispatchNotInTheConfig(t *testing.T) {
+	r, _ := outsideRouter(t, nil)
+	r.project.SetConfig(&config.Config{}, nil)
+	r.project.setRows()
+	for _, tab := range tabs {
+		for _, key := range []string{"d", "f", "R"} {
+			r.press(tab.key)
+			r.settle()
+			r.press(key)
+			if r.said() != NoBacklogText || r.m.Overlay() != nil {
+				t.Errorf("%s on %s says %q, want %q", key, tab.title, r.said(), NoBacklogText)
+			}
+		}
+	}
+}
+
+// TestEnterOnAStartingTicket: while a ticket is being dispatched, Enter says so,
+// as d does, rather than naming d.
+func TestEnterOnAStartingTicket(t *testing.T) {
+	r, _ := tabsRouter(t, nil)
+	id := tracker.TicketID{Repo: "acme/api", Number: 2}
+	r.project.startDispatch(r.m, core.DispatchRequest{Project: apiConfig().Projects[0], Ticket: id}, dispatchTicket{id: id})
+	r.on(tabRow[backlogPage])
+	for _, key := range []string{"enter", "d"} {
+		r.settle()
+		r.press(key)
+		if want := "#2 is already starting"; r.said() != want || r.project.PeekOpen() || r.m.Overlay() != nil {
+			t.Errorf("%s says %q, the panel open: %v; want %q", key, r.said(), r.project.PeekOpen(), want)
+		}
+	}
+}
+
 // TestEmptyTabs: each empty tab says so and what to do next, also for a project
 // that isn't in the config (FR-045).
 func TestEmptyTabs(t *testing.T) {

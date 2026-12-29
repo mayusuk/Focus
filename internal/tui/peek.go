@@ -307,6 +307,10 @@ func (v *ProjectView) enter(m *Model) tea.Cmd {
 	if !v.peek.open {
 		switch r, _ := v.shown().Selected(); r := r.(type) {
 		case ticketRow:
+			if r.starting {
+				m.Inform(alreadyStarting(r.t.Number))
+				return nil
+			}
 			m.Inform(v.text("#%d has no session to peek at yet: {dispatch} dispatches it", r.t.Number))
 			return nil
 		case nil:

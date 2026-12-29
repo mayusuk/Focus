@@ -144,9 +144,16 @@ func (v *ProjectView) dispatch(m *Model) tea.Cmd {
 	case sessionRow, groupRow, outsideRow:
 		return v.dispatchAgain(m)
 	}
+	if v.notInConfig() {
+		m.Inform(NoBacklogText)
+		return nil
+	}
 	m.Inform(v.there(backlogPage, "Select a ticket to dispatch it"))
 	return nil
 }
+
+// alreadyStarting is what a key says on the row of a ticket being dispatched.
+func alreadyStarting(number int) string { return fmt.Sprintf("#%d is already starting", number) }
 
 // dispatchAgain warns that the selected session's ticket already has a
 // session, and opens the picker for a second one on a yes (FR-007, US1.5),
@@ -230,7 +237,7 @@ func (v *ProjectView) openPicker(m *Model, t dispatchTicket, name string, again 
 		return nil
 	}
 	if v.starting[t.key()] != nil {
-		m.Inform(fmt.Sprintf("#%d is already starting", t.id.Number))
+		m.Inform(alreadyStarting(t.id.Number))
 		return nil
 	}
 	if len(p.Repos) == 0 {
