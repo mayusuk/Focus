@@ -3,7 +3,7 @@
 **Issue:** [#226](https://github.com/mayusuk/Focus/issues/226) (feature)
 **Branch:** `issue/226-split-the-project-view-into-running`
 **Base:** `origin/main @ 1b5feb3` (checked before branching)
-**Status:** In progress
+**Status:** Done
 
 ## Summary
 
@@ -77,4 +77,10 @@ The whole `scripts/check.sh`, without `--unit`, because the end-to-end tests cha
 
 ## Outcome
 
-_Filled in before shipping._
+Done as planned: the four tabs with a list and a selection each, the keys `1` to `4`, and every way to a session ending on the tab that holds it. `internal/tui/tabs_test.go` has the tests for the tabs, with one that goes over every action on every tab, with rows and without. The README, the four release checks and the plans of phases 1, 3 and 4 say what changed.
+
+115 snapshots changed and 8 are new: the backlog, an empty Outside, and Outside and Backlog of a project that isn't in the config. The snapshots about the backlog now show its tab. To review them, start with `TestProjectGolden/states-80x30` and `states-200x30`.
+
+Help on the Project view is four lines longer, so two end-to-end tests now press `G` to see its end.
+
+The whole `scripts/check.sh` passed, with the integration tests. No deviations from the approach, and no follow-up issues: counts, badges, the keys in the bar and the first tab are #227, and a ticket's page is #229.
