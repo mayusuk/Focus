@@ -3,7 +3,7 @@
 **Issue:** [#225](https://github.com/mayusuk/Focus/issues/225) (feature)
 **Branch:** `issue/225-hide-the-peek-panel-until-the-developer`
 **Base:** `origin/main @ 79f6362` (checked before branching)
-**Status:** In progress
+**Status:** Done
 
 ## Summary
 
@@ -58,4 +58,8 @@ The whole `scripts/check.sh`, without `--unit`, because the end-to-end tests cha
 
 ## Outcome
 
-_Filled in before shipping._
+Done as planned: the closed panel's pane is hidden, closing it resets the focus and zoom, Esc closes only the panel, zoom leaves the hints while the panel is closed, and the still-open note is under the group's row. `README.md` and `docs/release-check-phase-3.md` say so too.
+
+85 existing snapshots changed for the wider list; two of them, the Done group's, also show the new line. Two new ones show a ticket group with the panel open. To review them, start with `TestProjectGolden/states-80x30` and `states-200x30`.
+
+The whole `scripts/check.sh` passed, with the integration tests. No deviations from the approach, and no follow-up issues.
