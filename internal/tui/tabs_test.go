@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/rules"
 	"github.com/mayusuk/focus/internal/store"
+	"github.com/mayusuk/focus/internal/tracker"
 )
 
 // tabRow is a row of each tab of tabsRouter's project.
@@ -143,7 +145,9 @@ func TestRowsInTheirTab(t *testing.T) {
 
 // TestEveryActionOnEveryTab goes over the registry on every tab, with its rows
 // and without: each action of the Project view does something or says why not
-// (plan, Risks). An action added later is covered by itself.
+// (plan, Risks). Only the key of the tab that shows and, on an empty tab, the
+// motions change nothing (work plan D13), the panel included. An action added
+// later is covered by itself.
 func TestEveryActionOnEveryTab(t *testing.T) {
 	for _, empty := range []bool{false, true} {
 		for page, tab := range tabs {
@@ -158,14 +162,7 @@ func TestEveryActionOnEveryTab(t *testing.T) {
 				if !a.WorksIn(Project) {
 					continue
 				}
-				switch a.Name {
-				case tab.action:
-					continue // the tab shows already
-				case "down", "up", "top", "bottom":
-					if empty {
-						continue // there is nowhere to move
-					}
-				}
+				still := a.Name == tab.action || empty && slices.Contains([]string{"down", "up", "top", "bottom"}, a.Name)
 				m.GoTo(Project)
 				resetPanes(m, Project)
 				v.closePeek()
@@ -183,8 +180,8 @@ func TestEveryActionOnEveryTab(t *testing.T) {
 				cmd := a.Run(m)
 				did := cmd != nil || r.said() != "" || m.Overlay() != nil || m.Mode() != Normal || m.Current().ID() != Project ||
 					r.selectedKey() != row || !v.onTab(page) || v.PeekOpen()
-				if !did {
-					t.Errorf("%s on %s (empty: %v) does nothing and says nothing", a.Name, tab.title, empty)
+				if did == still {
+					t.Errorf("%s on %s (empty: %v) does or says something: %v, want %v", a.Name, tab.title, empty, did, !still)
 				}
 				r.settle()
 			}
@@ -304,20 +301,34 @@ func TestOpenShowsTheTab(t *testing.T) {
 
 	// One still to be read is selected once it shows, unless the developer has
 	// gone to another tab.
-	for _, moved := range []bool{false, true} {
-		v.OpenSession(r.m, store.Session{ID: "late", Project: "api"})
-		want, row := runningPage, "session:late"
+	for id, moved := range map[string]bool{"late": false, "later": true} {
+		v.OpenSession(r.m, store.Session{ID: id, Project: "api"})
+		want, row := runningPage, "session:"+id
 		if moved {
 			r.press("3")
 			want, row = backlogPage, r.selectedKey()
-			if err := st.DeleteSession(ctx, "late"); err != nil {
-				t.Fatal(err)
-			}
-			r.load()
 		}
-		seedSessions(t, st, seeded{id: "late", ticket: 70, title: "Late", status: rules.Status{State: rules.Working}})
+		seedSessions(t, st, seeded{id: id, ticket: 70, title: "Late", status: rules.Status{State: rules.Working}})
 		r.load()
-		r.wantTab("a session read later", want, row)
+		r.wantTab("a session read later, gone to another tab: "+fmt.Sprint(moved), want, row)
+		if page, _, ok := rowOf(v, "session:"+id); !ok || page != runningPage || v.PeekOpen() == moved {
+			t.Errorf("%s: listed %v on tab %d, the panel open: %v", id, ok, page, v.PeekOpen())
+		}
+	}
+}
+
+// TestTabsWhileLoading: until a project is read, each tab says that it loads,
+// and Archived has no count, also when the config changes meanwhile.
+func TestTabsWhileLoading(t *testing.T) {
+	r, _ := tabsRouter(t, nil)
+	r.project.ShowProject("web")
+	r.project.SetConfig(apiConfig(), nil)
+	r.project.setRows()
+	for page, tab := range tabs {
+		r.press(tab.key)
+		if s := stripped(r.m); !strings.Contains(s, "Loading…") || r.project.lists[page].Len() != 0 || strings.Contains(s, "Archived (") {
+			t.Errorf("%s while loading:\n%s", tab.title, s)
+		}
 	}
 }
 
@@ -420,6 +431,88 @@ func TestOutsideEndsOnItsTab(t *testing.T) {
 		r.load()
 		if r.project.PeekOpen() != away || strings.Contains(r.said(), "ended") == away {
 			t.Errorf("on another tab: %v; the panel is open: %v, message %q", away, r.project.PeekOpen(), r.said())
+		}
+	}
+}
+
+// TestOutsideFollowedWhileADispatchAgainIsPending: a dispatch again waits to
+// select its session on Running, so on Outside the selected session is followed
+// as ever: its end closes the panel and says so, and after /clear the selection
+// and the panel stay on it. The new session is selected on Running either way.
+func TestOutsideFollowedWhileADispatchAgainIsPending(t *testing.T) {
+	for _, cleared := range []bool{false, true} {
+		for _, arrived := range []bool{false, true} {
+			r, st := outsideRouter(t, nil, askOutside, workOutside, linkedOutside)
+			seedSessions(t, st, everyState[7])
+			r.load()
+			v := r.project
+			r.on(linkedKey)
+			v.dispatched(r.m, dispatchDone{again: true, agent: "claude", ticket: dispatchTicket{id: tracker.TicketID{Repo: "acme/api", Number: 20}},
+				out: core.Dispatched{Session: store.Session{ID: "fs-9", Project: "api", Agent: "claude", Branch: "pr-#20-2"}}})
+			r.on(askKey)
+			r.press("enter")
+
+			clear := func(s outsider) string {
+				if err := st.DeleteOutside(ctx, "claude", s.id); err != nil {
+					t.Fatal(err)
+				}
+				if !cleared {
+					return ""
+				}
+				s.id += "-next"
+				seedOutside(t, st, s)
+				return "session:outside:claude:" + s.id
+			}
+			next := clear(askOutside)
+			clear(linkedOutside)
+			if arrived {
+				seedSessions(t, st, seeded{id: "fs-9", ticket: 20, title: "Again", status: rules.Status{State: rules.Working}})
+			}
+			r.load()
+
+			what := fmt.Sprintf("after /clear %v, the new session read %v", cleared, arrived)
+			if cleared {
+				r.wantTab(what, outsidePage, next)
+			}
+			if v.PeekOpen() != cleared || strings.Contains(r.said(), "ended") == cleared {
+				t.Errorf("%s: the panel is open: %v, message %q", what, v.PeekOpen(), r.said())
+			}
+			if row, _ := v.lists[runningPage].Selected(); arrived && (row == nil || row.Key() != "session:fs-9") {
+				t.Errorf("%s: Running has %v selected, want the new session", what, row)
+			}
+		}
+	}
+}
+
+// TestFailedDispatchNamesTheProject: when a dispatch fails and leaves sessions,
+// the message says where they are, with the project once another one shows.
+func TestFailedDispatchNamesTheProject(t *testing.T) {
+	failed := errors.New("no server")
+	session := func(repo string) store.Session {
+		return store.Session{ID: "fs-" + repo, Project: "api", Repo: "acme/" + repo, TicketNumber: 3, State: "failed"}
+	}
+	one := core.Dispatched{Session: session("api")}
+	group := core.Dispatched{Session: session("api"), GroupID: "g"}
+	for _, repo := range apiConfig().Projects[0].Repos {
+		group.Repos = append(group.Repos, core.RepoDispatched{Repo: repo, Session: session(repo.GitHub.Name), Err: failed})
+	}
+	for _, tc := range []struct {
+		name, shown string
+		out         core.Dispatched
+		want        string
+	}{
+		{"one, its project", "api", one, "Couldn't dispatch #3: no server. Its session is on Running."},
+		{"one, another project", "web", one, "Couldn't dispatch #3: no server. Its session is on Running in api."},
+		{"nothing stored", "web", core.Dispatched{}, "Couldn't dispatch #3: no server"},
+		{"a group, its project", "api", group, "Couldn't dispatch #3 in acme/api and acme/web: no server. The group's row on Running shows them all."},
+		{"a group, another project", "web", group, "Couldn't dispatch #3 in acme/api and acme/web: no server. The group's row on Running in api shows them all."},
+	} {
+		r, _ := outsideRouter(t, nil)
+		r.project.ShowProject(tc.shown)
+		r.load()
+		r.project.dispatched(r.m, dispatchDone{ticket: dispatchTicket{id: tracker.TicketID{Repo: "acme/api", Number: 3}}, out: tc.out, err: failed})
+		if r.said() != tc.want {
+			t.Errorf("%s: says %q, want %q", tc.name, r.said(), tc.want)
 		}
 	}
 }

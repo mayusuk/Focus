@@ -367,11 +367,11 @@ func (v *ProjectView) dispatched(m *Model, d dispatchDone) tea.Cmd {
 	v.setRows()
 	switch {
 	case len(d.out.Repos) > 1:
-		v.saySeveral(m, d, len(stored))
+		v.saySeveral(m, d, stored)
 	case d.err != nil:
 		text := fmt.Sprintf("Couldn't dispatch #%d: %v", d.ticket.id.Number, d.err)
 		if len(stored) > 0 {
-			text = strings.TrimRight(text, ". ") + ". Its session is on Running."
+			text = strings.TrimRight(text, ". ") + ". Its session is " + v.onRunning(stored[0]) + "."
 		}
 		m.Fail(text)
 	default:
@@ -384,9 +384,9 @@ func (v *ProjectView) dispatched(m *Model, d dispatchDone) tea.Cmd {
 
 // saySeveral says what a dispatch into several repos did: where it didn't
 // start with the first error, and where it did. The failure comes first,
-// since the status line cuts off the end of a long message. stored is how
-// many sessions it left, which the group's row shows when every repo has one.
-func (v *ProjectView) saySeveral(m *Model, d dispatchDone, stored int) {
+// since the status line cuts off the end of a long message. stored are the
+// sessions it left, which the group's row shows when every repo has one.
+func (v *ProjectView) saySeveral(m *Model, d dispatchDone, stored []store.Session) {
 	var started, not []config.Repo
 	var first error
 	for _, r := range d.out.Repos {
@@ -411,10 +411,18 @@ func (v *ProjectView) saySeveral(m *Model, d dispatchDone, stored int) {
 		text = fmt.Sprintf("#%d didn't start in %s: %s. Started %d of %d sessions, in %s.", number, reposText(not),
 			strings.TrimRight(first.Error(), ". "), len(started), all, reposText(started))
 	}
-	if stored == all {
-		text = strings.TrimRight(text, ". ") + ". The group's row on Running shows them all."
+	if len(stored) == all {
+		text = strings.TrimRight(text, ". ") + ". The group's row " + v.onRunning(stored[0]) + " shows them all."
 	}
 	m.Fail(withWarnings(text, d.out.Warnings))
+}
+
+// onRunning says where session s shows, with its project when another one shows.
+func (v *ProjectView) onRunning(s store.Session) string {
+	if s.Project == v.Project() {
+		return "on Running"
+	}
+	return "on Running in " + oneLine(s.Project)
 }
 
 // withWarnings is text followed by the problems a dispatch carried on past.

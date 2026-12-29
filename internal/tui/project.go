@@ -551,8 +551,7 @@ func (v *ProjectView) Show(data any) {
 	}
 	v.data, v.loaded = d, true
 	v.settleStarting()
-	// A row about to be selected leaves the last one behind.
-	pending := v.selectKey != ""
+	pending, jumping := v.selectKey != "", v.showKey
 	was := map[int]outsideRow{}
 	for _, page := range []int{runningPage, outsidePage} {
 		row, _ := v.lists[page].Selected()
@@ -561,8 +560,14 @@ func (v *ProjectView) Show(data any) {
 		}
 	}
 	v.setRows()
+	// A row about to be selected leaves the last one of its tab behind: that is
+	// the tab a jump shows, and Running after a dispatch again.
+	awaited := runningPage
+	if jumping {
+		awaited = v.panes[0].PageIndex()
+	}
 	for page, r := range was {
-		if !pending || !v.onTab(page) {
+		if !pending || page != awaited {
 			v.followOutside(page, r)
 		}
 	}
