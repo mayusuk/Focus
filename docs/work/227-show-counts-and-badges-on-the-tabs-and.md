@@ -3,7 +3,7 @@
 **Issue:** [#227](https://github.com/mayusuk/Focus/issues/227) (feature)
 **Branch:** `issue/227-show-counts-and-badges-on-the-tabs-and`
 **Base:** `origin/main @ 264b994` (checked before branching)
-**Status:** In progress
+**Status:** Done
 
 ## Summary
 
@@ -26,11 +26,11 @@ The Project view's page bar shows each tab with its key and count, and on Runnin
 
 ## Steps
 
-- [ ] Keys, counts and badges in the page bar, with the forms for a narrow one, and their tests.
-- [ ] The first tab, and its tests.
-- [ ] Snapshots, with the bar at 80 and 200 columns and the panel open and closed.
-- [ ] End-to-end tests.
-- [ ] `README.md`, the release checks, and the notes in earlier plans.
+- [x] Keys, counts and badges in the page bar, with the forms for a narrow one, and their tests.
+- [x] The first tab, and its tests.
+- [x] Snapshots, with the bar at 80 and 200 columns and the panel open and closed.
+- [x] End-to-end tests.
+- [x] `README.md`, the release checks, and the notes in earlier plans.
 
 ## Acceptance criteria
 
@@ -64,4 +64,10 @@ The whole `scripts/check.sh`, without `--unit`, as the issue asks.
 
 ## Outcome
 
-_Filled in before shipping._
+Done as planned. `internal/tui/tab_bar_test.go` has the tests for the bar and the first tab, with 14 new snapshots in `TestTabBarGolden`: each tab at 80 and 200 columns, with the panel closed and open.
+
+121 snapshots changed, almost all in their first line only. In 12 of `TestWorkflowHeaderGolden` the project now opens on Backlog, so the list and the hints changed too. To review them, start with `TestTabBarGolden`, then `TestProjectGolden/states-80x30` and `states-200x30`.
+
+The bar always names Backlog and its count at 200 columns, so the end-to-end tests now tell the Backlog tab by its heading. SC-008's path is one key shorter: the project opens on its backlog.
+
+The whole `scripts/check.sh` passed, with the integration tests. No deviations from the approach, and no follow-up issues.
