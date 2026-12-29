@@ -124,7 +124,7 @@ Tick each when the steps named beside it went as written.
 
 ## 2. The same with both agents (US5, SC-005)
 
-Run `focus` and open `sample`. Dispatch **A to Claude Code** (`d`, Enter) and **B to Codex** (`d`, `l`; then `j` and `l` to choose a model; Enter). Go through the list below with A, then with B, and tick a cell when it went as written. The keys, the words and the results are the same for both; anything that isn't goes in **What differed**.
+Run `focus` and open `sample`. On Backlog (`3`), dispatch **A to Claude Code** (`d`, Enter) and **B to Codex** (`d`, `l`; then `j` and `l` to choose a model; Enter). Their sessions are on Running (`1`). Go through the list below with A, then with B, and tick a cell when it went as written. The keys, the words and the results are the same for both; anything that isn't goes in **What differed**.
 
 | # | Step | Claude Code (A) | Codex (B) |
 | --- | --- | --- | --- |

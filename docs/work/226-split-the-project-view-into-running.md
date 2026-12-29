@@ -32,7 +32,7 @@ The Project view's one list becomes four tabs, each with a list of its own: Runn
 - [x] Hints, messages and empty states for each tab, and the test over every action on every tab.
 - [x] Update the unit tests and snapshots.
 - [x] Update the end-to-end tests.
-- [ ] Update `README.md`, the release checks, and the earlier plans' decisions.
+- [x] Update `README.md`, the release checks, and the earlier plans' decisions.
 
 ## Acceptance criteria
 

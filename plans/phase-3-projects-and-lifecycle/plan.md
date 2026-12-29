@@ -74,7 +74,7 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
 7. **Clean up and remove are different.** Clean up works on a Done session: its worktree and local branch go, and the session stays in the list as Done (J5.6, FR-049). Remove works in any state: the worktree, the branch, and the session's row and history go, and an open ticket returns to the backlog. Both stop an agent that still runs, but only after the guard has passed, and check again once it has stopped.
 8. **The offer never interrupts.** After `m` (mark done), Focus asks at once. A merge is noticed by polling, perhaps while the developer is typing, so then the status line says the session is Done and which key cleans it up, and the row's hints keep offering it. Declining stores nothing: the session stays Done, and the key still works.
 9. **Archiving a session whose agent runs asks first, then stops the agent.** An archived session is in no list and no count, so an agent left running there could wait on the developer unseen. A Done session stays Done; any other shows as Stopped on the Archived page.
-10. **An archived session can be brought back** with the same key, on the Archived page. The spec has no such action, but without it one slip would lose sight of a session. There, peek, diff and remove work as well; resume, reply and attach need it back first.
+10. **An archived session can be brought back** with the same key, on the Archived page. The spec has no such action, but without it one slip would lose sight of a session. There, peek, diff and remove work as well; resume, reply and attach need it back first. **Changed by #226** (`docs/work/226-split-the-project-view-into-running.md`)**:** the Archived page is the Archived tab, on `4`.
 11. **Keys:** `u` resume, `c` clean up, `A` archive or bring back, `X` remove. The prototype used `R` for resume, but `R` already refreshes the backlog. All are actions in the registry, so Phase 4's keymap can move them.
 
 ### One ticket, several repositories
@@ -147,7 +147,7 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
     - **At 80 columns the questions and messages keep what matters.** A removal or cleanup question that doesn't fit gives way to a shorter one, such as `Remove #42: worktree, branch? 12 ignored files go, agent stops. [y/N]`, with the agent last, where it is never cut. In the status line the session and the key come first: `#42 Done: c cleans up`, and `Kept #42: A archives it`.
     - **A click on the notification of an archived session** says that it is on its project's Archived page, and moves nothing.
     - **Archiving says that the worktree and branch stay only when the session has a worktree,** so not after a cleanup.
-    - **When the last session in the list goes, the selection moves to the session before it,** not on to the backlog.
+    - **When the last session in the list goes, the selection moves to the session before it,** not on to the backlog. **Changed by #226** (`docs/work/226-split-the-project-view-into-running.md`, D6)**:** the backlog is on a tab of its own, so with no session left nothing is selected and the panel closes.
 
 26. **Choosing several repos (`tui-repo-picker`).** These came up while building the picker in `internal/tui/dispatch.go`.
     - **`h` and `l` move the cursor, and only Space chooses.** Before, `l` on the Repo field changed the repo. Working in another repo now takes Space on it, then Space on the ticket's own to drop it.
@@ -155,7 +155,7 @@ These are the planner's choices. **Please check 3, 4, 6, 12, 13 and 15 first.**
     - **The ticket's row stays in the backlog, at its place, while several repos start,** although the store's backlog drops the ticket with its first session. Sessions that are already there show as well, so for a moment the ticket shows twice. A dispatch into one repo is as before.
     - **The limit is 2 minutes, and 30 seconds more for each further repo.** The repos start at the same time, so the extra is only for what they share: the disk and the network.
     - **When only some repos start, the message begins with those that didn't and the first error,** then says where it started: the status line cuts off the end of a long message.
-    - **The message leaves out the group's row** when a repo has no session stored, such as when nothing started and the ticket is back in the backlog.
+    - **The message leaves out the group's row** when a repo has no session stored, such as when nothing started and the ticket is back in the backlog. **Changed by #226** (`docs/work/226-split-the-project-view-into-running.md`, D7)**:** the message says that the row is on Running, since the developer stays on Backlog and the row is no longer selected.
 
 27. **The end-to-end tests (`phase-3-acceptance`).** These came up while building `test/e2e/projects_test.go`, `resume_test.go` and `lifecycle_test.go`.
     - **A merge in the tests is GitHub's squash merge with the branch deleted,** made in the test's bare remote, and its pull request then carries the branch's real head. That is the case decision 6 is about: the branch's commits are on no remote, and clean up must not ask about them.
