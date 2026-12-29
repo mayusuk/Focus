@@ -1008,3 +1008,53 @@ func TestOutsideRepo(t *testing.T) {
 		}
 	}
 }
+
+// TestProjectPanelEsc: with the panel open, one Esc closes only the panel, on
+// every kind of row: the view, the page and the row stay. A ticket group's row
+// is TestTicketGroupEsc's.
+func TestProjectPanelEsc(t *testing.T) {
+	r, st := outsideRouter(t, nil, askOutside, linkedOutside)
+	sessions := peekStates()
+	for i, s := range sessions {
+		sessions[i].archived = s.id == "done"
+	}
+	seedSessions(t, st, sessions...)
+	r.load()
+	for _, tc := range []struct {
+		row  string
+		page int
+	}{
+		{"session:ask", sessionsPage}, {askKey, sessionsPage}, {linkedKey, sessionsPage},
+		{"ticket:acme/web#4", sessionsPage}, {"session:done", archivedPage},
+	} {
+		r.project.panes[0].ShowPage(tc.page)
+		r.on(tc.row)
+		r.press("enter")
+		if !r.project.PeekOpen() {
+			t.Fatalf("%s: Enter didn't open the panel", tc.row)
+		}
+		r.press("ctrl+w", "z", "esc")
+		if r.project.PeekOpen() || r.m.Current().ID() != Project || r.project.panes[0].PageIndex() != tc.page || r.selectedKey() != tc.row || r.m.Zoomed() {
+			t.Errorf("%s: after Esc the panel is open: %v, view %s, page %d, on %s, zoomed %v", tc.row,
+				r.project.PeekOpen(), r.m.Current().ID(), r.project.panes[0].PageIndex(), r.selectedKey(), r.m.Zoomed())
+		}
+	}
+}
+
+// TestOutsideEndUnzooms: an outside session that ends while its panel is zoomed
+// closes the panel, and the list has the focus, unzoomed.
+func TestOutsideEndUnzooms(t *testing.T) {
+	r, st := outsideRouter(t, nil, askOutside, workOutside)
+	r.on(askKey)
+	r.press("enter", "ctrl+w", "z")
+	if !r.m.Zoomed() || r.m.focus[Project] != 1 {
+		t.Fatal("the panel isn't zoomed")
+	}
+	if err := st.DeleteOutside(ctx, "claude", "ask"); err != nil {
+		t.Fatal(err)
+	}
+	r.load()
+	if r.project.PeekOpen() || r.m.Zoomed() || r.m.focus[Project] != 0 {
+		t.Errorf("the panel is open: %v, zoomed %v, pane %d focused", r.project.PeekOpen(), r.m.Zoomed(), r.m.focus[Project])
+	}
+}

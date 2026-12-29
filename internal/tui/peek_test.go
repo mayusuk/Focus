@@ -503,8 +503,8 @@ func TestPeekFollowsTheCursor(t *testing.T) {
 	if strings.Contains(peekText(p), "read ") {
 		t.Fatal("the closed panel read the pane")
 	}
-	if !strings.Contains(peekText(p), "Enter peeks") {
-		t.Errorf("the closed panel doesn't say how to open it:\n%s", peekText(p))
+	if s := p.screen(); strings.Contains(s, "Peek") || !strings.Contains(s, "Enter peek") {
+		t.Errorf("the closed panel shows, or the hints don't say how to open it:\n%s", s)
 	}
 	p.keys("enter")
 	waitScreen(p, "of focus-review")
@@ -526,7 +526,6 @@ func TestPeekFollowsTheCursor(t *testing.T) {
 	c.mu.Unlock()
 
 	p.keys("esc")
-	waitScreen(p, "Enter peeks")
 	p.look(func(m *Model) {
 		if v.PeekOpen() || m.Current().ID() != Project {
 			t.Errorf("Esc: open %v, view %s; want the panel closed and the Project view", v.PeekOpen(), m.Current().ID())
@@ -549,7 +548,91 @@ func TestPeekFollowsTheCursor(t *testing.T) {
 			t.Error("Enter on the open panel didn't close it")
 		}
 	})
-	waitScreen(p, "Enter peeks")
+}
+
+// TestPeekPanelHidden: closed, the panel leaves the list the whole width, and
+// the keys for panes say there is one and don't show in the hints. Enter shows
+// the panel beside the list, and Enter again hides it (Views table, FR-017).
+func TestPeekPanelHidden(t *testing.T) {
+	for _, width := range []int{80, 200} {
+		p, v, _, _ := startPeek(t, peekSetup{size: []int{width, 40}})
+		selectRow(p, v, "session:ask")
+		shows := func(what string, open bool) {
+			t.Helper()
+			s := p.screen()
+			p.look(func(m *Model) {
+				rects := m.layout()
+				if list, panel := rects[0].w, rects[1].w; list+panel != width || (panel > 0) != open || list == 0 {
+					t.Errorf("%s at %d columns: the list has %d and the panel %d, want the panel open: %v", what, width, list, panel, open)
+				}
+				if got := slices.Contains(v.Hints(), "zoom"); got != open {
+					t.Errorf("%s: the hints have zoom: %v, want %v", what, got, open)
+				}
+			})
+			if strings.Contains(s, "Peek") != open {
+				t.Errorf("%s at %d columns: want the panel on screen: %v:\n%s", what, width, open, s)
+			}
+		}
+		shows("at first", false)
+		for _, key := range []string{"ctrl+w", "z"} {
+			p.look(func(m *Model) { m.msg = message{} })
+			p.keys(key)
+			waitMessage(p, "This view has one pane")
+			shows("after "+key, false)
+		}
+		p.look(func(m *Model) {
+			if m.focused(v) != 0 || m.Zoomed() {
+				t.Errorf("the keys for panes left pane %d focused, zoomed %v", m.focused(v), m.Zoomed())
+			}
+		})
+		p.keys("enter")
+		shows("after Enter", true)
+		p.keys("enter")
+		shows("after Enter again", false)
+	}
+}
+
+// TestPeekPanelStartsAfresh: however the panel was left, closing it gives the
+// list the focus, unzoomed, and it opens beside the list again.
+func TestPeekPanelStartsAfresh(t *testing.T) {
+	for _, left := range [][]string{{"ctrl+w"}, {"z"}, {"ctrl+w", "z"}} {
+		for how, closing := range map[string]func(p *program, v *ProjectView){
+			"Enter": func(p *program, _ *ProjectView) { p.keys("enter") },
+			"Esc":   func(p *program, _ *ProjectView) { p.keys("esc") },
+			// Another project is shown, which closes the panel, and then read.
+			"another project": func(p *program, v *ProjectView) {
+				p.look(func(m *Model) {
+					v.ShowProject("web")
+					v.ShowProject("api")
+					m.Update(m.Reload()())
+				})
+			},
+		} {
+			p, v, _, _ := startPeek(t, peekSetup{size: []int{200, 40}})
+			selectRow(p, v, "session:ask")
+			p.keys("enter")
+			p.keys(left...)
+			closing(p, v)
+			what := fmt.Sprintf("%v, then %s", left, how)
+			p.look(func(m *Model) {
+				if v.PeekOpen() || m.focus[Project] != 0 || m.Zoomed() || m.Current().ID() != Project {
+					t.Errorf("%s: panel open %v, pane %d focused, zoomed %v, view %s; want the list focused in the Project view",
+						what, v.PeekOpen(), m.focus[Project], m.Zoomed(), m.Current().ID())
+				}
+			})
+			selectRow(p, v, "session:ask")
+			p.keys("enter")
+			if s := p.screen(); !strings.Contains(s, "Peek") || !strings.Contains(s, "Backlog (") {
+				t.Errorf("%s: Enter doesn't show the panel beside the list:\n%s", what, s)
+			}
+			p.keys("j")
+			p.look(func(*Model) {
+				if r, _ := v.list.Selected(); r.Key() == "session:ask" {
+					t.Errorf("%s: with the panel open again, j didn't move in the list", what)
+				}
+			})
+		}
+	}
 }
 
 // TestPeekPaneGone: a pane that can't be read says why, with the last

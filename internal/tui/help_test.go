@@ -447,6 +447,9 @@ func TestMotionsInEveryList(t *testing.T) {
 	var lists []string
 	for _, id := range m.order {
 		m.GoTo(id)
+		if v, ok := m.views[id].(*ProjectView); ok {
+			v.peek.open = true
+		}
 		for i, p := range m.views[id].Panes() {
 			if p.hidden() {
 				continue // the Projects view's panel, which has no list to move in

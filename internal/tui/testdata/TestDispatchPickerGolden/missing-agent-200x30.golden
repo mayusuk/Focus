@@ -1,14 +1,14 @@
-╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
-│ Sessions │ Archived (0)                                                                                              ││ Peek                                                                         │
-│   No sessions yet. Pick a ticket and press d to dispatch.                                                            ││ Enter peeks at the selected session: its latest output, or the question or   │
-│   Backlog (7)                                                                                                        ││ permission it waits on.                                                      │
-│ › ○ #3 Show the board's order                              ╭────────────────────────────────────────────────────────────────────────────╮                                                            │
-│   ○ #12 Add the dispatch picker                            │ Dispatch #3 Show the board's order                                         │                                                            │
-│   ○ #1 Fix the login redirect                              │                                                                            │                                                            │
-│   ○ #14 Rename the config key                              │ › Agent  Claude Code  ✗ can't dispatch                                     │                                                            │
-│   ○ #2 Handle a closed board                               │          Claude Code is not installed (no `claude` on PATH)                │                                                            │
-│   ○ #4 Dark mode for the settings page                     │          fix: Install Claude Code: npm install -g @anthropic-ai/claude-    │                                                            │
-│   ○ #21 Bump Go                                            │          code                                                              │                                                            │
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Sessions │ Archived (0)                                                                                                                                                                              │
+│   No sessions yet. Pick a ticket and press d to dispatch.                                                                                                                                            │
+│   Backlog (7)                                                                                                                                                                                        │
+│ › ○ #3 Show the board's order                              ╭────────────────────────────────────────────────────────────────────────────╮                                 acme/api · feature · @dev1 │
+│   ○ #12 Add the dispatch picker                            │ Dispatch #3 Show the board's order                                         │                                                   acme/api │
+│   ○ #1 Fix the login redirect                              │                                                                            │                                     acme/web · bug · @dev2 │
+│   ○ #14 Rename the config key                              │ › Agent  Claude Code  ✗ can't dispatch                                     │                                                   acme/api │
+│   ○ #2 Handle a closed board                               │          Claude Code is not installed (no `claude` on PATH)                │                           acme/api · bug, good first issue │
+│   ○ #4 Dark mode for the settings page                     │          fix: Install Claude Code: npm install -g @anthropic-ai/claude-    │                                                   acme/web │
+│   ○ #21 Bump Go                                            │          code                                                              │                                                   acme/api │
 │                                                            │   Model  ‹ opus ›                                                          │                                                            │
 │                                                            │   Repo    [x] acme/api   [ ] acme/web                                      │                                                            │
 │                                                            │   Note   none · i to type one                                              │                                                            │
@@ -16,15 +16,15 @@
 │                                                            │ Starts in acme/api, in a new worktree from main, on branch pr-#3, with the │                                                            │
 │                                                            │ ticket and its comments as the first prompt.                               │                                                            │
 │                                                            ╰────────────────────────────────────────────────────────────────────────────╯                                                            │
-│                                                                                                                      ││                                                                              │
-│                                                                                                                      ││                                                                              │
-│                                                                                                                      ││                                                                              │
-│                                                                                                                      ││                                                                              │
-│                                                                                                                      ││                                                                              │
-│                                                                                                                      ││                                                                              │
-│                                                                                                                      ││                                                                              │
-│                                                                                                                      ││                                                                              │
-│                                                                                                                      ││                                                                              │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 Enter start  j/k field  h/l change  i type  Esc cancel  ? help
  NORMAL  api                                                                                                                                                                        Blocked 0 · Review 0

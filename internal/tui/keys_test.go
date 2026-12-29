@@ -359,8 +359,10 @@ func TestTextsFollowTheKeys(t *testing.T) {
 				what := fmt.Sprintf("the panel on %s, open %v", key, open)
 				text := strings.Join([]string{v.peekAbove(200, 60), v.peek.requests.Render(200, 60), m.hintLine()}, "\n")
 				switch {
-				case !open && key != "group:g":
-					s.check(what, text, "peek")
+				case !open && strings.HasPrefix(key, "ticket:"):
+					s.check(what, m.hintLine(), "dispatch")
+				case !open: // only the hints show
+					s.check(what, m.hintLine(), "peek")
 				default:
 					s.check(what, text, want[key]...)
 				}

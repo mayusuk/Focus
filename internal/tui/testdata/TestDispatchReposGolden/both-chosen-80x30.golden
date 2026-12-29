@@ -1,8 +1,8 @@
-╭──────────────────────────────────────────────╮╭──────────────────────────────╮
-│ Sessions │ Archived (0)                      ││ Peek                         │
-│   No sessions yet. Pick a ticket and press d ││ Enter peeks at the selected  │
-│   to dispatch.                               ││ session: its latest output,  │
-│   Backlog (7)                                ││ or the question or           │
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Sessions │ Archived (0)                                                      │
+│   No sessions yet. Pick a ticket and press d to dispatch.                    │
+│   Backlog (7)                                                                │
+│ › ○ #3 Show the board's order                     acme/api · feature · @dev1 │
 │ ╭──────────────────────────────────────────────────────────────────────────╮ │
 │ │ Dispatch #3 Show the board's order                                       │ │
 │ │                                                                          │ │
@@ -15,16 +15,16 @@
 │ │ with the ticket and its comments as the first prompt. Their pull         │ │
 │ │ requests won't close #3 when they merge.                                 │ │
 │ ╰──────────────────────────────────────────────────────────────────────────╯ │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
 Enter start  Space choose or drop  h/l move  j/k field  i type  ? help
  NORMAL  api                                                Blocked 0 · Review 0

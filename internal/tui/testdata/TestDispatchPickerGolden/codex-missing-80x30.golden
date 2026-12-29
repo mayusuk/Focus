@@ -1,7 +1,7 @@
-╭──────────────────────────────────────────────╮╭──────────────────────────────╮
-│ Sessions │ Archived (0)                      ││ Peek                         │
-│   No sessions yet. Pick a ticket and press d ││ Enter peeks at the selected  │
-│   to dispatch.                               ││ session: its latest output,  │
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Sessions │ Archived (0)                                                      │
+│   No sessions yet. Pick a ticket and press d to dispatch.                    │
+│   Backlog (7)                                                                │
 │ ╭──────────────────────────────────────────────────────────────────────────╮ │
 │ │ Dispatch #3 Show the board's order                                       │ │
 │ │                                                                          │ │
@@ -16,15 +16,15 @@
 │ │ Starts in acme/api, in a new worktree from main, on branch pr-#3, with   │ │
 │ │ the ticket and its comments as the first prompt.                         │ │
 │ ╰──────────────────────────────────────────────────────────────────────────╯ │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
 Enter start  j/k field  h/l change  i type  Esc cancel  ? help
  NORMAL  api                                                Blocked 0 · Review 0

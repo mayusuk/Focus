@@ -274,6 +274,6 @@ func (v *ProjectView) openRow(m *Model, project, key string) tea.Cmd {
 		cmds = append(cmds, v.readPane(v.peek.gen))
 	}
 	// The list has the focus, and the panel shows beside it.
-	m.focus[Project], m.zoom[Project] = 0, false
+	resetPanes(m, Project)
 	return tea.Batch(append(cmds, m.GoTo(Project))...)
 }

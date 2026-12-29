@@ -26,7 +26,7 @@ The Project view's peek panel is hidden until the developer opens it, so the lis
 
 ## Steps
 
-- [ ] Hide the closed panel, with focus, zoom, Esc and hints, and their tests and snapshots.
+- [x] Hide the closed panel, with focus, zoom, Esc and hints, and their tests and snapshots.
 - [ ] Move the still-open note under the ticket group's row, with its tests and snapshots.
 - [ ] Update the end-to-end tests and `README.md`.
 
