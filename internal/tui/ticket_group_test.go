@@ -562,6 +562,38 @@ func TestTicketGroupStillOpen(t *testing.T) {
 	}
 }
 
+// TestTicketGroupStillOpenNotInPanel: with the panel open on a Done group whose
+// ticket is still open, only the row says so, not the panel beside it (#225,
+// D4).
+func TestTicketGroupStillOpenNotInPanel(t *testing.T) {
+	st := newStore(t)
+	seedSessions(t, st, grouped("api", isDone, time.Minute), grouped("web", isDone, time.Minute))
+	if err := st.ReplaceTickets(ctx, "api", []store.Ticket{{Repo: "acme/api", Number: 7, Title: "Add rate limits", State: "OPEN"}}, tNow); err != nil {
+		t.Fatal(err)
+	}
+	p, v := startProject(t, st, ProjectOptions{PeekEvery: time.Hour}, 200, 30)
+	// Enter on the group's own row opens the group, so the panel opens on one
+	// of its sessions and follows the cursor to the row.
+	selectRow(p, v, "group:g1")
+	p.keys("enter")
+	selectRow(p, v, "session:api")
+	p.keys("enter")
+	selectRow(p, v, "group:g1")
+	screen := p.screen()
+	if list := listText(screen); !strings.Contains(list, "acme/api#7 is still open, and no pull request closes it") {
+		t.Errorf("the row doesn't say that the ticket is still open:\n%s", screen)
+	}
+	panel := strings.Join(strings.Fields(peekOf(screen)), " ")
+	if !strings.Contains(panel, "Choose a session below the group to work on it.") {
+		t.Fatalf("the panel doesn't show the group:\n%s", screen)
+	}
+	for _, not := range []string{"still open", "no pull request closes", "close it on GitHub"} {
+		if strings.Contains(panel, not) {
+			t.Errorf("the panel says %q too:\n%s", not, screen)
+		}
+	}
+}
+
 // TestTicketGroupGolden snapshots a closed and an open group, a group with the
 // panel open, a session of it with the panel open, and a Done group, whose
 // ticket is still open. Run with -update to rewrite the snapshots.
