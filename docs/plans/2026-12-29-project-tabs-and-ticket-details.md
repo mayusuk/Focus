@@ -20,7 +20,7 @@ The Project view shows running work, outside sessions, the backlog and archived 
 
 ## Approach
 
-The Project view's first pane gets four pages, each with its own `List`: Running, Outside, Backlog and Archived. `shown()` stays the one way to ask what is selected, so actions follow the page shown. Anything that opens a row (the jump key, notifications, linking) first finds the page that holds it.
+The Project view's first pane gets four pages, each with its own `List`: Running, Outside, Backlog and Archived. `shown()` stays the one way to ask what is selected, so actions follow the page shown. Anything that opens a row (the jump key, notifications, `focus open`) first finds the page that holds it.
 
 The peek pane is hidden through `Pane.Hidden` while the panel is closed. Ticket details are a state of the Project view rather than a sixth view: while they show, they take the whole body, and Esc returns to the page, row and panel they were opened from.
 
@@ -30,16 +30,16 @@ The tasks build on each other in `project.go`, so each depends on the one before
 
 - **D1** [gap] FR-051: The tab keys are `1` to `4`, as actions of their own that can be remapped. Why: the owner chose number keys; no action uses digits.
 - **D2** [gap] FR-052: `t` opens a session's ticket, and `]` and `[` move to the next and previous ticket on the ticket page. Why: the keys are free there, and `]` and `[` already mean next and previous in the Diff view.
-- **D3** [ambiguity] FR-051: The first tab is chosen once, when a project is opened from the Projects view and its data has loaded. That includes opening the same project again. Coming back from Diff, Help, an attach or the editor keeps the tab, and a later refresh never changes it. Why: a tab that moves by itself would take the developer's place away.
+- **D3** [ambiguity] FR-051: The first tab is chosen once, when a project is opened from the Projects view and the read made on opening it is back, not from data left over from last time. That includes opening the same project again. Coming back from Diff, Help, an attach or the editor keeps the tab, and a later refresh never changes it. Why: a tab that moves by itself would take the developer's place away.
 - **D4** [ambiguity] FR-051: With Running empty and an outside session blocked, the project opens on Backlog, and Outside's badge shows. Why: it follows the rule as the owner chose it.
-- **D5** [gap] FR-051: When the bar doesn't fit, the tabs' counts go first, then inactive tabs shorten their names. Keys and badges always stay. The filter, stale and workflow texts take what room is left, and each also shows in full above or in its tab's list. Why: at 80 columns with peek open the bar has about 44 columns, and the badge matters most.
+- **D5** [gap] FR-051: When the bar doesn't fit, the tabs' counts go first, then inactive tabs shorten their names. Keys and badges always stay. The filter, stale and workflow texts take what room is left, and none is lost when it is cut: Backlog's heading names the filter and its stale note says the error, and the workflow's text shows above the list when there is room. Why: at 80 columns with peek open the bar has about 44 columns, and the badge matters most.
 - **D6** [gap] FR-052: A ticket's description shows as rendered Markdown, using Glamour v2 (`charm.land/glamour/v2`). Why: the owner asked for it. In a trial, v2.2.0 built with this repository's Bubble Tea and Lip Gloss versions and wrapped to the width given. It adds dependencies such as goldmark and chroma, and raises a few that exist.
 - **D7** [gap] FR-052: Comments and an open-in-browser key are left to issue #216. Why: the owner asked for no comments for now.
 - **D8** [gap] FR-049: The Done line starts folded each time a project is opened, in D3's sense, and shows `✓ Done (n)`. Why: Done sessions need the least attention.
 - **D9** [gap] FR-040, FR-017: Enter on a ticket group's row keeps opening and closing the group. The note that a finished group's ticket is still open, which only the group's panel showed, moves to a line under the group's row. Why: with the panel hidden, no key would reach it.
 - **D10** [ambiguity] US8.3: After linking an outside session, the developer stays in Outside, and a message says the session moved to Running. Unlinking from Running stays in Running in the same way. Why: it matches staying in Backlog after a dispatch.
 - **D11** [gap] FR-051, FR-049: Tab counts, badges and the Done line count sessions, so a group of two counts as two. Backlog's count is its tickets. State headings keep counting rows. Why: the status line counts sessions, and the badges must agree with it.
-- **D12** [gap] FR-035: How the project's workflow stands shows on the Running tab. Why: it is about the sessions there.
+- **D12** [gap] FR-035: How the project's workflow stands shows on the Running tab, and also on Backlog while a problem keeps the workflow from starting sessions. Why: it is about Running's sessions, but a project with none opens on Backlog, where the problem would go unseen.
 - **D13** [gap] FR-017: The peek panel closes when the developer goes to another tab. Why: Backlog has nothing to peek at, and each tab then starts at full width.
 - **D14** [gap] FR-026: Search finds a folded Done session only while the Done line is open, unlike a closed ticket group, whose row matches its sessions. Why: one line for many finished sessions would match almost anything.
 - **D15** [gap] FR-052: A dispatch from a session's ticket page goes back to the tab the page was opened from. Why: dispatching never moves the developer to another tab.
@@ -74,7 +74,7 @@ Give the Project view's peek pane (`NewProjectView` in `internal/tui/project.go`
 - Snapshots and the end-to-end tests are updated, and `scripts/check.sh` passes.
 
 ### T2: Split the Project view into Running, Outside, Backlog and Archived tabs (#226)
-Replace the single list in `internal/tui/project.go` with one `List` per page, in this order: Running, Outside, Backlog, Archived (FR-051). Running holds unarchived Focus and workflow sessions, ticket groups and linked outside sessions, in state order with today's headings (FR-014). Outside holds the project's outside sessions with no ticket, in state order. Backlog holds the tickets, with its filter, stale and loading notes. Add an action per tab, on `1` to `4` (D1). Route everything that selects a row to the page that holds it: `openRow` in `attach.go`, `selectKey`, `followOutside` and linking in `outside.go`, and the ticket group code in `ticket_group.go`. A dispatch from Backlog stays there and says the session started. Until T3, a project opens on Running.
+Replace the single list in `internal/tui/project.go` with one `List` per page, in this order: Running, Outside, Backlog, Archived (FR-051). Running holds unarchived Focus and workflow sessions, ticket groups and linked outside sessions, in state order with today's headings (FR-014). Outside holds the project's outside sessions with no ticket, in state order. Backlog holds the tickets, with its filter, stale and loading notes. Add an action per tab, on `1` to `4` (D1). Route everything that selects a row to the page that holds it: `openRow` in `attach.go`, `selectKey`, `followOutside` in `outside.go`, and the ticket group code in `ticket_group.go`. A dispatch from Backlog stays there and says the session started. Until T3, a project opens on Running.
 
 **Depends on:** T1
 
@@ -84,7 +84,8 @@ Replace the single list in `internal/tui/project.go` with one `List` per page, i
 - The jump key, a notification and `focus open` show the tab that holds the session, select it and open peek.
 - Linking an outside session moves it to Running, and unlinking moves it to Outside. The tab that shows doesn't change, the selection goes to a neighbouring row, and a message says where the session went (D10).
 - Archived keeps its order, the latest first.
-- The panel closes when the tab changes (D13), and the workflow's standing shows on Running (D12).
+- The panel closes when the tab changes (D13), and the workflow's standing shows on Running, and on Backlog while a problem holds it up (D12).
+- The Backlog tab names the active filter in its list as well as in the header (D5).
 - After a dispatch from Backlog, Backlog still shows, a message says the session started, and the selection stays near the dispatched ticket. A failed dispatch still says why.
 - Each empty tab says so and what to do next (FR-045), including for a project that isn't in the config.
 - The filter applies to Backlog; asking for it on another tab says where it works.
@@ -103,7 +104,7 @@ Show each tab's count in the page bar (D11), and an amber `◆n` on Running and 
 - The badge can be read without colour.
 - A project with anything in Running opens on Running; one with nothing there opens on Backlog.
 - Archived never shows a badge, even with a Failed session in it.
-- Opening the same project again from the Projects view chooses the tab afresh; coming back from Diff, Help, an attach or the editor keeps it.
+- Opening the same project again from the Projects view chooses the tab afresh, counting a session that started while Projects showed; coming back from Diff, Help, an attach or the editor keeps it.
 - A session starting, ending or being archived never changes the tab that shows.
 - The jump key and notifications override the first tab.
 - At 80 columns with peek open, all four tabs, their keys and their badges fit, and the active tab shows its full name.
@@ -121,6 +122,7 @@ In the Running tab, show Done sessions and Done ticket groups as one line, `✓ 
 - When the selected session becomes Done, it stays selected and visible, and the cleanup offer still follows.
 - Actions on the folded line that need a session say to open it first.
 - Search finds a Done session only while the line is open (D14).
+- While a Done ticket group's ticket is still open, the folded line says how many, such as `✓ Done (2) · 1 ticket still open`, and the group's own note (D9) shows once the line is open.
 - Opening the same project again from the Projects view folds the line.
 - Snapshots and the end-to-end tests are updated, and `scripts/check.sh` passes. `test/e2e/zz_suite_test.go` and `projects_test.go` look for Done rows.
 
