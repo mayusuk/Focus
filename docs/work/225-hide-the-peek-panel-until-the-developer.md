@@ -65,3 +65,5 @@ Done as planned: the closed panel's pane is hidden, closing it resets the focus 
 The whole `scripts/check.sh` passed, with the integration tests. No deviations from the approach, and no follow-up issues.
 
 Review round 1: R1 led to a new test, `TestTicketGroupStillOpenNotInPanel`, that a Done group's open panel leaves the still-open note to the row (D4). Nothing was pushed back on.
+
+Review round 2: R2 led to "Changed by #225" notes on the two Phase 3 plan entries it names, and on the Phase 1 entry about opening and closing the panel, which had the same problem. Nothing was pushed back on.
