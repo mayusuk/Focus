@@ -116,7 +116,7 @@ Tick each when the steps named beside it went as written.
 ## 2. Start the day (J1, US1)
 
 1. The Projects view lists both projects with their working, blocked, ready for review and backlog counts. Move with `j` and `k`, `G` and `g g`; `/` searches.
-2. Select `sample` and press Enter. The Project view opens on Running, which says there are no sessions yet. Press `3`: Backlog shows its tickets.
+2. Select `sample` and press Enter. The Project view opens on Backlog, since nothing is in Running, and shows its tickets. Press `1`: Running says there are no sessions yet. `3` goes back.
 3. **R5:** the backlog lists C, A, D, B: the board's manual order. Drag D to the top of the board, wait a minute or press `R` in Focus, and check that the backlog follows.
 4. Press `f`, type a label one of the issues has (add one on GitHub first if none has), and press Enter: the backlog narrows and its heading says how many of how many. Esc clears the filter.
 
