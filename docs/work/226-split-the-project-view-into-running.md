@@ -55,16 +55,17 @@ The Project view's one list becomes four tabs, each with a list of its own: Runn
 
 - **D1** [gap] FR-051, plan D1: The actions are `tab-running`, `tab-outside`, `tab-backlog` and `tab-archived`. Why: `archived` alone would clash with `archive` when the command line completes it.
 - **D2** [gap] FR-051, FR-014: Outside groups its sessions under the same state headings as Running, in place of the one heading Unlinked. Why: the tab already says what they are, and the plan asks for state order there.
-- **D3** [gap] FR-051, plan D5: The page bar keeps only Archived's count, and shows the tabs without their keys. Why: counts, keys and badges are #227; until then the hint line, Help and the texts name the keys.
+- **D3** [gap] FR-051, plan D5: The page bar keeps only Archived's count, and shows the tabs without their keys. Why: counts, keys and badges are #227; until then Help names the keys, and so does the hint line where it has room: at 80 columns that is on an empty tab, on a ticket and on a few sessions' rows, since a session's own keys come first.
 - **D4** [ambiguity] FR-004, plan D5: The filter and the stale text show only in Backlog's header, and the filter stays while another tab shows. Esc clears it on Backlog and goes back on the others. Why: it narrows nothing else, and clearing what doesn't show would surprise.
 - **D5** [gap] FR-051, FR-052: Until a ticket has a page of its own (#229), Enter on one says it has no session to peek at yet and names the key that dispatches it. Enter on an empty tab says there is no session there. Why: Backlog has nothing to peek at (plan D13), and a key has to work or say why not.
 - **D6** [gap] FR-017, plan D13: The panel also closes when the last session leaves the tab that shows. Why: it would stay open on nothing.
 - **D7** [ambiguity] FR-051, US1.4: A dispatch from the backlog selects nothing on Running. A dispatch again, from a session's row, selects the new session there, and doesn't change the tab if the developer has gone to another. Why: the first stays in Backlog, and the second already is on Running, next to what it made.
-- **D8** [gap] FR-047: When b or a click opens a session that hasn't been read yet and the developer goes to another tab first, the tab stays. Why: a tab that changes by itself would take their place away (plan D3).
+- **D8** [gap] FR-038, FR-039: When b or a click opens a session that hasn't been read yet and the developer goes to another tab first, the tab stays. Why: a tab that changes by itself would take their place away (plan D3).
 - **D9** [gap] FR-051: Opening the project that showed last keeps its tab, as it keeps its selection. Another project opens on Running. Why: the first tab is #227.
 - **D10** [gap] FR-051: Tab with the focus in the open panel still says the panel has one page, while `1` to `4` go to their tab from there too. Why: Tab turns the focused pane's pages in every view, and the numbers name a tab.
 - **D11** [ambiguity] plan D12: A problem is what the workflow's text shows in amber today. Having no ticket left, or waiting for the first backlog, isn't one. Why: those say nothing is wrong.
-- **D12** [gap] FR-046: On a ticket the hints offer Running before the filter, and on an empty tab the other tabs come first. Why: Running is where a dispatched ticket goes, and an empty tab has nothing else to do.
+- **D12** [gap] FR-028: On a ticket the hints offer Running before the filter, and on an empty tab the other tabs come first. Why: Running is where a dispatched ticket goes, and an empty tab has nothing else to do.
+- **D13** [ambiguity] FR-051, FR-026: The key of the tab that already shows does nothing and says nothing, and leaves the panel open. So do `j`, `k`, `gg` and `G` with nowhere to go, as on an empty tab. The issue asks that each action works or says why not; these are the exceptions. Why: the developer already is where the key goes, and a motion with nowhere to go is silent in vim too.
 
 ## Verification
 
