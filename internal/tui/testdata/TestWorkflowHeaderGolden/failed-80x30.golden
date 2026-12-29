@@ -1,11 +1,11 @@
 ╭──────────────────────────────────────────────────────────────────────────────╮
-│ Sessions │ Archived (0)  ship-feature waits: #40 failed and holds its slot   │
+│ Running │ Outside │ Backlog │ Archived (0)                                   │
+│ ship-feature waits: #40 failed and holds its slot                            │
 │   Needs you (1)                                                              │
 │ › ✗ Failed 3m   #40 Taken by the workflow  acme/api  pr-#40  Claude Code     │
 │     Exited                                                                   │
-│   Backlog (2)                                                                │
-│   ○ #3 Show the board's order                                       acme/api │
-│   ○ #2 Handle a closed board                                        acme/api │
+│                                                                              │
+│                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │

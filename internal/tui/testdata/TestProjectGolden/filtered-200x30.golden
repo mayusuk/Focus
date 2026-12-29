@@ -1,9 +1,9 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Sessions │ Archived (0)  Backlog filter: bug, @dev2                                                                                                                                                  │
-│   Ready for review (1)                                                                                                                                                                               │
-│ › ● Ready for review  #18 Show the PR's checks  PR #31 open ✓  acme/api  Opened PR #31 with the checks column  pr-#18  Claude Code  opus  focus                                                      │
-│   Backlog (1 of 7)                                                                                                                                                                                   │
-│   ○ #1 Fix the login redirect                                                                                                                                                 acme/web · bug · @dev2 │
+│ Running │ Outside │ Backlog │ Archived (0)  Backlog filter: bug, @dev2                                                                                                                               │
+│   Backlog (1 of 7) · filter: bug, @dev2                                                                                                                                                              │
+│ › ○ #1 Fix the login redirect                                                                                                                                                 acme/web · bug · @dev2 │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -26,5 +26,5 @@
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-Enter peek  r reply  b next blocked  m mark done  s stop  f filter backlog  R refresh backlog  A archive  X remove  Tab next page  j down  k up  / search  Esc back  : command  ? help
+d dispatch  b next blocked  1 Running  f filter backlog  R refresh backlog  2 Outside  4 Archived  Tab next page  j down  k up  / search  Esc back  : command  ? help
  NORMAL  api                                                                                                                                                                        Blocked 0 · Review 1

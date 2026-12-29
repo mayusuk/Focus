@@ -103,6 +103,12 @@ func outsideRouter(t *testing.T, rebind func(*Action), sessions ...outsider) (*r
 // on selects the row called key in the view shown.
 func (r *router) on(key string) {
 	r.t.Helper()
+	if r.m.Current().ID() == Project {
+		if !pick(r.project, key) {
+			r.t.Fatalf("no row %s", key)
+		}
+		return
+	}
 	l := r.m.FocusedPane().Page().List
 	i := slices.IndexFunc(l.Rows(), func(row Row) bool { return row.Key() == key })
 	if i < 0 {
@@ -135,7 +141,7 @@ const (
 	noGitKey  = "session:outside:codex:nogit"
 )
 
-// TestOutsideGolden snapshots a project with Unlinked sessions, one linked and
+// TestOutsideGolden snapshots a project with outside sessions, one linked and
 // one in the checkout, with the panel closed and open on a question, a
 // permission and a Working session; the Other sessions, and their panel; and
 // the list of tickets.
@@ -193,23 +199,25 @@ func TestOutsideRowsMoveWithoutAKey(t *testing.T) {
 					return true
 				})
 			}
-			shows("no session", false, "ttys", "Unlinked", OtherSessionsText)
+			if view == Project {
+				p.keys("2")
+			}
+			shows("no session", false, "◐ Working", OtherSessionsText)
 			seedOutside(t, st, s)
-			shows("the new session", true, "◐ Working", map[ViewID]string{Project: "Unlinked (1)", Projects: "Other sessions: Working 1 · Blocked 0"}[view])
+			shows("the new session", true, "◐ Working", map[ViewID]string{Project: "Working (1)", Projects: "Other sessions: Working 1 · Blocked 0"}[view])
 			s.status, s.waiting = blockedOn(rules.Question), core.Waiting{Question: "Which page?"}
 			putOutside(t, st, s)
 			shows("its question", true, "Blocked: question", "Asks: Which page?")
 			if err := st.DeleteOutside(ctx, "claude", s.id); err != nil {
 				t.Fatal(err)
 			}
-			shows("it gone", false, "Which page?", "Unlinked", OtherSessionsText)
+			shows("it gone", false, "Which page?", "Needs you", OtherSessionsText)
 		})
 	}
 }
 
 // TestOutsideOrder: linked sessions are among the project's in state order, the
-// others under Unlinked in state order, above the backlog, without the linked
-// ticket.
+// others on Outside in state order, and the linked ticket isn't on Backlog.
 func TestOutsideOrder(t *testing.T) {
 	t.Setenv("HOME", "/Users/dev")
 	st := newStore(t)
@@ -218,15 +226,18 @@ func TestOutsideOrder(t *testing.T) {
 	seedOutside(t, st, workOutside, linkedOutside, permOutside, askOutside)
 	r := newRouter(t, st, nil)
 	var got []string
-	for _, row := range r.project.list.Rows() {
-		if n, ok := row.(NoteRow); ok {
-			got = append(got, n.Label)
-			continue
+	for page, l := range r.project.lists[:archivedPage] {
+		got = append(got, tabs[page].title)
+		for _, row := range l.Rows() {
+			if n, ok := row.(NoteRow); ok {
+				got = append(got, n.Label)
+				continue
+			}
+			got = append(got, row.Key())
 		}
-		got = append(got, row.Key())
 	}
-	want := []string{"Ready for review (1)", "session:review", "Working (1)", linkedKey, "Stopped (1)", "session:stopped",
-		"Unlinked (3)", permKey, askKey, workKey, "Backlog (6)", "ticket:acme/api#12", "ticket:acme/web#1", "ticket:acme/api#14",
+	want := []string{"Running", "Ready for review (1)", "session:review", "Working (1)", linkedKey, "Stopped (1)", "session:stopped",
+		"Outside", "Needs you (2)", permKey, askKey, "Working (1)", workKey, "Backlog", "Backlog (6)", "ticket:acme/api#12", "ticket:acme/web#1", "ticket:acme/api#14",
 		"ticket:acme/api#2", "ticket:acme/web#4", "ticket:acme/api#21"}
 	if !slices.Equal(got, want) {
 		t.Errorf("rows\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -239,7 +250,7 @@ func TestOutsideRowColumns(t *testing.T) {
 	r, _ := outsideRouter(t, nil, askOutside, workOutside, linkedOutside)
 	text := func(key string) string {
 		r.on(key)
-		row, _ := r.project.list.Selected()
+		row, _ := r.project.shown().Selected()
 		return ansi.Strip(row.Render(200, false))
 	}
 	for key, want := range map[string][]string{
@@ -262,7 +273,7 @@ func TestOutsideRowColumns(t *testing.T) {
 // worksOnOutside are the actions of the Project view that do something on an
 // outside session's row. Every other one must refuse.
 var worksOnOutside = []string{"peek", "link", "down", "up", "top", "bottom", "search", "command-line", "help",
-	"next-page", "prev-page", "next-pane", "zoom", "back", "quit", "jump-next-blocked", "filter", "refresh", "diff"}
+	"next-page", "prev-page", "tab-running", "tab-outside", "tab-backlog", "tab-archived", "next-pane", "zoom", "back", "quit", "jump-next-blocked", "filter", "refresh", "diff"}
 
 // TestOutsideActions goes over the registry: on an outside row each action of
 // the Project view works, or says why not, and none calls a command that steers
@@ -436,19 +447,16 @@ func TestOutsideTextIsSafe(t *testing.T) {
 // backlogKeys are the tickets the backlog shows, with its heading.
 func backlogKeys(v *ProjectView) []string {
 	var out []string
-	in := false
-	for _, r := range v.list.Rows() {
-		in = in || r.Key() == "heading:backlog"
-		if in {
-			out = append(out, r.Text()[:min(len(r.Text()), 12)])
-		}
+	for _, r := range v.lists[backlogPage].Rows() {
+		out = append(out, r.Text()[:min(len(r.Text()), 12)])
 	}
 	return out
 }
 
 // TestLink walks US8.3: link, change the link and unlink. The ticket leaves the
-// backlog and its count, and comes back at its place; the selection and the
-// open panel stay on the session.
+// backlog and its count, and comes back at its place. The session moves between
+// Outside and Running, where its row is selected, and the developer stays: on a
+// tab left empty the panel closes.
 func TestLink(t *testing.T) {
 	r, st := outsideRouter(t, nil, workOutside)
 	v := r.project
@@ -469,23 +477,30 @@ func TestLink(t *testing.T) {
 	if first := v.linker.list.Rows()[0]; first.Text() == "No ticket" {
 		t.Error("a session with no ticket offers No ticket")
 	}
-	choose := func(says string) {
+	choose := func(says string, moves bool) {
 		t.Helper()
 		r.run("enter")
 		if r.said() != says || r.m.Overlay() != nil || v.linker != nil {
 			t.Errorf("message %q, overlay %v; want %q", r.said(), r.m.Overlay(), says)
 		}
 		r.load()
+		if moves {
+			if r.selectedKey() != "" || v.PeekOpen() {
+				t.Errorf("after it %s is selected on the tab it left, the panel open: %v", r.selectedKey(), v.PeekOpen())
+			}
+			r.on(workKey)
+			r.press("enter")
+		}
 		if r.selectedKey() != workKey || !v.PeekOpen() {
 			t.Errorf("after it %s is selected, the panel open: %v", r.selectedKey(), v.PeekOpen())
 		}
 	}
 	r.press("j") // from #3 to #12
-	choose("Linked the Claude Code session to #12")
+	choose("Linked the Claude Code session to #12: it moved to Running", true)
 	if got := backlogKeys(v); len(got) != len(before)-1 || strings.Contains(strings.Join(got, "|"), "#12") || count() != total-1 {
 		t.Errorf("the backlog is %q, and counts %d", got, count())
 	}
-	if s := stripped(r.m); strings.Contains(s, "Unlinked") || !strings.Contains(s, "#12 Add the dispatch picker") {
+	if s := stripped(r.m); !v.onTab(runningPage) || !strings.Contains(s, "#12 Add the dispatch picker") {
 		t.Errorf("the session isn't under its ticket:\n%s", s)
 	}
 
@@ -499,12 +514,15 @@ func TestLink(t *testing.T) {
 		t.Errorf("choosing the same ticket says %q", r.said())
 	}
 	r.press("L", "k")
-	choose("Linked the Claude Code session to #3")
+	choose("Linked the Claude Code session to #3", false)
 	if s := strings.Join(backlogKeys(v), "|"); !strings.Contains(s, "#12") || strings.Contains(s, "#3 ") {
 		t.Errorf("after the change the backlog is %q", s)
 	}
 	r.press("L", "g", "g")
-	choose("Unlinked the Claude Code session from #3")
+	choose("Unlinked the Claude Code session from #3: it moved to Outside", true)
+	if !v.onTab(outsidePage) {
+		t.Error("the unlinked session isn't on Outside")
+	}
 	if got := backlogKeys(v); !slices.Equal(got, before) || count() != total {
 		t.Errorf("after unlinking the backlog is %q, count %d; want %q, %d", got, count(), before, total)
 	}
@@ -562,7 +580,7 @@ func TestLinkRefusals(t *testing.T) {
 		}
 	}
 	r.on("ticket:acme/api#2")
-	says(LinkOnlyOutsideText)
+	says(LinkOnlyOutsideText + ", on the Outside tab: 2 goes there")
 	r.m.GoTo(Projects)
 	r.load()
 	r.on("api")
@@ -908,6 +926,7 @@ func TestJumpToOutside(t *testing.T) {
 	r, st := outsideRouter(t, nil, otherOutside, askOutside, workOutside)
 	seedSessions(t, st, everyState[0], everyState[4]) // failed is the longest waiting
 	r.load()
+	r.on(workKey)
 	for i, want := range []string{"session:failed", "session:perm", otherKey, askKey, "session:failed"} {
 		r.jump()
 		view, open := Project, r.project.PeekOpen()
@@ -946,16 +965,21 @@ func TestJumpToOutside(t *testing.T) {
 	}
 }
 
-// TestNoSessionsWithOutside: a project with only outside sessions doesn't say
-// that it has none; one with neither says what to do next (FR-045).
+// TestNoSessionsWithOutside: Running and Outside each say when they are empty,
+// and what to do next (FR-045). A linked outside session is on Running.
 func TestNoSessionsWithOutside(t *testing.T) {
 	for _, tc := range []struct {
 		sessions []outsider
-		none     bool
-	}{{nil, true}, {[]outsider{workOutside}, false}, {[]outsider{linkedOutside}, false}, {[]outsider{otherOutside}, true}} {
+		running  bool // whether Running is empty
+		outside  bool
+	}{{nil, true, true}, {[]outsider{workOutside}, true, false}, {[]outsider{linkedOutside}, false, true}, {[]outsider{otherOutside}, true, true}} {
 		r, _ := outsideRouter(t, nil, tc.sessions...)
-		if got := strings.Contains(stripped(r.m), "No sessions yet. Pick a ticket and press d to dispatch."); got != tc.none {
-			t.Errorf("with %d outside sessions it says there are none: %v, want %v", len(tc.sessions), got, tc.none)
+		if got := strings.Contains(stripped(r.m), "No sessions yet. 3 goes to the backlog: pick a ticket there and press d to dispatch."); got != tc.running {
+			t.Errorf("with %d outside sessions Running says there are none: %v, want %v", len(tc.sessions), got, tc.running)
+		}
+		r.press("2")
+		if got := strings.Contains(stripped(r.m), "No outside sessions."); got != tc.outside {
+			t.Errorf("with %d outside sessions Outside says there are none: %v, want %v", len(tc.sessions), got, tc.outside)
 		}
 	}
 }
@@ -1010,7 +1034,7 @@ func TestOutsideRepo(t *testing.T) {
 }
 
 // TestProjectPanelEsc: with the panel open, one Esc closes only the panel, on
-// every kind of row: the view, the page and the row stay. A ticket group's row
+// every tab with sessions: the view, the tab and the row stay. A ticket group's row
 // is TestTicketGroupEsc's.
 func TestProjectPanelEsc(t *testing.T) {
 	r, st := outsideRouter(t, nil, askOutside, linkedOutside)
@@ -1024,10 +1048,8 @@ func TestProjectPanelEsc(t *testing.T) {
 		row  string
 		page int
 	}{
-		{"session:ask", sessionsPage}, {askKey, sessionsPage}, {linkedKey, sessionsPage},
-		{"ticket:acme/web#4", sessionsPage}, {"session:done", archivedPage},
+		{"session:ask", runningPage}, {linkedKey, runningPage}, {askKey, outsidePage}, {"session:done", archivedPage},
 	} {
-		r.project.panes[0].ShowPage(tc.page)
 		r.on(tc.row)
 		r.press("enter")
 		if !r.project.PeekOpen() {

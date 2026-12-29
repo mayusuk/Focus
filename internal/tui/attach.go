@@ -255,15 +255,16 @@ func (v *ProjectView) receiveJump(m *Model, msg jumpFound) tea.Cmd {
 // focus open both land on a session this way.
 func (v *ProjectView) OpenSession(m *Model, s store.Session) tea.Cmd {
 	v.openLater = nil
-	return v.openRow(m, s.Project, sessionKey(s.ID))
+	return v.openRow(m, s.Project, sessionKey(s.ID), runningPage)
 }
 
 // openRow shows project with the row called key selected, now or once it is
-// read, and the peek panel open.
-func (v *ProjectView) openRow(m *Model, project, key string) tea.Cmd {
+// read, and the peek panel open, on the tab that holds the row. Until it is read
+// that is page, where the row belongs as far as the caller knows.
+func (v *ProjectView) openRow(m *Model, project, key string, page int) tea.Cmd {
 	v.ShowProject(project)
-	v.panes[0].ShowPage(sessionsPage)
-	v.selectKey = key
+	v.panes[0].ShowPage(page)
+	v.selectKey, v.showKey = key, true
 	if v.loaded {
 		v.setRows()
 	}

@@ -1,20 +1,20 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Sessions │ Archived (0)                                                                                                                                                                              │
-│   Working (1)                                                                                                                                                                                        │
-│   ◐ Working                  #3 Show the board's order    acme/api  Reads the board  board   Claude Code  outside                                                                                    │
-│   Unlinked (3)                                                                                                                                                                                       │
-│ › ◆ Blocked: question <1m    ! Speeds up the board query  acme/api                   main    Claude Code  outside                                                                                    │
+│ Running │ Outside │ Backlog │ Archived (0)                                                                                                                                                           │
+│   Needs you (2)                                                                                                                                                                                      │
+│ › ◆ Blocked: question <1m    ! Speeds up the board query  acme/api  main    Claude Code  outside                                                                                                     │
 │     Asks: Shall I drop the old index?                                                                                                                                                                │
-│   ◆ Blocked: permission <1m  Tries another parser         acme/api                   try-it  Codex        outside                                                                                    │
+│   ◆ Blocked: permission <1m  Tries another parser         acme/api  try-it  Codex        outside                                                                                                     │
 │     Wants to use Bash: make test                                                                                                                                                                     │
-│   ◐ Working                  Writes the docs              acme/api                   docs    Claude Code  outside                                                                                    │
-│   Backlog (6)                                                                                                                                                                                        │
-│   ○ #12 Add the dispatch picker                                                                                                                                                             acme/api │
-│   ○ #1 Fix the login redirect                                                                                                                                                 acme/web · bug · @dev2 │
-│   ○ #14 Rename the config key                                                                                                                                                               acme/api │
-│   ○ #2 Handle a closed board                                                                                                                                        acme/api · bug, good first issue │
-│   ○ #4 Dark mode for the settings page                                                                                                                                                      acme/web │
-│   ○ #21 Bump Go                                                                                                                                                                             acme/api │
+│   Working (1)                                                                                                                                                                                        │
+│   ◐ Working                  Writes the docs              acme/api  docs    Claude Code  outside                                                                                                     │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -26,5 +26,5 @@
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-Enter peek  L link to a ticket  b next blocked  D diff  f filter backlog  R refresh backlog  Tab next page  j down  k up  / search  Esc back  : command  ? help
+Enter peek  L link to a ticket  b next blocked  D diff  1 Running  3 Backlog  4 Archived  Tab next page  j down  k up  / search  Esc back  : command  ? help
  NORMAL  Projects › api                                                                                                                                                             Blocked 3 · Review 0

@@ -83,6 +83,12 @@ type GroupSelector interface {
 	SelectedGroup() (advice string, ok bool)
 }
 
+// PageTurner is a view that hears when Tab or Shift-Tab showed another page of
+// one of its panes, as the Project view does, whose panel then closes.
+type PageTurner interface {
+	PageTurned(m *Model)
+}
+
 // Clearer is a view with something Esc clears before it goes back, such as
 // the Project view's filter. Clear reports whether it cleared anything; when
 // it did, the view stays.

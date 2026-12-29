@@ -1,9 +1,9 @@
 ╭──────────────────────────────────────────────────────────────────────────────╮
-│ Sessions │ Archived (0)                                                      │
-│   Ready for review (1)                                                       │
-│ › ● Ready for review  #18 Show the PR's checks  PR #31 open ✓  acme/api      │
+│ Running │ Outside │ Backlog │ Archived (0)                                   │
 │   Backlog (0)                                                                │
-│   The backlog is empty                                                       │
+│   The backlog is empty. A new issue on GitHub shows here; R looks for one    │
+│   now.                                                                       │
+│                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -26,5 +26,5 @@
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-Enter peek  r reply  b next blocked  m mark done  s stop  ? help
+1 Running  2 Outside  4 Archived  R refresh backlog  f filter backlog  ? help
  NORMAL  api                                                Blocked 0 · Review 1

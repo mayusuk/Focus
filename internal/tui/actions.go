@@ -182,6 +182,9 @@ func (m *Model) turnPage(delta int) tea.Cmd {
 		return nil
 	}
 	p.Turn(delta)
+	if t, ok := m.Current().(PageTurner); ok {
+		t.PageTurned(m)
+	}
 	return nil
 }
 

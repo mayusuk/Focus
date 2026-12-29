@@ -386,12 +386,11 @@ func TestQuestionMarkInInsertMode(t *testing.T) {
 	r := newRouter(t, st, nil)
 	for what, open := range map[string]func(){
 		"reply": func() {
-			l := r.project.list
-			l.Select(slices.IndexFunc(l.Rows(), func(r Row) bool { return r.Key() == "session:ask" }))
+			r.on("session:ask")
 			r.press("r")
 		},
 		"search":  func() { r.press("/") },
-		"filter":  func() { r.press("f") },
+		"filter":  func() { r.press("3", "f") },
 		"command": func() { r.press(":") },
 		"note":    func() { r.openPicker(); r.press("i") },
 		"search in help": func() {
@@ -417,7 +416,7 @@ func TestQuestionMarkInInsertMode(t *testing.T) {
 }
 
 // TestMotionsInEveryList: j, k, gg, G, the arrow keys and / work in every list
-// of every view, the Archived page, Checks and help included (US11.2).
+// of every view, the Archived tab, Checks and help included (US11.2).
 func TestMotionsInEveryList(t *testing.T) {
 	r := newRouter(t, newStore(t), nil)
 	m := r.m
@@ -461,14 +460,14 @@ func TestMotionsInEveryList(t *testing.T) {
 				}
 				m.focus[id] = i
 				p.ShowPage(j)
-				title, _, _ := strings.Cut(pg.Title, " (") // the Archived page's has its count
+				title, _, _ := strings.Cut(pg.Title, " (") // the Archived tab's has its count
 				lists = append(lists, title)
 				try(pg.Title, pg.List)
 			}
 			p.ShowPage(0)
 		}
 	}
-	if want := []string{"Projects", "Sessions", "Archived", "Peek", "Files", "Hunks", "Checks"}; !slices.Equal(lists, want) {
+	if want := []string{"Projects", "Running", "Outside", "Backlog", "Archived", "Peek", "Files", "Hunks", "Checks"}; !slices.Equal(lists, want) {
 		t.Errorf("tried the lists %v, want %v", lists, want)
 	}
 	for _, scope := range helpScopes {
@@ -769,10 +768,13 @@ func TestFirstUseByTheHints(t *testing.T) {
 
 	follow("enter", "open")
 	p.waitFor(5*time.Second, "the project to load", func(m *Model) bool { return m.Current().ID() == Project && v.loaded })
+	follow("3", "Backlog")
 	follow("d", "dispatch")
 	waitChecked(p, v, "claude")
 	follow("enter", "start")
 	waitRequests(p, f, 1)
+	p.waitFor(5*time.Second, "the session on Running", func(*Model) bool { _, _, ok := rowOf(v, "session:fs-1"); return ok })
+	follow("1", "Running")
 	onSession("the session to show Working", is(rules.Working, 0))
 	follow("enter", "peek")
 	follow("enter", "peek")

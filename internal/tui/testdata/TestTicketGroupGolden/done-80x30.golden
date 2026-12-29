@@ -1,18 +1,18 @@
 ╭──────────────────────────────────────────────────────────────────────────────╮
-│ Sessions │ Archived (0)                                                      │
+│ Running │ Outside │ Backlog │ Archived (0)                                   │
 │   Done (1)                                                                   │
 │ › ✓ Done  #7 Add rate limits                                                 │
 │   ▸ api Done · web Done                                                      │
 │     acme/api#7 is still open, and no pull request closes it: close it on     │
 │     GitHub.                                                                  │
-│   Backlog (7)                                                                │
-│   ○ #3 Show the board's order                     acme/api · feature · @dev1 │
-│   ○ #12 Add the dispatch picker                                     acme/api │
-│   ○ #1 Fix the login redirect                         acme/web · bug · @dev2 │
-│   ○ #14 Rename the config key                                       acme/api │
-│   ○ #2 Handle a closed board                acme/api · bug, good first issue │
-│   ○ #4 Dark mode for the settings page                              acme/web │
-│   ○ #21 Bump Go                                                     acme/api │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -26,5 +26,5 @@
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-Enter open group  d dispatch  b next blocked  f filter backlog  ? help
+Enter open group  d dispatch  b next blocked  2 Outside  3 Backlog  ? help
  NORMAL  api                                                Blocked 0 · Review 0

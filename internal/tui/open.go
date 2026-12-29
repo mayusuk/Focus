@@ -114,7 +114,7 @@ func (m *Model) answer(r readDone) tea.Cmd {
 			m.Fail(fmt.Sprintf("Session %s no longer exists", oneLine(a.session)))
 		case a.found.Archived:
 			// It was put out of sight on purpose, so this only says where it is.
-			m.Fail(fmt.Sprintf("%s is archived: it is on the Archived page of %s", label(*a.found), oneLine(a.found.Project)))
+			m.Fail(fmt.Sprintf("%s is archived: it is on the Archived tab of %s", label(*a.found), oneLine(a.found.Project)))
 		default:
 			cmds = append(cmds, m.openWith(func(v SessionOpener) tea.Cmd { return v.OpenSession(m, *a.found) }))
 		}

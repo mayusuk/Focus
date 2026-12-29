@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────╮╭──────────────────────────────╮
-│ Sessions │ Archived (0)                      ││ Peek                         │
+│ Running │ Outside │ Backlog │ Archived (0)   ││ Peek                         │
 │   Needs you (5)                              ││ ✓ Done · Claude Code         │
 │   ✗ Failed 2h                    #17 Parse … ││ #21 Bump Go                  │
 │     Exited (exit status 3): panic: nil map   ││                              │
@@ -19,12 +19,12 @@
 │   ■ Stopped                      #20 Try th… ││                              │
 │   Done (1)                                   ││                              │
 │ › ✓ Done                         #21 Bump Go ││                              │
-│   Backlog (4)                                ││                              │
-│   ○ #3 Show the board's order       acme/api ││                              │
-│   ○ #1 Fix the login redirect       acme/web ││                              │
-│   ○ #2 Handle a closed board        acme/api ││                              │
-│   ○ #4 Dark mode for the settings…  acme/web ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
 │                                              ││                              │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────╯
-Enter peek  b next blocked  d dispatch  A archive  X remove  ? help
+Enter peek  b next blocked  d dispatch  A archive  X remove  2 Outside  ? help
  NORMAL  api                                     Blocked 5 (1 failed) · Review 1

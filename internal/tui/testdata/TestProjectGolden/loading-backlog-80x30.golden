@@ -1,6 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────────────╮
-│ Sessions │ Archived (0)                                                      │
-│   No sessions yet. Pick a ticket and press d to dispatch.                    │
+│ Running │ Outside │ Backlog │ Archived (0)                                   │
 │   Backlog                                                                    │
 │   Loading the backlog…                                                       │
 │                                                                              │
@@ -25,6 +24,7 @@
 │                                                                              │
 │                                                                              │
 │                                                                              │
+│                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-d dispatch  b next blocked  f filter backlog  R refresh backlog  ? help
+1 Running  2 Outside  4 Archived  R refresh backlog  f filter backlog  ? help
  NORMAL  api                                                Blocked 0 · Review 0

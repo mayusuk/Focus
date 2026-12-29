@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -87,6 +88,27 @@ func defaultKeys() Keys {
 
 // byDefault is a text of view with the default keys in it.
 func byDefault(view ViewID, text string) string { return defaultKeys().Text(view, text) }
+
+// rowOf finds the row with key in the Project view's tabs, and its tab.
+func rowOf(v *ProjectView, key string) (page, i int, ok bool) {
+	for page, l := range v.lists {
+		if i := slices.IndexFunc(l.Rows(), func(r Row) bool { return r.Key() == key }); i >= 0 {
+			return page, i, true
+		}
+	}
+	return 0, 0, false
+}
+
+// pick shows the tab with the row that has key, and selects the row, leaving
+// the panel as it is.
+func pick(v *ProjectView, key string) bool {
+	page, i, ok := rowOf(v, key)
+	if ok {
+		v.panes[0].ShowPage(page)
+		v.lists[page].Select(i)
+	}
+	return ok
+}
 
 // harness runs a Model under teatest and lets the test look at it on the
 // UI goroutine, between messages, so nothing races.

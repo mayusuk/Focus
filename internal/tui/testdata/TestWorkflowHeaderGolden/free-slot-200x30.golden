@@ -1,9 +1,9 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Sessions │ Archived (0)  ship-feature starts your tickets · 0 of 2 running                                                                                                                           │
-│   No sessions yet. Pick a ticket and press d to dispatch.                                                                                                                                            │
-│   Backlog (2)                                                                                                                                                                                        │
-│ › ○ #3 Show the board's order                                                                                                                                                               acme/api │
-│   ○ #2 Handle a closed board                                                                                                                                                                acme/api │
+│ Running │ Outside │ Backlog │ Archived (0)  ship-feature starts your tickets · 0 of 2 running                                                                                                        │
+│   No sessions yet. 3 goes to the backlog: pick a ticket there and press d to dispatch.                                                                                                               │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -26,5 +26,5 @@
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-d dispatch  b next blocked  f filter backlog  R refresh backlog  Tab next page  j down  k up  / search  Esc back  : command  ? help
+3 Backlog  2 Outside  4 Archived  b next blocked  Tab next page  j down  k up  / search  Esc back  : command  ? help
  NORMAL  api                                                                                                                                                                        Blocked 0 · Review 0

@@ -168,7 +168,7 @@ func wantRows(p *program, v *ProjectView, what string, want ...string) {
 func wantSelected(p *program, v *ProjectView, what, key string) {
 	p.t.Helper()
 	p.waitFor(5*time.Second, what+": "+key+" to be selected", func(m *Model) bool {
-		r, ok := v.list.Selected()
+		r, ok := v.shown().Selected()
 		return ok && r.Key() == key
 	})
 }
@@ -334,8 +334,8 @@ func TestTicketGroupJump(t *testing.T) {
 }
 
 // TestTicketGroupEsc: with the panel open, one Esc closes only the panel, on a
-// group's row as on a session's. The next clears the filter, or goes back when
-// there is none.
+// group's row as on a session's. The next goes back, also with a
+// filter, which is the Backlog tab's.
 func TestTicketGroupEsc(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -346,7 +346,7 @@ func TestTicketGroupEsc(t *testing.T) {
 	}{
 		{"group closed with h", "h", "group:g1", false, Projects},
 		{"moved up to the group", "k", "group:g1", false, Projects},
-		{"with a filter", "h", "group:g1", true, Project},
+		{"with a filter", "h", "group:g1", true, Projects},
 		{"on a session", "", "session:api", false, Projects},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -364,12 +364,12 @@ func TestTicketGroupEsc(t *testing.T) {
 			}
 			v.Show(data)
 			v.setGroupOpen("g1", true)
-			v.list.Select(slices.IndexFunc(v.list.Rows(), func(r Row) bool { return r.Key() == "session:api" }))
+			pick(v, "session:api")
 			m.Update(keyMsg("enter"))
 			if tc.key != "" {
 				m.Update(keyMsg(tc.key))
 			}
-			if r, ok := v.list.Selected(); !ok || r.Key() != tc.row || !v.PeekOpen() {
+			if r, ok := v.shown().Selected(); !ok || r.Key() != tc.row || !v.PeekOpen() {
 				t.Fatalf("before Esc: rows %v, selected %v, panel open %v; want %s with the panel open",
 					rowKeys(v), ok && r.Key() == tc.row, v.PeekOpen(), tc.row)
 			}
@@ -378,13 +378,13 @@ func TestTicketGroupEsc(t *testing.T) {
 				v.setRows()
 			}
 			m.Update(keyMsg("esc"))
-			if r, _ := v.list.Selected(); v.PeekOpen() || v.filter.empty() == tc.filter || m.Current().ID() != Project || r.Key() != tc.row {
+			if r, _ := v.shown().Selected(); v.PeekOpen() || v.filter.empty() == tc.filter || m.Current().ID() != Project || r.Key() != tc.row {
 				t.Errorf("after one Esc: panel open %v, filter %q, view %s, on %s; want only the panel closed, on %s",
 					v.PeekOpen(), v.filter.text, m.Current().ID(), r.Key(), tc.row)
 			}
 			m.Update(keyMsg("esc"))
-			if v.PeekOpen() || !v.filter.empty() || m.Current().ID() != tc.view {
-				t.Errorf("after a second Esc: panel open %v, filter %q, view %s; want it closed, no filter, view %s",
+			if v.PeekOpen() || v.filter.empty() == tc.filter || m.Current().ID() != tc.view {
+				t.Errorf("after a second Esc: panel open %v, filter %q, view %s; want it closed, the filter left alone, view %s",
 					v.PeekOpen(), v.filter.text, m.Current().ID(), tc.view)
 			}
 		})

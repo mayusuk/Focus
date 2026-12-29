@@ -1,7 +1,7 @@
 ╭──────────────────────────────────────────────────────────────────────────────╮
-│ Sessions │ Archived (0)                                                      │
-│   No archived sessions. A on the Sessions page archives the selected one,    │
-│   which then shows here.                                                     │
+│ Running │ Outside │ Backlog │ Archived (0)                                   │
+│   No archived sessions. A on the Running tab archives the selected one,      │
+│   which then shows here: 1 goes there.                                       │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -26,5 +26,5 @@
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-b next blocked  Tab next page  j down  k up  / search  Esc back  ? help
+3 Backlog  1 Running  2 Outside  b next blocked  Tab next page  j down  ? help
  NORMAL  api                                     Blocked 5 (1 failed) · Review 1

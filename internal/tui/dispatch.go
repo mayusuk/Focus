@@ -66,8 +66,10 @@ type (
 		ticket dispatchTicket
 		agent  string
 		model  string
-		out    core.Dispatched
-		err    error
+		// again says it was dispatched from a session's row, not the backlog.
+		again bool
+		out   core.Dispatched
+		err   error
 	}
 )
 
@@ -142,7 +144,7 @@ func (v *ProjectView) dispatch(m *Model) tea.Cmd {
 	case sessionRow, groupRow, outsideRow:
 		return v.dispatchAgain(m)
 	}
-	m.Inform("Select a backlog ticket to dispatch it")
+	m.Inform(v.there(backlogPage, "Select a ticket to dispatch it"))
 	return nil
 }
 
@@ -164,7 +166,7 @@ func (v *ProjectView) dispatchAgain(m *Model) tea.Cmd {
 	}
 	row, ok := v.selectedSession()
 	if !ok {
-		m.Inform("Select a Stopped or Done session to dispatch its ticket again")
+		m.Inform(v.there(runningPage, "Select a Stopped or Done session to dispatch its ticket again"))
 		return nil
 	}
 	s := row.sd.session
@@ -331,22 +333,26 @@ func (v *ProjectView) startDispatch(m *Model, req core.DispatchRequest, t dispat
 		ctx, cancel := context.WithTimeout(context.Background(), dispatchTimeout(len(req.Repos)))
 		defer cancel()
 		out, err := run(ctx, req)
-		return dispatchDone{ticket: t, agent: req.Agent, model: req.Model, out: out, err: err}
+		return dispatchDone{ticket: t, agent: req.Agent, model: req.Model, again: req.Again, out: out, err: err}
 	}
 }
 
-// dispatched takes in what a dispatch did: the new session, or the row of
-// the ticket group several make, is selected, and the message says what
-// started or shows the error. A session that failed to start shows Failed on
-// its row, as the store has it. Until the reload brings every new session,
-// the ticket's row stays Starting… (settleStarting).
+// dispatched takes in what a dispatch did, and says what started or shows the
+// error. After a dispatch from the backlog the developer stays there (FR-051),
+// near the ticket's row. After one from a session's row, the new session, or
+// the row of the ticket group several make, is selected on Running. A session
+// that failed to start shows Failed on its row, as the store has it. Until the
+// reload brings every new session, the ticket's row stays Starting…
+// (settleStarting).
 func (v *ProjectView) dispatched(m *Model, d dispatchDone) tea.Cmd {
 	stored := storedSessions(d.out)
 	key := d.ticket.key()
 	if len(stored) > 0 && stored[0].Project == v.Project() {
-		v.selectKey = sessionKey(d.out.Session.ID)
-		if len(stored) > 1 && d.out.GroupID != "" {
-			v.selectKey = groupKey(d.out.GroupID)
+		if d.again {
+			v.selectKey, v.showKey = sessionKey(d.out.Session.ID), false
+			if len(stored) > 1 && d.out.GroupID != "" {
+				v.selectKey = groupKey(d.out.GroupID)
+			}
 		}
 		if st := v.starting[key]; st != nil {
 			st.done, st.group = true, d.out.GroupID
@@ -363,7 +369,11 @@ func (v *ProjectView) dispatched(m *Model, d dispatchDone) tea.Cmd {
 	case len(d.out.Repos) > 1:
 		v.saySeveral(m, d, len(stored))
 	case d.err != nil:
-		m.Fail(fmt.Sprintf("Couldn't dispatch #%d: %v", d.ticket.id.Number, d.err))
+		text := fmt.Sprintf("Couldn't dispatch #%d: %v", d.ticket.id.Number, d.err)
+		if len(stored) > 0 {
+			text = strings.TrimRight(text, ". ") + ". Its session is on Running."
+		}
+		m.Fail(text)
 	default:
 		s := d.out.Session
 		m.Inform(withWarnings(fmt.Sprintf("Started %s · %s on #%d in a new worktree, on %s.",
@@ -402,7 +412,7 @@ func (v *ProjectView) saySeveral(m *Model, d dispatchDone, stored int) {
 			strings.TrimRight(first.Error(), ". "), len(started), all, reposText(started))
 	}
 	if stored == all {
-		text = strings.TrimRight(text, ". ") + ". The group's row shows them all."
+		text = strings.TrimRight(text, ". ") + ". The group's row on Running shows them all."
 	}
 	m.Fail(withWarnings(text, d.out.Warnings))
 }

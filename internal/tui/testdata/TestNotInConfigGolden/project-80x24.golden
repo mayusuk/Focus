@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────────────╮
-│ Sessions │ Archived (0)                                                      │
+│ Running │ Outside │ Backlog │ Archived (0)                                   │
 │   Needs you (2)                                                              │
 │ › ◆ Blocked: question 10m  #101   acme/old  focus                            │
 │     Asks:                                                                    │
@@ -7,9 +7,9 @@
 │     Exited                                                                   │
 │   Ready for review (1)                                                       │
 │   ● Ready for review       #103   acme/old  focus                            │
-│   Backlog                                                                    │
-│   This project isn't in the config, so it has no backlog here. Its sessions  │
-│   work as usual.                                                             │
+│                                                                              │
+│                                                                              │
+│                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │

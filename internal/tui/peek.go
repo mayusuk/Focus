@@ -171,7 +171,11 @@ func (v *ProjectView) target(m *Model, action, verb string) (sessionRow, bool) {
 	if advice, isGroup := v.SelectedGroup(); isGroup {
 		m.Inform(advice)
 	} else if !ok {
-		m.Inform("Select a session to " + verb + " it")
+		text := "Select a session to " + verb + " it"
+		if !v.onTab(archivedPage) {
+			text = v.there(runningPage, text)
+		}
+		m.Inform(text)
 	}
 	return r, ok
 }
@@ -294,11 +298,21 @@ func (v *ProjectView) refuse(m *Model, action string, r sessionRow) bool {
 }
 
 // enter is Enter: on a ticket group's row it opens or closes the group, and
-// on any other the panel.
+// on a session's the panel. Anything else has nothing to peek at.
 func (v *ProjectView) enter(m *Model) tea.Cmd {
 	if g, ok := v.selectedGroup(); ok {
 		v.setGroupOpen(g.g.id, !g.open)
 		return nil
+	}
+	if !v.peek.open {
+		switch r, _ := v.shown().Selected(); r := r.(type) {
+		case ticketRow:
+			m.Inform(v.text("#%d has no session to peek at yet: {dispatch} dispatches it", r.t.Number))
+			return nil
+		case nil:
+			m.Inform("There is no session here to peek at")
+			return nil
+		}
 	}
 	return v.togglePeek(m)
 }
@@ -595,13 +609,7 @@ func (v *ProjectView) peekAbove(width, height int) string {
 	}
 	r, ok := v.selectedSession()
 	if !ok {
-		text := "Select a session to peek at it."
-		if t, isTicket := v.shown().Selected(); isTicket {
-			if t, isTicket := t.(ticketRow); isTicket {
-				text = v.text("#%d is in the backlog, with no session yet: {dispatch} dispatches it.", t.t.Number)
-			}
-		}
-		return strings.Join(wrapItem("", styles.muted.Render(text), width), "\n")
+		return strings.Join(wrapItem("", styles.muted.Render("Select a session to peek at it."), width), "\n")
 	}
 	head := peekHeader(r, width)
 	body, tail := v.peekBody(r, width)

@@ -1,14 +1,14 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Sessions │ Archived (0)                                                                                                                                                                              │
-│   No sessions yet. Pick a ticket and press d to dispatch.                                                                                                                                            │
+│ Running │ Outside │ Backlog │ Archived (0)                                                                                                                                                           │
 │   Backlog (7)                                                                                                                                                                                        │
-│ › ○ #3 Show the board's order                              ╭────────────────────────────────────────────────────────────────────────────╮                                 acme/api · feature · @dev1 │
-│   ○ #12 Add the dispatch picker                            │ Dispatch #3 Show the board's order                                         │                                                   acme/api │
-│   ○ #1 Fix the login redirect                              │                                                                            │                                     acme/web · bug · @dev2 │
-│   ○ #14 Rename the config key                              │ › Agent  Claude Code  ✗ can't dispatch                                     │                                                   acme/api │
-│   ○ #2 Handle a closed board                               │          Claude Code is not installed (no `claude` on PATH)                │                           acme/api · bug, good first issue │
-│   ○ #4 Dark mode for the settings page                     │          fix: Install Claude Code: npm install -g @anthropic-ai/claude-    │                                                   acme/web │
-│   ○ #21 Bump Go                                            │          code                                                              │                                                   acme/api │
+│ › ○ #3 Show the board's order                                                                                                                                             acme/api · feature · @dev1 │
+│   ○ #12 Add the dispatch picker                            ╭────────────────────────────────────────────────────────────────────────────╮                                                   acme/api │
+│   ○ #1 Fix the login redirect                              │ Dispatch #3 Show the board's order                                         │                                     acme/web · bug · @dev2 │
+│   ○ #14 Rename the config key                              │                                                                            │                                                   acme/api │
+│   ○ #2 Handle a closed board                               │ › Agent  Claude Code  ✗ can't dispatch                                     │                           acme/api · bug, good first issue │
+│   ○ #4 Dark mode for the settings page                     │          Claude Code is not installed (no `claude` on PATH)                │                                                   acme/web │
+│   ○ #21 Bump Go                                            │          fix: Install Claude Code: npm install -g @anthropic-ai/claude-    │                                                   acme/api │
+│                                                            │          code                                                              │                                                            │
 │                                                            │   Model  ‹ opus ›                                                          │                                                            │
 │                                                            │   Repo    [x] acme/api   [ ] acme/web                                      │                                                            │
 │                                                            │   Note   none · i to type one                                              │                                                            │

@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Sessions │ Archived (0)                                                                                                                                      │
+│ Running │ Outside │ Backlog │ Archived (0)                                                                                                                   │
 │   Needs you (2)                                                                                                                                              │
 │ › ◆ Blocked: question 10m  #101   acme/old  focus                                                                                                            │
 │     Asks:                                                                                                                                                    │
@@ -7,8 +7,8 @@
 │     Exited                                                                                                                                                   │
 │   Ready for review (1)                                                                                                                                       │
 │   ● Ready for review       #103   acme/old  focus                                                                                                            │
-│   Backlog                                                                                                                                                    │
-│   This project isn't in the config, so it has no backlog here. Its sessions work as usual.                                                                   │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
 │                                                                                                                                                              │
 │                                                                                                                                                              │
 │                                                                                                                                                              │
@@ -26,5 +26,5 @@
 │                                                                                                                                                              │
 │                                                                                                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-Enter peek  r reply  a attach  b next blocked  D diff  m mark done  s stop  A archive  X remove  Tab next page  j down  k up  / search  Esc back  ? help
+Enter peek  r reply  a attach  b next blocked  D diff  m mark done  s stop  2 Outside  3 Backlog  4 Archived  A archive  X remove  Tab next page  j down  ? help
  NORMAL  Projects › old                                                                                                          Blocked 2 (1 failed) · Review 1
