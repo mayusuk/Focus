@@ -1,8 +1,8 @@
 # Plan: Project tabs and ticket details
 
-**Status:** Approved
+**Status:** Issues created
 **Base:** `origin/main @ f26c240`
-**Tracking issue:** —
+**Tracking issue:** #224
 
 ## Goal
 
@@ -51,8 +51,7 @@ The tasks build on each other in `project.go`, so they are worked one at a time,
 
 ## Tasks
 
-### T1: Hide the peek panel until the developer opens it
-
+### T1: Hide the peek panel until the developer opens it (#225)
 Give the Project view's peek pane (`NewProjectView` in `internal/tui/project.go`) a `Hidden` function that is true while `v.peek.open` is false, so the list takes the full width. Enter, the jump key, a notification and `focus open` show it as they do now. Remove the placeholder text the closed panel showed. Focus and zoom must stay right when the panel closes while it has them. Spec: Views table, Peek panel; FR-017; FR-038.
 
 **Depends on:** —
@@ -65,8 +64,7 @@ Give the Project view's peek pane (`NewProjectView` in `internal/tui/project.go`
 - Next-pane and zoom do nothing harmful while only one pane shows, and the hints leave out what doesn't apply.
 - Snapshots and the end-to-end tests are updated, and `scripts/check.sh` passes.
 
-### T2: Split the Project view into Running, Outside, Backlog and Archived tabs
-
+### T2: Split the Project view into Running, Outside, Backlog and Archived tabs (#226)
 Replace the single list in `internal/tui/project.go` with one `List` per page, in this order: Running, Outside, Backlog, Archived (FR-051). Running holds unarchived Focus and workflow sessions, ticket groups and linked outside sessions, in state order with today's headings (FR-014). Outside holds the project's outside sessions with no ticket, in state order. Backlog holds the tickets, with its filter, stale and loading notes. Add an action per tab, on `1` to `4` (D1). Route everything that selects a row to the page that holds it: `openRow` in `attach.go`, `selectKey`, `followOutside` and linking in `outside.go`, and the ticket group code in `ticket_group.go`. A dispatch from Backlog stays there and says the session started. Until T3, a project opens on Running.
 
 **Depends on:** T1
@@ -83,8 +81,7 @@ Replace the single list in `internal/tui/project.go` with one `List` per page, i
 - Each tab keeps its own selection when the developer leaves it and comes back.
 - Snapshots and the end-to-end tests are updated, and `scripts/check.sh` passes.
 
-### T3: Show counts and badges on the tabs, and choose the first tab
-
+### T3: Show counts and badges on the tabs, and choose the first tab (#227)
 Show each tab's count in the page bar, and an amber `◆n` on Running and Outside for their blocked and failed sessions (FR-051). When a project is opened, show Running, or Backlog when Running is empty (D3, D4). When the bar doesn't fit, shorten the inactive tabs' names first (D5). The code is in `internal/tui/project.go` and the pane header in `internal/tui/view.go`.
 
 **Depends on:** T2
@@ -98,8 +95,7 @@ Show each tab's count in the page bar, and an amber `◆n` on Running and Outsid
 - At 80 columns with peek open, all four tabs, their keys and their badges fit, and the active tab shows its full name.
 - Snapshots cover the bar at 80 and 200 columns with peek open and closed, and `scripts/check.sh` passes.
 
-### T4: Fold Done sessions into one line
-
+### T4: Fold Done sessions into one line (#228)
 In the Running tab, show Done sessions and Done ticket groups as one line, `✓ Done (n)`, after the stopped ones (FR-049). Enter opens and closes it, as it does a ticket group. It starts folded each time a project is opened (D8). See `openGroups` and `groupRow` in `internal/tui/ticket_group.go` for the pattern.
 
 **Depends on:** T2
@@ -113,8 +109,7 @@ In the Running tab, show Done sessions and Done ticket groups as one line, `✓ 
 - Search finds a Done session only while the line is open.
 - Snapshots are updated, and `scripts/check.sh --unit` passes.
 
-### T5: Read a ticket's details from the backlog
-
+### T5: Read a ticket's details from the backlog (#229)
 Enter on a ticket in the Backlog tab opens its details over the whole body of the Project view (FR-052): title, repository, labels, author, assignees, age and description, from the stored ticket (`internal/store/tickets.go`). It is a state of the Project view, not a new view. `j`, `k`, `gg` and `G` scroll, `]` and `[` move to the next and previous ticket in the list as filtered, `d` dispatches, and Esc returns to the ticket's row. A last line says that comments aren't shown and that the agent gets them at dispatch (FR-009). The description shows as rendered Markdown through Glamour v2 (D6), in a style that uses the palette in `internal/tui/style.go`, and is rendered again only when the ticket or the width changes.
 
 **Depends on:** T2
@@ -131,8 +126,7 @@ Enter on a ticket in the Backlog tab opens its details over the whole body of th
 - The jump key and notifications leave the page and open their session.
 - Snapshots at 80 and 200 columns are added, the hints and Help list the keys, and `scripts/check.sh --unit` passes.
 
-### T6: Open a session's ticket with one key
-
+### T6: Open a session's ticket with one key (#230)
 `t` on a session's row, on a ticket group's row, or while peek is open shows that session's ticket on the page from T5 (FR-052). Esc returns to the same tab and row, with peek as it was. Peek's header names the ticket with the key beside it. `d` keeps the existing dispatch-again rules and warning (US1.5).
 
 **Depends on:** T5
