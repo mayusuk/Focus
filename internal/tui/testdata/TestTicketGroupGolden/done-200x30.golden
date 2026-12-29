@@ -3,6 +3,7 @@
 │   Done (1)                                                                                                                                                                                           │
 │ › ✓ Done  #7 Add rate limits                                                                                                                                                                         │
 │   ▸ api Done · web Done                                                                                                                                                                              │
+│     acme/api#7 is still open, and no pull request closes it: close it on GitHub.                                                                                                                     │
 │   Backlog (7)                                                                                                                                                                                        │
 │   ○ #3 Show the board's order                                                                                                                                             acme/api · feature · @dev1 │
 │   ○ #12 Add the dispatch picker                                                                                                                                                             acme/api │
@@ -11,7 +12,6 @@
 │   ○ #2 Handle a closed board                                                                                                                                        acme/api · bug, good first issue │
 │   ○ #4 Dark mode for the settings page                                                                                                                                                      acme/web │
 │   ○ #21 Bump Go                                                                                                                                                                             acme/api │
-│                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │

@@ -511,6 +511,57 @@ func TestTicketGroupCounts(t *testing.T) {
 	}
 }
 
+// TestTicketGroupStillOpen: under a Done group's row, a line says that the
+// ticket is still open and that no pull request closes it, with the panel
+// closed and the group closed or open. It goes once the ticket is closed, and a
+// group that isn't Done, or whose ticket Focus doesn't have, has none.
+func TestTicketGroupStillOpen(t *testing.T) {
+	const note = "acme/api#7 is still open, and no pull request closes it: close it on GitHub."
+	for _, tc := range []struct {
+		name   string
+		web    rules.Status
+		ticket string // its state, empty when Focus doesn't have it
+		want   bool
+	}{
+		{"done, open ticket", isDone, "OPEN", true},
+		{"done, closed ticket", isDone, "CLOSED", false},
+		{"done, unknown ticket", isDone, "", false},
+		{"one stopped", isStopped, "OPEN", false},
+		{"one working", isWorking, "OPEN", false},
+	} {
+		for _, width := range []int{80, 200} {
+			t.Run(fmt.Sprint(tc.name, " ", width), func(t *testing.T) {
+				st := newStore(t)
+				seedSessions(t, st, grouped("api", isDone, time.Minute), grouped("web", tc.web, time.Minute))
+				if tc.ticket != "" {
+					ticket := store.Ticket{Repo: "acme/api", Number: 7, Title: "Add rate limits", State: tc.ticket, OffList: tc.ticket == "CLOSED"}
+					if err := st.ReplaceTickets(ctx, "api", []store.Ticket{ticket}, tNow); err != nil {
+						t.Fatal(err)
+					}
+				}
+				p, v := startProject(t, st, ProjectOptions{}, width, 30)
+				selectRow(p, v, "group:g1")
+				for _, open := range []bool{false, true} {
+					// The note may wrap, so the border goes before the lines join.
+					text := strings.Join(strings.Fields(strings.ReplaceAll(p.screen(), "│", " ")), " ")
+					if got := strings.Contains(text, note); got != tc.want {
+						t.Errorf("group open %v: the row says to close the ticket: %v, want %v:\n%s", open, got, tc.want, p.screen())
+					}
+					p.look(func(*Model) {
+						if g, _ := v.selectedGroup(); strings.Contains(g.Text(), note) != tc.want {
+							t.Errorf("group open %v: search finds the note: %v, want %v", open, !tc.want, tc.want)
+						}
+						if v.PeekOpen() {
+							t.Error("the panel is open")
+						}
+					})
+					p.keys("enter")
+				}
+			})
+		}
+	}
+}
+
 // TestTicketGroupGolden snapshots a closed and an open group, a group with the
 // panel open, a session of it with the panel open, and a Done group, whose
 // ticket is still open. Run with -update to rewrite the snapshots.

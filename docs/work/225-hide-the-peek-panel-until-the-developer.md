@@ -27,7 +27,7 @@ The Project view's peek panel is hidden until the developer opens it, so the lis
 ## Steps
 
 - [x] Hide the closed panel, with focus, zoom, Esc and hints, and their tests and snapshots.
-- [ ] Move the still-open note under the ticket group's row, with its tests and snapshots.
+- [x] Move the still-open note under the ticket group's row, with its tests and snapshots.
 - [ ] Update the end-to-end tests and `README.md`.
 
 ## Acceptance criteria
@@ -45,6 +45,8 @@ The Project view's peek panel is hidden until the developer opens it, so the lis
 
 - **D1** [gap] FR-028, FR-027: While the panel is closed the hints leave out zoom, and Ctrl-W and `z` answer "This view has one pane", as on the Projects view. Why: both need a second pane.
 - **D2** [gap] FR-017: However the panel was left, it opens beside the list, with the list focused and nothing zoomed. Why: the Projects view's panel already works this way, and so do the jump key and notifications.
+- **D3** [gap] FR-040, plan D9: Under a Done group's row, open or closed, the line reads "acme/api#7 is still open, and no pull request closes it: close it on GitHub." It wraps rather than being cut, search matches it, and it goes once the ticket is closed. Why: D9 gives the place, not the words, and the end of the line says what to do.
+- **D4** [ambiguity] plan D9: "Finished" means every session is Done, as in the panel's old note, so a group with a Stopped session has no line. The panel no longer says it either, since the row beside it does. Why: "moves" reads as one place, and a Stopped session's work isn't finished.
 
 ## Verification
 
