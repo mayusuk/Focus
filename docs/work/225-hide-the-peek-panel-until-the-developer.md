@@ -63,3 +63,5 @@ Done as planned: the closed panel's pane is hidden, closing it resets the focus 
 85 existing snapshots changed for the wider list; two of them, the Done group's, also show the new line. Two new ones show a ticket group with the panel open. To review them, start with `TestProjectGolden/states-80x30` and `states-200x30`.
 
 The whole `scripts/check.sh` passed, with the integration tests. No deviations from the approach, and no follow-up issues.
+
+Review round 1: R1 led to a new test, `TestTicketGroupStillOpenNotInPanel`, that a Done group's open panel leaves the still-open note to the row (D4). Nothing was pushed back on.
