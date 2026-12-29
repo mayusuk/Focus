@@ -1,0 +1,24 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────╮
+│ 1 Running ◆3 │ 2 Out ◆2 │ 3 Back │ 4 Arch    ││ Peek                         │
+│   Needs you (2)                              ││ ◆ Blocked: question <1m      │
+│ › ◆ Blocked: question <1m  #40 Both repos    ││ #40 Both repos               │
+│   ▸ api Blocked: question <1m · 1 more       ││                              │
+│   ◆ Blocked: question <1m  #3 Show the boar… ││ ◆ api Blocked: question <1m  │
+│     Asks: Which page?                        ││   Asks:                      │
+│   Working (1)                                ││ ✗ web Failed <1m             │
+│   ◐ Working                #19 Drop the old… ││   Exited                     │
+│   Done (1)                                   ││                              │
+│   ✓ Done                   #21 Bump Go       ││ Enter opens the group to its │
+│                                              ││ sessions.                    │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+Enter open group  b next blocked  2 Outside  3 Backlog  4 Archived  ? help
+ NORMAL  Projects › api                          Blocked 5 (1 failed) · Review 0

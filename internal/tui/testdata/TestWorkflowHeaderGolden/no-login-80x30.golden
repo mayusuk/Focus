@@ -1,10 +1,10 @@
 ╭──────────────────────────────────────────────────────────────────────────────╮
-│ Running │ Outside │ Backlog │ Archived (0)                                   │
+│ 1 Running (0) │ 2 Outside (0) │ 3 Backlog (2) │ 4 Archived (0)               │
 │ ship-feature waits: your GitHub login can't be read: gh did not answer       │
 │ within 30s                                                                   │
-│   No sessions yet. 3 goes to the backlog: pick a ticket there and press d to │
-│   dispatch.                                                                  │
-│                                                                              │
+│   Backlog (2)                                                                │
+│ › ○ #3 Show the board's order                                       acme/api │
+│   ○ #2 Handle a closed board                                        acme/api │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -26,5 +26,5 @@
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-3 Backlog  2 Outside  4 Archived  b next blocked  Tab next page  j down  ? help
+d dispatch  b next blocked  1 Running  f filter backlog  ? help
  NORMAL  api                                                Blocked 0 · Review 0

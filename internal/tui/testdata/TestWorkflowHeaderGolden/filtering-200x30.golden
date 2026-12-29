@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Running │ Outside │ Backlog │ Archived (0)  ship-feature waits: #40 failed and holds its slot                                                                                                        │
+│ 1 Running (1) ◆1 │ 2 Outside (0) │ 3 Backlog (2) │ 4 Archived (0)  ship-feature waits: #40 failed and holds its slot                                                                                 │
 │ The backlog's tickets have no labels or assignees; no:assignee matches them all.                                                                                                                     │
 │ Separate them with commas; Tab completes.                                                                                                                                                            │
 │                                                                                                                                                                                                      │

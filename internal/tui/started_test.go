@@ -185,6 +185,8 @@ func TestWorkflowHeaderGolden(t *testing.T) {
 	at := func(state rules.State, reason rules.Reason) *rules.Status {
 		return &rules.Status{State: state, Reason: reason}
 	}
+	// With no session the project opens on Backlog, where only a problem shows.
+	running := []string{"1"}
 	for _, tc := range []struct {
 		name string
 		// session is the state of the workflow's session on #40, if any.
@@ -200,12 +202,12 @@ func TestWorkflowHeaderGolden(t *testing.T) {
 		want   string
 	}{
 		{name: "running", session: at(rules.Working, 0), state: known, want: "ship-feature starts your tickets · 1 of 1 running"},
-		{name: "free-slot", state: known, limit: 2, want: "ship-feature starts your tickets · 0 of 2 running"},
+		{name: "free-slot", state: known, keys: running, limit: 2, want: "ship-feature starts your tickets · 0 of 2 running"},
 		{name: "failed", session: at(rules.Failed, 0), state: known, want: "ship-feature waits: #40 failed and holds its slot"},
-		{name: "no-ticket", state: known, others: true, want: "ship-feature waits: no ticket of yours left"},
+		{name: "no-ticket", state: known, keys: running, others: true, want: "ship-feature waits: no ticket of yours left"},
 		{name: "refresh-failed", state: known, age: time.Hour, stale: "gh: HTTP 502", want: "ship-feature waits: the last backlog refresh failed"},
 		{name: "old-backlog", state: known, age: 12 * time.Minute, want: "ship-feature waits: the backlog is 12m old"},
-		{name: "no-backlog", state: known, age: -1, want: "ship-feature waits for the backlog"},
+		{name: "no-backlog", state: known, keys: running, age: -1, want: "ship-feature waits for the backlog"},
 		{name: "logged-out", state: core.SchedulerState{Login: "dev1", Down: map[string]error{"claude": &core.AgentUnavailableError{Agent: "claude",
 			Problems: []agent.Problem{{Message: "Claude Code is not logged in", Fix: "Run `claude` once"}}}}},
 			want: "ship-feature waits: Claude Code is not logged in"},
@@ -306,6 +308,7 @@ func TestWorkflowHeaderFollowsTheConfig(t *testing.T) {
 	st := newStore(t)
 	seedBacklog(t, st, tNow)
 	p, v := startProject(t, st, ProjectOptions{Scheduler: func() core.SchedulerState { return core.SchedulerState{Login: "dev1"} }}, 200, 30)
+	p.keys("1")
 	shows := func(when string, cfg *config.Config, err error, want bool) {
 		t.Helper()
 		p.look(func(m *Model) { v.SetConfig(cfg, err) })

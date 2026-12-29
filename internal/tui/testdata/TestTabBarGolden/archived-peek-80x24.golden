@@ -1,0 +1,24 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────╮
+│ 1 Run ◆3 │ 2 Out ◆2 │ 3 Back │ 4 Archived    ││ Peek                         │
+│ › ✗ Failed <1m  #41 Given up  acme/api       ││ ✗ Failed <1m · Claude Code   │
+│     Exited                                   ││ #41 Given up                 │
+│                                              ││                              │
+│                                              ││ Exited                       │
+│                                              ││ Focus has no output from it. │
+│                                              ││                              │
+│                                              ││ Archived: A brings it back,  │
+│                                              ││ X removes it.                │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+Enter peek  A bring back  X remove  b next blocked  D diff  1 Running  ? help
+ NORMAL  Projects › api                          Blocked 5 (1 failed) · Review 0

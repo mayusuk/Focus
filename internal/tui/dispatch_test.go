@@ -850,7 +850,7 @@ func TestDispatchWithoutConfigOrDispatcher(t *testing.T) {
 	t.Run("on a heading", func(t *testing.T) {
 		st := newStore(t)
 		p, _ := startProject(t, st, ProjectOptions{})
-		p.keys("d")
+		p.keys("1", "d")
 		waitMessage(p, "Select a ticket to dispatch it, on the Backlog tab: 3 goes there")
 	})
 }

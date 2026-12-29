@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
-│ Running │ Outside │ Backlog │ Archived (2)                                                                           ││ Peek                                                                         │
+│ 1 Running (9) ◆5 │ 2 Outside (0) │ 3 Backlog (4) │ 4 Archived (2)                                                    ││ Peek                                                                         │
 │ › ■ Stopped  #2 Handle a closed board                 acme/api  Half of the board code  pr-#2  Claude Code  opus     ││ ■ Stopped · Claude Code                                                      │
 │   ✓ Done     #9 Print the version      PR #11 merged  acme/api  Merged with a test      pr-#9  Claude Code  opus     ││ #2 Handle a closed board                                                     │
 │                                                                                                                      ││                                                                              │

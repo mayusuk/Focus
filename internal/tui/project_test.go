@@ -254,7 +254,7 @@ func TestProjectGolden(t *testing.T) {
 		}},
 		{name: "no-sessions", seed: func(t *testing.T, st *store.Store) {
 			seedBacklog(t, st, tNow.Add(-time.Minute))
-		}},
+		}, keys: onTab(runningPage)},
 		{name: "empty-backlog", seed: func(t *testing.T, st *store.Store) {
 			seedSessions(t, st, everyState[5])
 			if err := st.ReplaceTickets(ctx, "api", nil, tNow.Add(-time.Minute)); err != nil {

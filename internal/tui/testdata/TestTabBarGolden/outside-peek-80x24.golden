@@ -1,0 +1,24 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────╮
+│ 1 Run ◆3 │ 2 Outside ◆2 │ 3 Back │ 4 Arch    ││ Peek                         │
+│   Needs you (2)                              ││ ◆ Blocked: question <1m · C… │
+│ › ◆ Blocked: question <1m    ! Speeds up th… ││                              │
+│     Asks: Shall I drop the old index?        ││ It runs in iTerm2 (ttys001), │
+│   ◆ Blocked: permission <1m  Tries another … ││ in /src/api: answer it       │
+│     Wants to use Bash: make test             ││ there.                       │
+│   Working (1)                                ││ ! Not isolated: it works in  │
+│   ◐ Working                  Writes the docs ││   your own checkout, beside  │
+│                                              ││   your own changes. Focus    │
+│                                              ││   never moves it.            │
+│                                              ││                              │
+│                                              ││ Asks:                        │
+│                                              ││ Shall I drop the old index?  │
+│                                              ││                              │
+│                                              ││ Summary:                     │
+│                                              ││ Speeds up the board query    │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+│                                              ││                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+Enter peek  L link to a ticket  b next blocked  D diff  1 Running  ? help
+ NORMAL  Projects › api                          Blocked 5 (1 failed) · Review 0

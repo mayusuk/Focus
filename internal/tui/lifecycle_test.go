@@ -211,7 +211,7 @@ func TestArchivedPage(t *testing.T) {
 			t.Errorf("the page doesn't show %q:\n%s", want, s)
 		}
 	}
-	if strings.Contains(s, "Backlog (") || strings.Contains(s, "d dispatch") {
+	if strings.Contains(s, "Show the board's order") || strings.Contains(s, "d dispatch") {
 		t.Errorf("the page shows what is on the other one:\n%s", s)
 	}
 

@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────────────╮
-│ Running │ Outside │ Backlog │ Archived (0)                                   │
+│ 1 Running (4) ◆3 │ 2 Outside (0) │ 3 Backlog (7) │ 4 Archived (0)            │
 │   Needs you (3)                                                              │
 │ › ◆ Blocked: permission 3h   #32 Waits three hours  acme/api  pr-#32         │
 │     Wants to use Bash: rm -rf build                                          │

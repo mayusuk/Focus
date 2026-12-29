@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────╮╭──────────────────────────────╮
-│ Running │ Outside │ Backlog │ Archived (0)   ││ Peek                         │
+│ 1 Running ◆5 │ 2 Out │ 3 Back │ 4 Arch       ││ Peek                         │
 │   Needs you (5)                              ││ ✗ Failed 2h · Claude Code    │
 │ › ✗ Failed 2h                    #17 Parse … ││ #17 Parse the new hook payl… │
 │     Exited (exit status 3): panic: nil map   ││                              │

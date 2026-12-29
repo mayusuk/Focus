@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
-│ Running │ Outside │ Backlog │ Archived (0)                                                                           ││ Peek                                                                         │
+│ 1 Running (1) │ 2 Outside (3) ◆2 │ 3 Backlog (6) │ 4 Archived (0)                                                    ││ Peek                                                                         │
 │   Working (1)                                                                                                        ││ ◐ Working · Claude Code                                                      │
 │ › ◐ Working  #3 Show the board's order  acme/api  Reads the board  board  Claude Code  outside                       ││ #3 Show the board's order                                                    │
 │                                                                                                                      ││                                                                              │

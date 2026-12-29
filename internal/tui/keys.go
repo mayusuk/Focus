@@ -23,12 +23,20 @@ type KeyNamer interface {
 // An action no key reaches there is named by its command, such as ":resume",
 // which always works.
 func (k Keys) Label(v ViewID, name string) string {
+	if key := k.key(v, name); key != "" {
+		return key
+	}
+	return ":" + name
+}
+
+// key is Label without the command: empty when no key reaches the action.
+func (k Keys) key(v ViewID, name string) string {
 	if k.reg != nil {
 		if key, ok := k.reg.Key(v, name); ok {
 			return KeyLabel(key)
 		}
 	}
-	return ":" + name
+	return ""
 }
 
 // All is every key that runs the named action in view v, as hints show them,
