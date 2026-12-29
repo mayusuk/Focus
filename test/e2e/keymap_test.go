@@ -43,9 +43,12 @@ func TestHelpInEveryView(t *testing.T) {
 	u.openHelp("Project view")
 	u.waitText("d", "dispatch")
 	u.waitText("L", "link", "link to a ticket")
+	u.waitText("3", "tab-backlog", "the Backlog tab")
+	u.press("G") // to the end, which may not fit
 	u.waitText("Ctrl-]", "back to Focus")
 	u.closeHelp()
 
+	u.toBacklog()
 	u.find("#7 Add the store")
 	u.press("d")
 	u.waitText("Agent", "Claude Code", "✓ ready")
@@ -56,6 +59,7 @@ func TestHelpInEveryView(t *testing.T) {
 	u.waitText("Dispatch #7 Add the store")
 	u.press("enter")
 	u.waitStatus("on #7 in a new worktree")
+	u.toRunning()
 	u.waitSession(waitDeadline, 7, "Add the store", "Blocked: question")
 
 	u.find("#7 Add the store")
@@ -68,7 +72,8 @@ func TestHelpInEveryView(t *testing.T) {
 	u.waitGone("Diff #7")
 
 	a := w.startOutside("claude", w.repos["api"].path, "prompt", "wait", "exit")
-	u.waitText("Unlinked (1)")
+	u.press("2")
+	u.waitText("Working (1)")
 	u.find("No summary yet")
 	u.press("L")
 	u.waitText("Link the Claude Code session to a ticket")
@@ -80,7 +85,7 @@ func TestHelpInEveryView(t *testing.T) {
 	u.waitStatus("Nothing changed")
 	a.typeLine("That is all.")
 	a.waitExit()
-	u.waitGone("Unlinked (")
+	u.waitText("No outside sessions.")
 }
 
 // TestKeymapFile is US11.2: a keymap.toml moves attach, the key that comes
@@ -98,6 +103,7 @@ func TestKeymapFile(t *testing.T) {
 	u.openProject("shop")
 	u.openHelp("Project view")
 	u.waitText("x", "attach")
+	u.press("G") // to the end, which may not fit
 	u.waitText("Ctrl-O", "back to Focus")
 	if u.shows("Ctrl-]") {
 		t.Errorf("help still shows the old detach key:\n%s", u.term.String())
@@ -105,6 +111,7 @@ func TestKeymapFile(t *testing.T) {
 	u.closeHelp()
 
 	// Enter doesn't start the session: the picker is still open, and s does.
+	u.toBacklog()
 	u.find("#7 Add the store")
 	u.press("d")
 	u.waitText("Agent", "Claude Code", "✓ ready")
@@ -116,6 +123,7 @@ func TestKeymapFile(t *testing.T) {
 	u.waitText("Dispatch #7 Add the store")
 	u.press("s")
 	u.waitStatus("on #7 in a new worktree")
+	u.toRunning()
 	u.waitSession(waitDeadline, 7, "Add the store", "Working")
 	id := w.session("api", 7)
 	w.waitPane(id, "fake agent: session", 1)

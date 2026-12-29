@@ -58,14 +58,14 @@ func TestWorkflowStarts(t *testing.T) {
 	u.openProject("shop")
 	u.waitText("ship starts your tickets · 1 of 1 running")
 	u.waitSession(waitDeadline, 2, "Cache the prices", "Working")
-	u.waitText("Backlog (2)")
+	u.waitBacklog(2)
 	first := w.session("api", 2)
 	w.waitPane(first, "prompt: Work on Cache the prices.", 1)
 
 	w.typeInPane(first, "Go on.")
 	u.waitSession(waitDeadline, 2, "Cache the prices", "Ready for review")
 	u.waitSession(waitDeadline, 1, "Move the port", "Working")
-	u.waitText("Backlog (1)")
+	u.waitBacklog(1)
 	st := w.openStore()
 	got := started(t, st)
 	if ready, next := got[2].StateSince, got[1].Created; ready.IsZero() || next.Before(ready) {
@@ -84,6 +84,7 @@ func TestWorkflowStarts(t *testing.T) {
 	w.typeInPane(second, "Go on.")
 	u.waitSession(waitDeadline, 1, "Move the port", "Ready for review")
 	u.waitText("ship waits: no ticket of yours left")
+	u.toBacklog()
 	u.waitText("Backlog (1)")
 	u.waitText("○ #3 Do as I say")
 	if got := started(t, st); len(got) != 2 {

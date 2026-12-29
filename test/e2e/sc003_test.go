@@ -31,6 +31,7 @@ func TestSC003OneKeyToTheLongestWaitingQuestion(t *testing.T) {
 	u.press("esc")
 	u.waitProjects()
 	u.openProject("gamma")
+	u.toBacklog()
 	u.waitText("#3 Rename the queue")
 
 	// One b, from gamma's view.

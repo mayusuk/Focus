@@ -64,8 +64,11 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	u.press("H")
 	u.waitText("already in")
 
-	// The Project view: the filter, refresh, dispatch.
+	// The Project view: its tabs, the filter, refresh, dispatch.
 	u.openProject("shop")
+	u.press("4")
+	u.waitText("No archived sessions.")
+	u.toBacklog()
 	u.waitText("Backlog (2)")
 	u.press("f")
 	u.waitStatus("INSERT")
@@ -101,8 +104,8 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	w.waitPane(id, "denied (", 1)
 
 	// b reaches the Blocked session with its question open; Enter closes
-	// the panel and opens it again; Ctrl-W, z, Tab and Shift-Tab work its
-	// panes; j, k, G and g g move the selection.
+	// the panel and opens it again; Ctrl-W and z work its panes; Tab and
+	// Shift-Tab go through the tabs; j, k, G and g g move the selection.
 	u.waitSession(waitDeadline, 7, "Add the store", "Blocked: question")
 	u.press("esc")
 	u.waitPanelClosed()
@@ -117,9 +120,9 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	u.press("enter")
 	u.waitText(peekQuestion)
 	u.press("ctrl+w", "z")
-	u.waitGone("Backlog (")
+	u.waitGone("Archived (")
 	u.press("z")
-	u.waitText("Backlog (")
+	u.waitText("Archived (")
 	u.press("ctrl+w", "tab", "shift+tab")
 	u.press("j", "k", "G", "g", "g")
 	u.find("#7 Add the store")
@@ -227,7 +230,7 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	u.waitSession(waitDeadline, 7, "Add the store", "Done")
 
 	// c and X ask before they delete anything, and A before it stops the
-	// agent. An archived session shows on the Archived page, where A brings
+	// agent. An archived session shows on the Archived tab, where A brings
 	// it back.
 	u.find("#7 Add the store")
 	u.press("c")
@@ -246,13 +249,12 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	u.press("enter")
 	u.waitStatus("Archived #7")
 	u.waitText("Archived (1)")
-	u.press("tab")
+	u.press("4")
 	u.waitText("› ", "Done", "#7 Add the store")
 	u.press("A")
 	u.waitStatus("Brought #7 back")
 	u.waitText("Archived (0)")
-	u.press("shift+tab")
-	u.waitText("Backlog (")
+	u.press("1")
 	u.waitSession(waitDeadline, 7, "Add the store", "Done")
 	u.find("#7 Add the store")
 	u.press("ctrl+d")
@@ -281,7 +283,9 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	// row to the sessions, and h closes it from one of them.
 	u.dispatchInto(3, "Fix the login redirect", "web", "api")
 	u.waitStatus("Started 2 sessions on #3")
+	u.toRunning()
 	u.waitGroup(waitDeadline, "#3 Fix the login redirect", "Working", "api Working", "web Working")
+	u.find("#3 Fix the login redirect")
 	u.press("enter")
 	u.waitText("▾ ", "api Working · web Working")
 	u.press("j")
@@ -338,7 +342,8 @@ func linkByKey(u *focusTUI) {
 		}); err != nil {
 		t.Fatal(err)
 	}
-	u.waitText("Unlinked (1)")
+	u.press("2")
+	u.waitText("Working (1)")
 	u.find("Tidy the readme")
 	// Its diff, in the developer's own checkout, which SC-006's test then finds
 	// as it was.
@@ -346,26 +351,28 @@ func linkByKey(u *focusTUI) {
 	u.waitText("Your checkout")
 	u.waitText("your own changes too")
 	u.press("q")
-	u.waitText("Unlinked (1)")
+	u.waitText("Working (1)")
 	u.press("L")
 	u.waitText("Link the Claude Code session to a ticket")
 	u.press("esc")
 	u.waitStatus("Nothing changed")
 	u.press("L", "enter")
 	u.waitStatus("Linked the Claude Code session to #")
-	u.waitGone("Unlinked (")
-	u.waitText("Backlog (1)")
+	u.waitText("No outside sessions.")
+	u.waitBacklog(1)
 	u.press("L")
 	u.waitText("No ticket")
 	u.press("g", "g", "enter")
 	u.waitStatus("Unlinked the Claude Code session from #")
-	u.waitText("Unlinked (1)")
-	u.waitText("Backlog (2)")
+	u.waitText("No sessions yet.")
+	u.waitBacklog(2)
+	u.press("2")
+	u.waitText("Tidy the readme")
 	if err := st.DeleteOutside(ctx, "claude", "outside-1"); err != nil {
 		t.Fatal(err)
 	}
 	u.waitStatus("ended")
-	u.waitGone("Unlinked (")
+	u.waitText("No outside sessions.")
 }
 
 // TestSC006CheckoutsUnchanged is SC-006: after the whole suite, each of the

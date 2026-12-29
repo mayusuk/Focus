@@ -31,7 +31,7 @@ The Project view's one list becomes four tabs, each with a list of its own: Runn
 - [x] Route selections: jump and open, dispatch, link and unlink, outside sessions that go, ticket groups.
 - [x] Hints, messages and empty states for each tab, and the test over every action on every tab.
 - [x] Update the unit tests and snapshots.
-- [ ] Update the end-to-end tests.
+- [x] Update the end-to-end tests.
 - [ ] Update `README.md`, the release checks, and the earlier plans' decisions.
 
 ## Acceptance criteria

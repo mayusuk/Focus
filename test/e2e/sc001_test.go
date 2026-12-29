@@ -25,7 +25,7 @@ func TestSC001DispatchAnswerAndReviewInOneTerminal(t *testing.T) {
 
 	u := w.startFocus()
 	u.openProject("shop")
-	u.waitText("Backlog (2)")
+	u.waitBacklog(2)
 
 	// d, Enter: the agent starts on the ticket, and asks.
 	u.dispatch(7, "Add the store")
