@@ -85,3 +85,5 @@ Done as planned: the four tabs with a list and a selection each, the keys `1` to
 Help on the Project view is four lines longer, so two end-to-end tests now press `G` to see its end.
 
 The whole `scripts/check.sh` passed, with the integration tests. No deviations from the approach, and no follow-up issues: counts, badges, the keys in the bar and the first tab are #227, and a ticket's page is #229.
+
+Review round 1: R1 led to D13 and to a check that the silent keys change nothing. R2 and R3 were bugs, now fixed: an outside session that ends during a dispatch again is followed, also when Running's selection was on one, and a failed dispatch names the project once another shows. R4 corrected the requirements D8 and D12 cite, and R5 what D3 says about the hint line at 80 columns. The coverage check found that `TestOpenShowsTheTab` didn't reach D8's case; it does now. Nothing was pushed back on.
