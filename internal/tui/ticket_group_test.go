@@ -333,21 +333,21 @@ func TestTicketGroupJump(t *testing.T) {
 	})
 }
 
-// TestTicketGroupEsc: a group's row looks the same with the panel open or
-// closed, so one Esc there closes the panel and also clears the filter, or
-// goes back when there is none. On a session's row it only closes the panel.
+// TestTicketGroupEsc: with the panel open, one Esc closes only the panel, on a
+// group's row as on a session's. The next clears the filter, or goes back when
+// there is none.
 func TestTicketGroupEsc(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		key    string // pressed on session api, with the panel open
 		row    string // selected then
 		filter bool
-		view   ViewID // shown after one Esc
+		view   ViewID // shown after a second Esc
 	}{
 		{"group closed with h", "h", "group:g1", false, Projects},
 		{"moved up to the group", "k", "group:g1", false, Projects},
 		{"with a filter", "h", "group:g1", true, Project},
-		{"on a session", "", "session:api", false, Project},
+		{"on a session", "", "session:api", false, Projects},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			projects := NewProjectsView(ProjectsOptions{Dir: t.TempDir(), LoadConfig: configOf("api", 1)})
@@ -378,8 +378,13 @@ func TestTicketGroupEsc(t *testing.T) {
 				v.setRows()
 			}
 			m.Update(keyMsg("esc"))
+			if r, _ := v.list.Selected(); v.PeekOpen() || v.filter.empty() == tc.filter || m.Current().ID() != Project || r.Key() != tc.row {
+				t.Errorf("after one Esc: panel open %v, filter %q, view %s, on %s; want only the panel closed, on %s",
+					v.PeekOpen(), v.filter.text, m.Current().ID(), r.Key(), tc.row)
+			}
+			m.Update(keyMsg("esc"))
 			if v.PeekOpen() || !v.filter.empty() || m.Current().ID() != tc.view {
-				t.Errorf("after one Esc: panel open %v, filter %q, view %s; want it closed, no filter, view %s",
+				t.Errorf("after a second Esc: panel open %v, filter %q, view %s; want it closed, no filter, view %s",
 					v.PeekOpen(), v.filter.text, m.Current().ID(), tc.view)
 			}
 		})
@@ -506,26 +511,92 @@ func TestTicketGroupCounts(t *testing.T) {
 	}
 }
 
-// TestTicketGroupDonePanel: a Done group's panel says that no pull request
-// closes the ticket, while the ticket is open.
-func TestTicketGroupDonePanel(t *testing.T) {
-	for state, want := range map[string]bool{"OPEN": true, "CLOSED": false} {
-		st := newStore(t)
-		seedSessions(t, st, grouped("api", isDone, time.Minute), grouped("web", isDone, time.Minute))
-		if err := st.ReplaceTickets(ctx, "api", []store.Ticket{{Repo: "acme/api", Number: 7, Title: "Add rate limits", State: state, OffList: state == "CLOSED"}}, tNow); err != nil {
-			t.Fatal(err)
-		}
-		p, _ := startProject(t, st, ProjectOptions{}, 200, 30)
-		text := strings.Join(strings.Fields(peekText(p)), " ")
-		if got := strings.Contains(text, "no pull request closes acme/api#7: close it on GitHub"); got != want {
-			t.Errorf("ticket %s: the panel says to close it: %v, want %v:\n%s", state, got, want, text)
+// TestTicketGroupStillOpen: under a Done group's row, a line says that the
+// ticket is still open and that no pull request closes it, with the panel
+// closed and the group closed or open. It goes once the ticket is closed, and a
+// group that isn't Done, or whose ticket Focus doesn't have, has none.
+func TestTicketGroupStillOpen(t *testing.T) {
+	const note = "acme/api#7 is still open, and no pull request closes it: close it on GitHub."
+	for _, tc := range []struct {
+		name   string
+		web    rules.Status
+		ticket string // its state, empty when Focus doesn't have it
+		want   bool
+	}{
+		{"done, open ticket", isDone, "OPEN", true},
+		{"done, closed ticket", isDone, "CLOSED", false},
+		{"done, unknown ticket", isDone, "", false},
+		{"one stopped", isStopped, "OPEN", false},
+		{"one working", isWorking, "OPEN", false},
+	} {
+		for _, width := range []int{80, 200} {
+			t.Run(fmt.Sprint(tc.name, " ", width), func(t *testing.T) {
+				st := newStore(t)
+				seedSessions(t, st, grouped("api", isDone, time.Minute), grouped("web", tc.web, time.Minute))
+				if tc.ticket != "" {
+					ticket := store.Ticket{Repo: "acme/api", Number: 7, Title: "Add rate limits", State: tc.ticket, OffList: tc.ticket == "CLOSED"}
+					if err := st.ReplaceTickets(ctx, "api", []store.Ticket{ticket}, tNow); err != nil {
+						t.Fatal(err)
+					}
+				}
+				p, v := startProject(t, st, ProjectOptions{}, width, 30)
+				selectRow(p, v, "group:g1")
+				for _, open := range []bool{false, true} {
+					// The note may wrap, so the border goes before the lines join.
+					text := strings.Join(strings.Fields(strings.ReplaceAll(p.screen(), "│", " ")), " ")
+					if got := strings.Contains(text, note); got != tc.want {
+						t.Errorf("group open %v: the row says to close the ticket: %v, want %v:\n%s", open, got, tc.want, p.screen())
+					}
+					p.look(func(*Model) {
+						if g, _ := v.selectedGroup(); strings.Contains(g.Text(), note) != tc.want {
+							t.Errorf("group open %v: search finds the note: %v, want %v", open, !tc.want, tc.want)
+						}
+						if v.PeekOpen() {
+							t.Error("the panel is open")
+						}
+					})
+					p.keys("enter")
+				}
+			})
 		}
 	}
 }
 
-// TestTicketGroupGolden snapshots a closed and an open group, each with its
-// panel, a session of it with the panel open, and a Done group's panel. Run
-// with -update to rewrite the snapshots.
+// TestTicketGroupStillOpenNotInPanel: with the panel open on a Done group whose
+// ticket is still open, only the row says so, not the panel beside it (#225,
+// D4).
+func TestTicketGroupStillOpenNotInPanel(t *testing.T) {
+	st := newStore(t)
+	seedSessions(t, st, grouped("api", isDone, time.Minute), grouped("web", isDone, time.Minute))
+	if err := st.ReplaceTickets(ctx, "api", []store.Ticket{{Repo: "acme/api", Number: 7, Title: "Add rate limits", State: "OPEN"}}, tNow); err != nil {
+		t.Fatal(err)
+	}
+	p, v := startProject(t, st, ProjectOptions{PeekEvery: time.Hour}, 200, 30)
+	// Enter on the group's own row opens the group, so the panel opens on one
+	// of its sessions and follows the cursor to the row.
+	selectRow(p, v, "group:g1")
+	p.keys("enter")
+	selectRow(p, v, "session:api")
+	p.keys("enter")
+	selectRow(p, v, "group:g1")
+	screen := p.screen()
+	if list := listText(screen); !strings.Contains(list, "acme/api#7 is still open, and no pull request closes it") {
+		t.Errorf("the row doesn't say that the ticket is still open:\n%s", screen)
+	}
+	panel := strings.Join(strings.Fields(peekOf(screen)), " ")
+	if !strings.Contains(panel, "Choose a session below the group to work on it.") {
+		t.Fatalf("the panel doesn't show the group:\n%s", screen)
+	}
+	for _, not := range []string{"still open", "no pull request closes", "close it on GitHub"} {
+		if strings.Contains(panel, not) {
+			t.Errorf("the panel says %q too:\n%s", not, screen)
+		}
+	}
+}
+
+// TestTicketGroupGolden snapshots a closed and an open group, a group with the
+// panel open, a session of it with the panel open, and a Done group, whose
+// ticket is still open. Run with -update to rewrite the snapshots.
 func TestTicketGroupGolden(t *testing.T) {
 	done := []seeded{grouped("api", isDone, time.Hour), grouped("web", isDone, 2*time.Hour)}
 	for _, tc := range []struct {
@@ -539,6 +610,11 @@ func TestTicketGroupGolden(t *testing.T) {
 			p.keys("enter")
 			selectRow(p, v, "session:api")
 			p.keys("enter")
+		}},
+		{"panel", groupList(), func(p *program, v *ProjectView) {
+			selectRow(p, v, "session:older")
+			p.keys("enter")
+			selectRow(p, v, "group:g1")
 		}},
 		{"done", done, nil},
 	} {

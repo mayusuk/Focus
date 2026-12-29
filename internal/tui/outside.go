@@ -359,8 +359,12 @@ func (v *ProjectView) followOutside(was outsideRow) {
 }
 
 // Shown implements ShownView: it says what became of the outside session that
-// was selected, and closes the list of tickets of one that is gone.
+// was selected, and closes the list of tickets of one that is gone. Where
+// showing the data closed the panel, the list gets the focus.
 func (v *ProjectView) Shown(m *Model) {
+	if v.peekHidden() {
+		resetPanes(m, Project)
+	}
 	if l := v.linker; l != nil && !l.follow() {
 		m.cancelInput()
 		m.closeOverlays()
@@ -745,14 +749,14 @@ func (v *ProjectsView) Shown(m *Model) {
 func (v *ProjectsView) openOther(m *Model, o store.OutsideSession) tea.Cmd {
 	v.selectKey, v.peekOpen = outsideKey(o), true
 	v.selectWanted()
-	resetPanes(m)
+	resetPanes(m, Projects)
 	return m.GoTo(Projects)
 }
 
-// resetPanes gives the Projects view's list the focus and ends its zoom, as the
-// panel opens or closes. Both would otherwise outlive the panel's pane, and
-// take the keys or the room the next time it opens.
-func resetPanes(m *Model) { m.focus[Projects], m.zoom[Projects] = 0, false }
+// resetPanes gives the list of view id, Projects or Project, the focus and ends
+// the view's zoom, as its panel opens or closes. Both would otherwise outlive
+// the panel's pane, and take the keys or the room the next time it opens.
+func resetPanes(m *Model, id ViewID) { m.focus[id], m.zoom[id] = 0, false }
 
 // peekHidden reports whether the panel's pane is left out: it shows only while
 // it is open on one of the Other sessions, so the projects have the width.

@@ -105,7 +105,7 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	// panes; j, k, G and g g move the selection.
 	u.waitSession(waitDeadline, 7, "Add the store", "Blocked: question")
 	u.press("esc")
-	u.waitText("Enter peeks at")
+	u.waitPanelClosed()
 	u.press("esc")
 	u.waitProjects()
 	u.press("b")
@@ -113,7 +113,7 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	u.waitText(peekQuestion)
 	u.waitText("Should I go on?")
 	u.press("enter")
-	u.waitText("Enter peeks at")
+	u.waitPanelClosed()
 	u.press("enter")
 	u.waitText(peekQuestion)
 	u.press("ctrl+w", "z")

@@ -188,7 +188,8 @@ func shortRepo(s store.Session) string {
 }
 
 // groupRow is a ticket group's row: its state with the reason and wait, its
-// ticket, and a second line with each repo's own state.
+// ticket, a second line with each repo's own state, and once all are Done,
+// what is left to do (stillOpen).
 type groupRow struct {
 	g    ticketGroup
 	open bool
@@ -203,7 +204,7 @@ func groupKey(id string) string { return "group:" + id }
 // Text is what the row shows, and while it is closed what its sessions'
 // rows would, so search finds the group by their branches and repos.
 func (r groupRow) Text() string {
-	parts := []string{r.stateText(), r.ticketText(), r.reposText()}
+	parts := []string{r.stateText(), r.ticketText(), r.reposText(), r.stillOpen()}
 	if !r.open {
 		for _, m := range r.members() {
 			parts = append(parts, m.Text())
@@ -234,6 +235,18 @@ func (r groupRow) stateText() string {
 
 func (r groupRow) ticketText() string {
 	return newSessionRow(r.g.first(), r.cols, r.now).ticketText()
+}
+
+// stillOpen says that a Done group's ticket is still open, since no pull
+// request of a group closes its ticket (Phase 3 plan decision 13), and is empty
+// otherwise.
+func (r groupRow) stillOpen() string {
+	first := r.g.first()
+	if t := first.ticket; r.g.status().State != rules.Done || t == nil || strings.EqualFold(t.State, "closed") {
+		return ""
+	}
+	return fmt.Sprintf("%s#%d is still open, and no pull request closes it: close it on GitHub.",
+		oneLine(first.session.TicketRepoName()), first.session.TicketNumber)
 }
 
 // reposText is every repo's own state on one line, as plain text.
@@ -287,7 +300,8 @@ func (r groupRow) reposLine(width int) string {
 
 // Render draws the state and the ticket in the list's columns, where the
 // ticket has the rest of the line, and each repo's state below, after a
-// mark that says whether the group is open.
+// mark that says whether the group is open. What is left to do follows,
+// wrapped.
 func (r groupRow) Render(width int, selected bool) string {
 	glyph, style := stateGlyph(r.g.status().State)
 	w := r.cols.layout(width)[colState]
@@ -298,8 +312,16 @@ func (r groupRow) Render(width int, selected bool) string {
 	if r.open {
 		mark = "▾ "
 	}
-	return ansi.Truncate(line, max(width, 0), "…") + "\n" +
-		ansi.Truncate(styles.muted.Render(mark)+r.reposLine(width-glyphW), max(width, 0), "…")
+	lines := []string{
+		ansi.Truncate(line, max(width, 0), "…"),
+		ansi.Truncate(styles.muted.Render(mark)+r.reposLine(width-glyphW), max(width, 0), "…"),
+	}
+	if text := r.stillOpen(); text != "" {
+		for _, l := range wrapText(text, width-glyphW) {
+			lines = append(lines, strings.Repeat(" ", glyphW)+styles.muted.Render(l))
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // advice says how to reach the group's sessions, for a key that works on
@@ -409,9 +431,8 @@ func (v *ProjectView) selectRelated(was Row) {
 }
 
 // groupPeek is the panel on a ticket group's row: the group's state and
-// ticket, each session's state with what it waits on, and what is left to
-// do once all are Done, since no pull request of a group closes its ticket
-// (Phase 3 plan decision 13).
+// ticket, each session's state with what it waits on, and how to reach the
+// sessions.
 func groupPeek(k Keys, r groupRow, width int) []string {
 	glyph, style := stateGlyph(r.g.status().State)
 	lines := []string{
@@ -431,11 +452,6 @@ func groupPeek(k Keys, r groupRow, width int) []string {
 		for _, l := range wrapText(t, width) {
 			lines = append(lines, styles.muted.Render(l))
 		}
-	}
-	first := r.g.first()
-	if t := first.ticket; r.g.status().State == rules.Done && t != nil && !strings.EqualFold(t.State, "closed") {
-		muted(fmt.Sprintf("Every session is done, but no pull request closes %s#%d: close it on GitHub.",
-			oneLine(first.session.TicketRepoName()), first.session.TicketNumber))
 	}
 	if r.open {
 		muted("Choose a session below the group to work on it.")

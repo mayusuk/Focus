@@ -535,7 +535,7 @@ func (v *ProjectsView) openProject(m *Model) tea.Cmd {
 	}
 	if _, ok := r.(outsideRow); ok {
 		v.peekOpen = !v.peekOpen
-		resetPanes(m)
+		resetPanes(m, Projects)
 		return nil
 	}
 	v.hookNotes, v.showWarnings = nil, false

@@ -1,30 +1,30 @@
-╭──────────────────────────────────────────────╮╭──────────────────────────────╮
-│ Sessions │ Archived (0)                      ││ Peek                         │
-│   Needs you (3)                              ││ Enter peeks at the selected  │
-│ › ◆ Blocked: permission 3h   #32 Waits thre… ││ session: its latest output,  │
-│     Wants to use Bash: rm -rf build          ││ or the question or           │
-│   ◆ Blocked: permission 25m  #33 Waits 25 m… ││ permission it waits on.      │
-│     Wants to use Bash: git push              ││                              │
-│   ◆ Blocked: permission 1m   #31 Waits a mi… ││                              │
-│     Wants to use Bash: go test ./...         ││                              │
-│   Working (1)                                ││                              │
-│   ◐ Working                  #34 Works       ││                              │
-│   Backlog (7)                                ││                              │
-│   ○ #3 Show the board's order       acme/api ││                              │
-│   ○ #12 Add the dispatch picker     acme/api ││                              │
-│   ○ #1 Fix the login redirect       acme/web ││                              │
-│   ○ #14 Rename the config key       acme/api ││                              │
-│   ○ #2 Handle a closed board        acme/api ││                              │
-│   ○ #4 Dark mode for the settings…  acme/web ││                              │
-│   ○ #21 Bump Go                     acme/api ││                              │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Sessions │ Archived (0)                                                      │
+│   Needs you (3)                                                              │
+│ › ◆ Blocked: permission 3h   #32 Waits three hours  acme/api  pr-#32         │
+│     Wants to use Bash: rm -rf build                                          │
+│   ◆ Blocked: permission 25m  #33 Waits 25 minutes   acme/api  pr-#33         │
+│     Wants to use Bash: git push                                              │
+│   ◆ Blocked: permission 1m   #31 Waits a minute     acme/api  pr-#31         │
+│     Wants to use Bash: go test ./...                                         │
+│   Working (1)                                                                │
+│   ◐ Working                  #34 Works              acme/api  pr-#34         │
+│   Backlog (7)                                                                │
+│   ○ #3 Show the board's order                     acme/api · feature · @dev1 │
+│   ○ #12 Add the dispatch picker                                     acme/api │
+│   ○ #1 Fix the login redirect                         acme/web · bug · @dev2 │
+│   ○ #14 Rename the config key                                       acme/api │
+│   ○ #2 Handle a closed board                acme/api · bug, good first issue │
+│   ○ #4 Dark mode for the settings page                              acme/web │
+│   ○ #21 Bump Go                                                     acme/api │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
 Enter peek  b next blocked  m mark done  s stop  f filter backlog  ? help
  NORMAL  api                                                Blocked 3 · Review 0

@@ -257,13 +257,13 @@ func TestWorkflowHeaderGolden(t *testing.T) {
 	}
 }
 
-// listText is the left pane's text in one line, so that a wrapped line reads
+// listText is the list pane's text in one line, so that a wrapped line reads
 // as it was written.
 func listText(screen string) string {
 	var words []string
 	for _, l := range strings.Split(screen, "\n") {
-		if cells := strings.Split(l, "││"); len(cells) == 2 {
-			words = append(words, strings.Fields(strings.TrimPrefix(cells[0], "│"))...)
+		if list, _, _ := strings.Cut(l, "││"); strings.HasPrefix(list, "│") {
+			words = append(words, strings.Fields(strings.Trim(list, "│"))...)
 		}
 	}
 	return strings.Join(words, " ")

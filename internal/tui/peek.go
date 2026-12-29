@@ -38,8 +38,6 @@ const (
 
 // The panel's fixed texts; Keys.Text fills in the keys.
 const (
-	// PeekClosedText is what the panel's pane says while it is closed.
-	PeekClosedText = "{peek} peeks at the selected session: its latest output, or the question or permission it waits on."
 	// UnclearText heads a Blocked: unclear session's panel (plan.md, rule 11).
 	UnclearText = "Focus can't tell what the agent is doing."
 	// DoctorText is the hint under it.
@@ -319,6 +317,7 @@ func (v *ProjectView) enterHint() string {
 
 // togglePeek opens the panel, or closes it when it is open.
 func (v *ProjectView) togglePeek(m *Model) tea.Cmd {
+	resetPanes(m, Project)
 	if v.peek.open {
 		v.closePeek()
 		return nil
@@ -339,6 +338,10 @@ func (v *ProjectView) closePeek() {
 
 // PeekOpen reports whether the panel is open.
 func (v *ProjectView) PeekOpen() bool { return v.peek.open }
+
+// peekHidden reports whether the panel's pane is left out: it shows only while
+// it is open, so the list has the width.
+func (v *ProjectView) peekHidden() bool { return !v.peek.open }
 
 func (v *ProjectView) peekEvery() time.Duration {
 	if v.opts.PeekEvery > 0 {
@@ -576,10 +579,8 @@ func (v *ProjectView) syncRequests() {
 }
 
 // peekAbove draws the panel above its list of held requests: a ticket
-// group's sessions, also while the panel is closed, since Enter on that row
-// opens the group instead; the closed pane's hint; or the session's state
-// and ticket, then what it waits on or its latest output, the end of the
-// output when it doesn't all fit.
+// group's sessions; or the session's state and ticket, then what it waits on
+// or its latest output, the end of the output when it doesn't all fit.
 func (v *ProjectView) peekAbove(width, height int) string {
 	v.syncRequests()
 	if width <= 0 || height <= 0 {
@@ -588,9 +589,6 @@ func (v *ProjectView) peekAbove(width, height int) string {
 	if g, ok := v.selectedGroup(); ok {
 		lines := groupPeek(v.keys, g, width)
 		return strings.Join(lines[:min(len(lines), height)], "\n")
-	}
-	if !v.peek.open {
-		return strings.Join(wrapItem("", styles.muted.Render(v.text(PeekClosedText)), width), "\n")
 	}
 	if r, ok := v.selectedOutside(); ok {
 		return outsidePeek(r, width, height)

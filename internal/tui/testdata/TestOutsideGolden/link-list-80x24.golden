@@ -1,6 +1,6 @@
-╭──────────────────────────────────────────────╮╭──────────────────────────────╮
-│ Sessions │ Archived (0)                      ││ Peek                         │
-│   Working (1)                                ││ Enter peeks at the selected  │
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Sessions │ Archived (0)                                                      │
+│   Working (1)                                                                │
 │ ╭──────────────────────────────────────────────────────────────────────────╮ │
 │ │ Link the Claude Code session to a ticket                             2/8 │ │
 │ │   No ticket                                                              │ │
@@ -12,13 +12,13 @@
 │ │   ○ #4 Dark mode for the settings page                          acme/web │ │
 │ │   ○ #21 Bump Go                                                 acme/api │ │
 │ ╰──────────────────────────────────────────────────────────────────────────╯ │
-│   ○ #2 Handle a closed board        acme/api ││                              │
-│   ○ #4 Dark mode for the settings…  acme/web ││                              │
-│   ○ #21 Bump Go                     acme/api ││                              │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-│                                              ││                              │
-╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+│   ○ #2 Handle a closed board                acme/api · bug, good first issue │
+│   ○ #4 Dark mode for the settings page                              acme/web │
+│   ○ #21 Bump Go                                                     acme/api │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
 Enter link  Esc cancel  j/k move  / search  gg/G top/bottom  ? help
  NORMAL  Projects › api                                     Blocked 3 · Review 0

@@ -391,21 +391,21 @@ func TestProjectDispatchedTicket(t *testing.T) {
 }
 
 // TestProjectRowsKeepStateAndTicket: at 80 and 200 columns, every session
-// row shows its state and its ticket; with the list zoomed to 200 columns
-// it shows every column.
+// row shows its state and its ticket, also beside the open panel; at 200
+// columns with the panel closed it shows every column.
 func TestProjectRowsKeepStateAndTicket(t *testing.T) {
 	for _, tc := range []struct {
 		width int
-		zoom  bool
-	}{{80, false}, {200, false}, {200, true}} {
+		peek  bool
+	}{{80, false}, {80, true}, {200, false}, {200, true}} {
 		width := tc.width
-		t.Run(fmt.Sprint(width, " zoomed ", tc.zoom), func(t *testing.T) {
+		t.Run(fmt.Sprint(width, " peek ", tc.peek), func(t *testing.T) {
 			st := newStore(t)
 			seedSessions(t, st, everyState...)
 			seedBacklog(t, st, tNow.Add(-time.Minute), everyState...)
 			p, _ := startProject(t, st, ProjectOptions{}, width, 60)
-			if tc.zoom {
-				p.keys("z")
+			if tc.peek {
+				p.keys("enter")
 			}
 			lines := strings.Split(p.screen(), "\n")
 			for _, s := range everyState {
@@ -423,10 +423,10 @@ func TestProjectRowsKeepStateAndTicket(t *testing.T) {
 				if !strings.Contains(line, s.status.String()) {
 					t.Errorf("the row of #%d doesn't show %q: %q", s.ticket, s.status.String(), line)
 				}
-				if tc.zoom {
+				if width == 200 && !tc.peek {
 					for _, want := range []string{"acme/api", "Claude Code", "opus", fmt.Sprintf("pr-#%d", s.ticket), "focus", s.summary} {
 						if !strings.Contains(line, want) {
-							t.Errorf("zoomed to 200 columns, the row of #%d doesn't show %q: %q", s.ticket, want, line)
+							t.Errorf("at 200 columns, the row of #%d doesn't show %q: %q", s.ticket, want, line)
 						}
 					}
 				}

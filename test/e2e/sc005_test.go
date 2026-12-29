@@ -78,14 +78,11 @@ func (r agentRun) steps(w *world, u *focusTUI) {
 	branch := fmt.Sprintf("pr-#%d", r.number)
 	id := w.session(r.repo, r.number)
 
-	// The question shows Blocked, and the row, with the list zoomed to the
-	// full width, its agent, model and branch.
+	// The question shows Blocked, and the row, at the full width the closed
+	// peek panel leaves the list, its agent, model and branch.
 	u.waitSession(waitDeadline, r.number, r.title, "Blocked: question")
 	u.find(ticket)
-	u.press("z")
 	u.waitText("› ", "Blocked: question", ticket, r.agent, r.model, branch)
-	u.press("z")
-	u.waitText("Enter peeks at")
 
 	// Peek shows the question, and a reply sends it back to Working.
 	u.press("enter")
@@ -176,7 +173,7 @@ func (r agentRun) steps(w *world, u *focusTUI) {
 
 	// Close the panel, so the next session starts as this one did.
 	u.press("esc")
-	u.waitText("Enter peeks at")
+	u.waitPanelClosed()
 }
 
 // attach attaches to the selected session, and waits until its screen has

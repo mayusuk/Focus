@@ -192,8 +192,8 @@ func NewProjectView(opts ProjectOptions) *ProjectView {
 			{Title: "Archived", List: v.archived},
 		}},
 		// The peek panel: what the selected session shows, above the
-		// permission requests it holds.
-		{Weight: 2, Pages: []*Page{{Title: "Peek", List: v.peek.requests, Above: v.peekAbove}}},
+		// permission requests it holds. Closed, it leaves the list the width.
+		{Weight: 2, Pages: []*Page{{Title: "Peek", List: v.peek.requests, Above: v.peekAbove}}, Hidden: v.peekHidden},
 	}
 	return v
 }
@@ -289,9 +289,15 @@ func (v *ProjectView) Actions() []Action {
 // on every row, and then what else applies: diff, dispatch once the session is
 // Stopped or Done, mark done and stop, and archive and remove, which come
 // early once the agent has ended. The Archived page's hints leave out what
-// works only on the Sessions page.
+// works only on the Sessions page, and zoom shows only while the panel is
+// open, since it is refused without it.
 func (v *ProjectView) Hints() []string {
 	out := v.peekHints()
+	move := []string{"down", "up", "search"}
+	if !v.peekHidden() {
+		move = append(move, "zoom")
+	}
+	move = append(move, "back", "command-line")
 	r, isSession := v.selectedSession()
 	_, isOutside := v.selectedOutside()
 	if v.onArchived() {
@@ -302,7 +308,7 @@ func (v *ProjectView) Hints() []string {
 		if isSession {
 			out = append(out, "diff")
 		}
-		return append(out, "down", "up", "search", "zoom", "back", "command-line")
+		return append(out, move...)
 	}
 	tail := []string{"filter", "refresh"}
 	if g, isGroup := v.selectedGroup(); (isGroup && g.g.finished()) || (!isGroup && !isSession && !isOutside) {
@@ -332,7 +338,7 @@ func (v *ProjectView) Hints() []string {
 			tail = append(tail, "archive", "remove")
 		}
 	}
-	out = append(append(out, tail...), "next-page", "down", "up", "search", "zoom", "back", "command-line")
+	out = append(append(append(out, tail...), "next-page"), move...)
 	if v.notInConfig() {
 		out = slices.DeleteFunc(out, func(name string) bool { return name == "dispatch" || name == "filter" || name == "refresh" })
 	}
@@ -475,15 +481,13 @@ func (v *ProjectView) Show(data any) {
 }
 
 // Clear closes the peek panel, or else clears an active filter, so Esc
-// does that before it goes back. A ticket group's row looks the same with
-// the panel open or closed, so there Esc closes it and carries on. The
-// filter is the Sessions page's, so on the Archived page Esc leaves it.
+// does that before it goes back. The filter is the Sessions page's, so on
+// the Archived page Esc leaves it.
 func (v *ProjectView) Clear(m *Model) bool {
 	if v.peek.open {
 		v.closePeek()
-		if _, ok := v.selectedGroup(); !ok {
-			return true
-		}
+		resetPanes(m, Project)
+		return true
 	}
 	if v.filter.empty() || v.onArchived() {
 		return false

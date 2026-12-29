@@ -1,14 +1,14 @@
-╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
-│ Sessions │ Archived (0)                                                                                              ││ Peek                                                                         │
-│   No sessions yet. Pick a ticket and press d to dispatch.                                                            ││ Enter peeks at the selected session: its latest output, or the question or   │
-│   Backlog (7)                                                                                                        ││ permission it waits on.                                                      │
-│ › ○ #3 Show the board's order                              ╭────────────────────────────────────────────────────────────────────────────╮                                                            │
-│   ○ #12 Add the dispatch picker                            │ Dispatch #3 Show the board's order                                         │                                                            │
-│   ○ #1 Fix the login redirect                              │                                                                            │                                                            │
-│   ○ #14 Rename the config key                              │ › Agent  ‹ Claude Code ›  ✓ ready · 2.1.353                                │                                                            │
-│   ○ #2 Handle a closed board                               │          ✗ Codex 0.118.0 is older than 0.124, the first with the hooks     │                                                            │
-│   ○ #4 Dark mode for the settings page                     │            Focus needs                                                     │                                                            │
-│   ○ #21 Bump Go                                            │            fix: Upgrade Codex to 0.124 or later: npm install -g            │                                                            │
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Sessions │ Archived (0)                                                                                                                                                                              │
+│   No sessions yet. Pick a ticket and press d to dispatch.                                                                                                                                            │
+│   Backlog (7)                                                                                                                                                                                        │
+│ › ○ #3 Show the board's order                              ╭────────────────────────────────────────────────────────────────────────────╮                                 acme/api · feature · @dev1 │
+│   ○ #12 Add the dispatch picker                            │ Dispatch #3 Show the board's order                                         │                                                   acme/api │
+│   ○ #1 Fix the login redirect                              │                                                                            │                                     acme/web · bug · @dev2 │
+│   ○ #14 Rename the config key                              │ › Agent  ‹ Claude Code ›  ✓ ready · 2.1.353                                │                                                   acme/api │
+│   ○ #2 Handle a closed board                               │          ✗ Codex 0.118.0 is older than 0.124, the first with the hooks     │                           acme/api · bug, good first issue │
+│   ○ #4 Dark mode for the settings page                     │            Focus needs                                                     │                                                   acme/web │
+│   ○ #21 Bump Go                                            │            fix: Upgrade Codex to 0.124 or later: npm install -g            │                                                   acme/api │
 │                                                            │            @openai/codex@latest, or brew upgrade codex if Homebrew         │                                                            │
 │                                                            │            installed it                                                    │                                                            │
 │                                                            │   Model  ‹ opus ›                                                          │                                                            │
@@ -18,13 +18,13 @@
 │                                                            │ Starts in acme/api, in a new worktree from main, on branch pr-#3, with the │                                                            │
 │                                                            │ ticket and its comments as the first prompt.                               │                                                            │
 │                                                            ╰────────────────────────────────────────────────────────────────────────────╯                                                            │
-│                                                                                                                      ││                                                                              │
-│                                                                                                                      ││                                                                              │
-│                                                                                                                      ││                                                                              │
-│                                                                                                                      ││                                                                              │
-│                                                                                                                      ││                                                                              │
-│                                                                                                                      ││                                                                              │
-│                                                                                                                      ││                                                                              │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 Enter start  j/k field  h/l change  i type  Esc cancel  ? help
  NORMAL  api                                                                                                                                                                        Blocked 0 · Review 0
