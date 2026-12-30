@@ -31,7 +31,7 @@ Enter on a ticket in the Backlog tab opens its details over the whole body of th
 - [x] The ticket page with its keys, hints, Help and messages, and its tests.
 - [x] Snapshots at 80 and 200 columns.
 - [x] End-to-end tests.
-- [ ] `README.md`, the release checks, and the notes on earlier plans.
+- [x] `README.md`, the release checks, and the notes on earlier plans.
 
 ## Acceptance criteria
 
