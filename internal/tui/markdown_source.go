@@ -146,19 +146,50 @@ func emptyLink(address string) string {
 	return "[](<" + strings.NewReplacer(`\`, `\\`, "<", `\<`, ">", `\>`, "|", `\|`).Replace(address) + ">)"
 }
 
-// htmlTags are the tags that text starts with.
-var htmlTags = regexp.MustCompile(`^(?:<[^>]*>)*`)
+// tagAt is the name and the size of the HTML tag or comment that s starts with. The
+// size is 0 when s starts with something else.
+func tagAt(s string) (name string, size int) {
+	z := html.NewTokenizer(strings.NewReader(s))
+	if t := z.Next(); t == html.TextToken || t == html.ErrorToken || !bytes.HasSuffix(z.Raw(), []byte(">")) {
+		return "", 0
+	}
+	size = len(z.Raw())
+	tag, _ := z.TagName()
+	if bytes.ContainsAny(tag, ":@") {
+		return "", 0 // <https://example.com>, which is an address.
+	}
+	return string(tag), size
+}
 
 // gapBefore is the space that keeps an address apart from s, the source after
-// it. Tags don't show, so what counts is the text after them. None is needed when
-// that starts with white space or a mark that ends an address for a reader.
+// it, by what of s shows. None is needed before white space, a mark that closes
+// something, or marks such as a full stop that end the sentence or a part of it. A
+// mark with more right after it, as in .com or ![an image](/a), ends nothing.
 func gapBefore[T string | []byte](s T) string {
 	near := string(s[:min(len(s), 1000)]) // so that thousands of tags take no time
-	r, size := utf8.DecodeRuneInString(near[len(htmlTags.FindString(near)):])
-	if size == 0 || unicode.IsSpace(r) || strings.ContainsRune(".,;:!?)]}'\"", r) {
-		return ""
+	marked := false
+	for near != "" {
+		r, size := utf8.DecodeRuneInString(near)
+		switch {
+		case unicode.IsSpace(r) || strings.ContainsRune(")]}'\"", r):
+			return ""
+		case strings.ContainsRune(".,;:!?", r):
+			marked = true
+		case marked && strings.ContainsRune("*_~", r): // may end emphasis after the mark
+		case r == '<':
+			var name string
+			if name, size = tagAt(near); name == "br" {
+				return ""
+			}
+			if size == 0 || name == "img" {
+				return " "
+			}
+		default:
+			return " "
+		}
+		near = near[size:]
 	}
-	return " "
+	return ""
 }
 
 // strike are the marks that end struck text.
@@ -168,25 +199,30 @@ var strike = regexp.MustCompile(`^~{1,2}`)
 // after the marks that end there with the tag, as in **<a>word</a>**, which a
 // space before them would undo.
 func gapAfter(s string, n ast.Node, at int) insertion {
-	tags := 0
+	tags, end := 0, at
 	for {
 		for next := n.NextSibling(); next != nil; next = next.NextSibling() {
+			tag, ok := next.(*ast.RawHTML)
 			// So many tags are no ordinary text, and to go over them for each link
 			// would take long.
-			if tags++; next.Kind() != ast.KindRawHTML || tags > 20 {
+			if tags++; !ok || tags > 20 {
+				return insertion{at, gapBefore(s[at:])}
+			}
+			end = tag.Segments.At(tag.Segments.Len() - 1).Stop
+			if name, _ := tagAt(s[tag.Segments.At(0).Start:end]); name == "img" || name == "br" {
 				return insertion{at, gapBefore(s[at:])}
 			}
 		}
 		n = n.Parent()
-		at += len(htmlTags.FindString(s[at:]))
 		switch p := n.(type) {
 		case *ast.Emphasis:
-			at += p.Level
+			end += p.Level
 		case *extast.Strikethrough:
-			at += len(strike.FindString(s[at:]))
+			end += len(strike.FindString(s[end:]))
 		default:
 			return insertion{at, gapBefore(s[at:])}
 		}
+		at = end
 	}
 }
 

@@ -32,7 +32,7 @@ Found by comparing thousands of generated descriptions with what D3 and D12 prom
 
 - [x] Show only the table as written, whatever its lines lack: tests, then the fix.
 - [x] Work out a table's room as Glamour does: test, then the fix.
-- [ ] Keep an HTML link's address apart from what shows after it: tests, then the fix.
+- [x] Keep an HTML link's address apart from what shows after it: tests, then the fix.
 
 ## Acceptance criteria
 
@@ -41,7 +41,7 @@ Found by comparing thousands of generated descriptions with what D3 and D12 prom
 
 ## Decisions
 
-None.
+- **D1** [ambiguity] FR-052, #229 D3: "Text would run on from it" also holds when only marks such as `.`, `:` or `!` are between the address of an HTML link and what shows next: another link's text, an image, or the rest of a word. The space goes before the mark, as in `docs /docs .Next`. A closing bracket or quote ends the address, whatever follows. Why: `/docs.Next` reads as another address, and every one of those marks can be in one.
 
 ## Verification
 
