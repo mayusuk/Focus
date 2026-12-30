@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"regexp"
@@ -333,6 +334,33 @@ func TestMarkdownWideTables(t *testing.T) {
 				if got := strings.Count(plain, "h"); got != n || strings.Contains(plain, "…") {
 					t.Errorf("%d columns in %q at %d show %d headers:\n%s", n, what, width, got, plain)
 				}
+			}
+		}
+	}
+}
+
+// TestMarkdownWideHeaders: a header isn't cut at any width, whatever is in it,
+// also when it shows longer than it is written.
+func TestMarkdownWideHeaders(t *testing.T) {
+	table := func(a, b string) string { return "| Site | " + a + " | " + b + " |\n|---|---|---|\n| up | yes | no |" }
+	for what, s := range map[string]string{
+		"www. addresses": table("www.staging.example.com", "www.production.example.com"),
+		"addresses":      table("https://staging.example.com", "<https://production.example.com>"),
+		"emails":         table("someone@example.com", "<someone.else@example.com>"),
+		"scp addresses":  table("git@example.com:team/repo.git", "[code](git@example.com:team/repo.git)"),
+		"links":          table("[a](/one 'title')", "[b][r]") + "\n\n[r]: http://example.com/a/long/address",
+		"images":         table("![a](/one.png)", "![](/two.png)"),
+		"HTML":           table("<a href='/one'>a</a>", "<img src='/two.png' alt='two'>"),
+		"entities":       table("&copy;&NotEqualTilde; a", "&#27;[2J b"),
+		"styles":         table("**strong** `code`", "~~gone~~ *emphasis*"),
+		"wide":           table("日本語 日本語", "日本語日本語"),
+	} {
+		whole := letters(rendered(t, s, 400))
+		for width := 12; width <= 120; width++ {
+			out := rendered(t, s, width)
+			if !strings.Contains(ansi.Strip(out), "--|") && !bytes.Equal(letters(out), whole) {
+				t.Errorf("%s are cut at %d columns:\n%s", what, width, ansi.Strip(out))
+				break
 			}
 		}
 	}

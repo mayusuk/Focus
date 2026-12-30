@@ -354,6 +354,8 @@ func tableWidth(s string, t *extast.Table) int {
 					w += len("Image: ") + 1 + len(n.Destination)
 				case *ast.RawHTML:
 					w += len("Image: ")
+				case *ast.AutoLink:
+					w += len("http://") // which a bare www. address gets
 				}
 				return ast.WalkContinue, nil
 			})
