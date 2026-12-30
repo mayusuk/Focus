@@ -6,16 +6,24 @@ import "charm.land/lipgloss/v2"
 // colour too.
 const selectedMarker = "› "
 
+// Colours that Markdown takes too, by their names (markdownStyle).
+const (
+	hexMuted  = "#8a8f98"
+	hexLine   = "#4a4f58"
+	hexAccent = "#7aa2f7"
+	hexGreen  = "#9ece6a"
+)
+
 // The palette, after the prototype's: amber for what needs the developer,
 // blue for review, red for errors.
 var (
-	colorMuted  = lipgloss.Color("#8a8f98")
-	colorLine   = lipgloss.Color("#4a4f58")
-	colorAccent = lipgloss.Color("#7aa2f7")
+	colorMuted  = lipgloss.Color(hexMuted)
+	colorLine   = lipgloss.Color(hexLine)
+	colorAccent = lipgloss.Color(hexAccent)
 	colorAmber  = lipgloss.Color("#e0af68")
 	colorBlue   = lipgloss.Color("#7dcfff")
 	colorRed    = lipgloss.Color("#f7768e")
-	colorGreen  = lipgloss.Color("#9ece6a")
+	colorGreen  = lipgloss.Color(hexGreen)
 )
 
 var styles = struct {
