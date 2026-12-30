@@ -59,7 +59,7 @@ Enter on a ticket in the Backlog tab opens its details over the whole body of th
 - **D9** [gap] FR-052, FR-051: On the page, `1` to `4` leave it for their tab, `3` for the list; `f` and Enter say that Esc goes back to the list; and Tab says there is one page, as in the panel. Why: a key works or says why not.
 - **D10** [gap] FR-052, #226 D5: Enter also opens a ticket that is being dispatched, whose header says `Starting…`. Why: reading it does no harm.
 - **D11** [gap] FR-028: On a ticket's row the hints offer Enter right after dispatch, as `read`. Why: dispatch stays first for a first-time user (SC-008).
-- **D12** [gap] FR-052: A table that would lose text at the page's width shows as it is written, in a code block, followed by any address that it only refers to. Why: Glamour cuts a header that is wider than its column and empties columns without room, and nothing would say so.
+- **D12** [gap] FR-052: A table that would lose text at the page's width shows as it is written, in a code block, followed by any address that it only refers to. When quotes and lists around it leave it no room at all, the whole description shows as plain text. Why: Glamour cuts a header that is wider than its column and empties columns without room, and nothing would say so.
 
 ## Verification
 
@@ -87,3 +87,5 @@ Review round 1: R1 and R3 to R6 changed the code and tests, and R2 and R6 the de
 Review round 2: R8 fixed the check of a table's width for a bare `www.` address, which shows with `http://` in front, and added `TestMarkdownWideHeaders`, which tries ten kinds of header at each width. R9 completed D3. Nothing was pushed back on.
 
 Review round 3: R10 put a space between the address of an HTML link and text that follows it at once, such as the next cell of an HTML table, and completed D3. Nothing was pushed back on.
+
+Review round 4: R11 puts the prefix of a table's containers before each of its lines when it shows as written, so that it also works for lines without their list item's indent or quote's mark (D12). R12 looks at whether a mark after an HTML link ends the emphasis around it, so that text which opens with a mark is kept apart too (D3). Nothing was pushed back on.

@@ -307,17 +307,32 @@ func TestMarkdownWideTables(t *testing.T) {
 		"in a list":         {inside("1. ", "   ", wideTable(20)) + "\n2. next", 76, true, []string{"| h00", "019", "\n2. next"}},
 		"in a quoted list":  {inside("> - ", ">   ", wideTable(20)) + "\n> - next", 76, true, []string{"| h00", "019", "│ • next"}},
 		"two":               {wideTable(3) + "\n\nbetween\n\n" + wideTable(20) + "\n\nafter", 76, true, []string{"┼", "\nbetween\n", "h19", "\nafter"}},
-		"half a page":       {wideTable(1), 1, true, []string{"h", "0"}},
 	} {
 		out := rendered(t, tc.s, tc.width)
 		checkSafe(t, what, out)
 		plain := ansi.Strip(out)
-		if got := strings.Contains(plain, "--|"); got != tc.written && tc.width > 1 {
+		if got := strings.Contains(plain, "--|"); got != tc.written {
 			t.Errorf("%s: as written is %v, want %v:\n%s", what, got, tc.written, plain)
 		}
 		for _, want := range tc.want {
 			if !strings.Contains(plain, want) {
 				t.Errorf("%s lacks %q:\n%s", what, want, plain)
+			}
+		}
+	}
+	// The lines after a mark's own needn't have its indent or marks. What is after
+	// the table is still rendered.
+	table := "| " + long + "last | b |\n|--|--|\n| x | y |"
+	for _, first := range []string{"- ", "1. ", "10. ", "> ", "> - ", "- > ", "> > ", "- - ", "  - ", "text\n: "} {
+		for _, rest := range []string{"", " ", "> ", "  "} {
+			out := rendered(t, inside(first, rest, table)+"\n\nafter *this*", 76)
+			checkSafe(t, first, out)
+			plain := ansi.Strip(out)
+			if rest == "> " && !strings.Contains(first, ">") || rest == "  " && strings.HasSuffix(first, "> - ") {
+				continue // Another element starts there, so there is no table.
+			}
+			if !strings.Contains(plain, "last | b |") || !strings.Contains(plain, "| x | y |") || !strings.HasSuffix(plain, "after this") || strings.Contains(plain, "~") {
+				t.Errorf("after %q, with %q before the other lines:\n%s", first, rest, plain)
 			}
 		}
 	}
@@ -366,8 +381,8 @@ func TestMarkdownWideHeaders(t *testing.T) {
 	}
 }
 
-// TestMarkdownTablesThatCantBeDrawn: showAll fails when a table can't be tried, and
-// one without any room shows as it is written.
+// TestMarkdownTablesThatCantBeDrawn: showAll fails, so that the description shows
+// as plain text, when a table can't be tried or has no room at all.
 func TestMarkdownTablesThatCantBeDrawn(t *testing.T) {
 	broken := errors.New("broken")
 	for fails := 1; fails <= 2; fails++ {
@@ -382,9 +397,8 @@ func TestMarkdownTablesThatCantBeDrawn(t *testing.T) {
 			t.Errorf("when drawing %d fails: %v after %d", fails, err, calls)
 		}
 	}
-	got, err := showAll("> > > "+strings.ReplaceAll(wideTable(2), "\n", "\n> > > "), 6, nil)
-	if err != nil || !strings.HasPrefix(got, "> > > ~~~\n> > > | h00 | h01 |\n") || !strings.HasSuffix(got, "| 000 | 001 |\n> > > ~~~\n") {
-		t.Errorf("without room: %q, %v", got, err)
+	if _, err := showAll("> > > "+strings.ReplaceAll(wideTable(2), "\n", "\n> > > "), 6, nil); err != errNoRoom {
+		t.Errorf("without room: %v", err)
 	}
 	if got := fenceTables("no table", []int{0}); got != "no table" {
 		t.Errorf("a table that isn't there: %q", got)
@@ -412,6 +426,13 @@ func TestMarkdownHTMLLinks(t *testing.T) {
 		"<table>\n<tr><td><a href=\"https://ci.example/run/1\">build</a></td><td>2 failures</td></tr>\n</table>": "build https://ci.example/run/1 2 failures",
 		"<ul><li><a href=\"https://e.com/a\">one</a></li><li><a href=\"https://e.com/b\">two</a></li></ul>":      "one https://e.com/a two https://e.com/b",
 		"<div>(<a href='/one'>1</a>), <a href='/two'>2</a>. <b><a href='/three'>3</a></b>/4</div>":               "(1 /one), 2 /two. 3 /three /4",
+		"a <a href='/one'>1</a>" + strings.Repeat("<b></b>", 30) + "x":                                           "a 1 /one x",
+		"<a href='/one'>1</a>**bold**":                                                                           "1 /one bold",
+		"<a href='/one'>1</a>`code` ~~x~~":                                                                       "1 /one code x",
+		"**<b><a href='/one'>1</a></b>**bold":                                                                    "**1 /one **bold",
+		"~<a href='/one'>1</a>~“x” **<a href='/two'>2</a>**(y)":                                                  "1 /one “x” 2 /two (y)",
+		"***<a href='/one'>1</a>*** ~~<a href='/two'>2</a>~~_x_":                                                 "1 /one 2 /two x",
+		"~~*<a href='/one'>1</a>*~~x, *<a href='/two'>2</a> y*z":                                                 "~~1 /one ~~x, 2 /two yz", // no strike, since a letter follows it,
 		"<div><a href='/one'>1</a>&amp;c</div>":                                                                  "1 /one &c",
 		"> <div>\n> <a href='/one'>1</a><i>x</i>\n> </div>":                                                      "│ 1 /one x",
 		"a <a href='/one'>1</a><b>2</b>, <a href='/two'>3</a>日本, z":                                              "a 1 /one 2, 3 /two 日本, z",

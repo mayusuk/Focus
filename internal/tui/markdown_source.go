@@ -3,6 +3,7 @@ package tui
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -101,7 +102,7 @@ func showLinks(s string) string {
 			end := n.Segments.At(n.Segments.Len() - 1).Stop
 			switch address, closes := anchor(string(n.Segments.Value(src))); {
 			case closes && open != "":
-				out = append(out, insertion{end, emptyLink(open) + gapBefore(s[end:], ".,;:!?)]}'\"*_~`")})
+				out = append(out, insertion{end, emptyLink(open)}, gapAfter(s, n, end))
 				open = ""
 			case address != "":
 				unclosed()
@@ -150,15 +151,43 @@ var htmlTags = regexp.MustCompile(`^(?:<[^>]*>)*`)
 
 // gapBefore is the space that keeps an address apart from s, the source after
 // it. Tags don't show, so what counts is the text after them. None is needed when
-// that starts with white space or one of the marks in ends, which end an address
-// for a reader, or which Markdown has after a word, as in **word**.
-func gapBefore[T string | []byte](s T, ends string) string {
+// that starts with white space or a mark that ends an address for a reader.
+func gapBefore[T string | []byte](s T) string {
 	near := string(s[:min(len(s), 1000)]) // so that thousands of tags take no time
 	r, size := utf8.DecodeRuneInString(near[len(htmlTags.FindString(near)):])
-	if size == 0 || unicode.IsSpace(r) || strings.ContainsRune(ends, r) {
+	if size == 0 || unicode.IsSpace(r) || strings.ContainsRune(".,;:!?)]}'\"", r) {
 		return ""
 	}
 	return " "
+}
+
+// strike are the marks that end struck text.
+var strike = regexp.MustCompile(`^~{1,2}`)
+
+// gapAfter is gapBefore for the tag n, which ends at the byte at of s. It goes
+// after the marks that end there with the tag, as in **<a>word</a>**, which a
+// space before them would undo.
+func gapAfter(s string, n ast.Node, at int) insertion {
+	tags := 0
+	for {
+		for next := n.NextSibling(); next != nil; next = next.NextSibling() {
+			// So many tags are no ordinary text, and to go over them for each link
+			// would take long.
+			if tags++; next.Kind() != ast.KindRawHTML || tags > 20 {
+				return insertion{at, gapBefore(s[at:])}
+			}
+		}
+		n = n.Parent()
+		at += len(htmlTags.FindString(s[at:]))
+		switch p := n.(type) {
+		case *ast.Emphasis:
+			at += p.Level
+		case *extast.Strikethrough:
+			at += len(strike.FindString(s[at:]))
+		default:
+			return insertion{at, gapBefore(s[at:])}
+		}
+	}
 }
 
 // blockLinks are the addresses of the links in an HTML block, whose text shows as
@@ -189,7 +218,7 @@ func blockLinks(src []byte, n *ast.HTMLBlock) []insertion {
 	show := func(at int) {
 		if open != "" {
 			p := place(at)
-			out = append(out, insertion{p, " " + html.EscapeString(open) + gapBefore(src[p:], ".,;:!?)]}'\"")})
+			out = append(out, insertion{p, " " + html.EscapeString(open) + gapBefore(src[p:])})
 		}
 		open = ""
 	}
@@ -211,6 +240,11 @@ func blockLinks(src []byte, n *ast.HTMLBlock) []insertion {
 	return out
 }
 
+// errNoRoom is a table so deep in quotes and lists that the page has no room for
+// it. Nor does Focus write their marks before each of its lines, which thousands
+// of them would make huge.
+var errNoRoom = errors.New("a table has no room")
+
 // tablesOf are the tables in doc, in order.
 func tablesOf(doc ast.Node) []*extast.Table {
 	var out []*extast.Table
@@ -224,11 +258,12 @@ func tablesOf(doc ast.Node) []*extast.Table {
 	return out
 }
 
-// tableIn is where a table is in its Markdown: its lines, from its first row's
-// text to the end of its last row, and what stands before each line but the
-// first, such as a quote's marks.
+// tableIn is where a table is in its Markdown: from its first row's text to the
+// end of its last row. lines are its lines without what its containers put before
+// them, and prefix is that, such as a quote's marks. A line needn't have it all.
 type tableIn struct {
 	start, stop int
+	lines       []string
 	prefix      string
 }
 
@@ -237,16 +272,21 @@ var linePrefix = regexp.MustCompile(`^[ \t>]*`)
 
 func tablePlace(s string, t *extast.Table) tableIn {
 	p := tableIn{start: t.FirstChild().Pos()}
-	// A header, the line under it, and a line for each other row.
 	p.stop = p.start
-	for i := range t.ChildCount() + 1 {
-		if i == 1 {
-			p.prefix = linePrefix.FindString(s[p.stop:])
-		}
-		if end := strings.IndexByte(s[p.stop:], '\n'); end >= 0 {
-			p.stop += end + 1
-		} else {
-			p.stop = len(s)
+	// A header, the line under it, and a line for each other row.
+	for range t.ChildCount() + 1 {
+		line, _, _ := strings.Cut(s[p.stop:], "\n")
+		p.stop = min(p.stop+len(line)+1, len(s))
+		p.lines = append(p.lines, linePrefix.ReplaceAllString(line, ""))
+	}
+	for n := t.Parent(); n != nil; n = n.Parent() {
+		switch n := n.(type) {
+		case *ast.Blockquote:
+			p.prefix = "> " + p.prefix
+		case *ast.ListItem:
+			p.prefix = strings.Repeat(" ", n.Offset) + p.prefix
+		case *extast.DefinitionList:
+			p.prefix = strings.Repeat(" ", n.Offset) + p.prefix
 		}
 	}
 	return p
@@ -256,30 +296,30 @@ func tablePlace(s string, t *extast.Table) tableIn {
 func fenceTables(s string, which []int) string {
 	doc, _ := parseMarkdown(s)
 	tables := tablesOf(doc)
-	var out []insertion
+	var b strings.Builder
+	at := 0
 	for _, i := range which {
 		if i >= len(tables) {
 			continue
 		}
 		p := tablePlace(s, tables[i])
-		fence := "~~~"
-		for strings.Contains(s[p.start:p.stop], fence) {
-			fence += "~"
-		}
+		written := strings.Join(p.lines, "\n")
 		// An address that the table only refers to would show nowhere.
-		end := ""
 		for _, address := range addressesIn(tables[i]) {
-			if !strings.Contains(s[p.start:p.stop]+end, address) {
-				end += p.prefix + address + "\n"
+			if !strings.Contains(written, address) {
+				written += "\n" + address
 			}
 		}
-		end += p.prefix + fence + "\n"
-		if !strings.HasSuffix(s[:p.stop], "\n") {
-			end = "\n" + end
+		fence := "~~~"
+		for strings.Contains(written, fence) {
+			fence += "~"
 		}
-		out = append(out, insertion{p.start, fence + "\n" + p.prefix}, insertion{p.stop, end})
+		b.WriteString(s[at:p.start])
+		b.WriteString(strings.ReplaceAll(fence+"\n"+written+"\n"+fence, "\n", "\n"+p.prefix) + "\n")
+		at = p.stop
 	}
-	return insertAll(s, out)
+	b.WriteString(s[at:])
+	return b.String()
 }
 
 // addressesIn are the addresses of the links and images in n.
@@ -305,12 +345,10 @@ func addressesIn(n ast.Node) []string {
 // and columns that get no room are empty. It draws the table alone, at its own
 // width and at the page's, and compares what shows.
 func losesText(s string, t *extast.Table, pc parser.Context, width int, draw func(s string, width int) (string, error)) (bool, error) {
-	quoted := false
 	for p := t.Parent(); p != nil; p = p.Parent() {
 		switch p := p.(type) {
 		case *ast.Blockquote:
 			width -= 2
-			quoted = true
 		case *ast.ListItem:
 			width -= 2
 			if l, ok := p.Parent().(*ast.List); ok && l.IsOrdered() {
@@ -325,17 +363,11 @@ func losesText(s string, t *extast.Table, pc parser.Context, width int, draw fun
 		return false, nil
 	}
 	if width < 1 {
-		return true, nil
+		return false, errNoRoom
 	}
 	p := tablePlace(s, t)
 	var b strings.Builder
-	for l := range strings.Lines(s[p.start:p.stop]) {
-		if quoted {
-			l = strings.TrimLeft(l, " \t>")
-		}
-		b.WriteString(strings.TrimLeft(l, " \t"))
-	}
-	b.WriteString("\n")
+	b.WriteString(strings.Join(p.lines, "\n") + "\n")
 	for _, r := range pc.References() {
 		// The label is as written, and the address is read already.
 		fmt.Fprintf(&b, "\n[%s]: %s\n", r.Label(), strings.TrimSuffix(strings.TrimPrefix(emptyLink(string(r.Destination())), "[]("), ")"))
