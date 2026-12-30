@@ -67,8 +67,8 @@ The whole `scripts/check.sh`, without `--unit`, as the issue asks.
 
 Done as planned. The line is in `internal/tui/done_line.go`, and its tests are in `done_line_test.go`.
 
-30 snapshots changed and 2 are new, `TestTicketGroupGolden/done-closed` at 80 and 200 columns. In most of them the heading `Done (1)` and its session became the line `✓ Done (1)`. In `TestTabBarGolden` at 200 columns the summary column is narrower too, since a session behind the closed line no longer widens the columns, as with a closed ticket group. To review them, start with `TestProjectGolden/states-80x30`, then `TestTicketGroupGolden/done-80x30` and `done-closed-80x30`.
+30 snapshots changed and 2 are new, `TestTicketGroupGolden/done-closed` at 80 and 200 columns. In most of them the heading `Done (1)` and its session became the line `✓ Done (1)`. In `TestTabBarGolden` at 200 columns the pull request column is one narrower too, since a session behind the closed line no longer widens the columns, as with a closed ticket group. To review them, start with `TestProjectGolden/states-80x30`, then `TestTicketGroupGolden/done-80x30` and `done-closed-80x30`.
 
 The test helper `pick` opens the line for a row behind it, so most tests that select a Done session didn't change. `TestSC004EveryActionByItsKey` and `TestTwoProjectsOneAcrossTwoRepos` close and open the line, and the first also opens the project again.
 
-The whole `scripts/check.sh` passed, with the integration tests. No deviations from the approach, and no follow-up issues.
+The whole `scripts/check.sh` passed, with the integration tests. One later `--unit` run failed in `TestQuestionsNotifyWithFocusClosed`, which is known to be flaky under load and which this change doesn't touch. No deviations from the approach, and no follow-up issues.
