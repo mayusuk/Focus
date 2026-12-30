@@ -52,7 +52,7 @@
 - **D8** [ambiguity] plan T6: Esc goes back to the row of the session the page was opened from, also when a dispatch again that was under way has selected its new session meanwhile. When the row has left the tab, as when the session was archived elsewhere, Esc goes to the row that took its place, and `d` says that the session has left. Why: "the same row" is the one the developer left.
 - **D9** [gap] FR-051, FR-052, #229 D9: On a session's ticket page `f` says that the filter is on the Backlog tab and which key goes there. #229's D9, by which `f` says that Esc goes back to the list, holds only for a page opened from the backlog. Why: Esc goes back to the session here, where there is nothing to filter.
 - **D10** [gap] FR-051, FR-038, plan D3: Opening a session's ticket counts as choosing its tab. If the project's first tab isn't chosen yet, it stays the one shown, and a session that the jump key, a notification or `focus open` is still waiting to read doesn't take the developer to it later. Why: Esc has to go back to the same tab, and going to another tab by its key does the same.
-- **D11** [gap] FR-049: While a ticket's page is open, the message that a merge made a session Done says `c on its row cleans up`, also when that session is the selected row under the page. Why: `c` doesn't work on the page (D4).
+- **D11** [gap] FR-049: While a ticket's page is open, the message that a merge made a session Done says `c on its row cleans up`, also when that session is the selected row under the page. In the same way `d` on an archived session's page says `A on its row brings it back first`. Why: `c` and `A` don't work on the page (D4).
 
 ## Verification
 
@@ -73,3 +73,5 @@ At 80 columns the status line cuts long messages, so those of this page start wi
 The whole `scripts/check.sh` passed, with the integration tests, on its second run. The first failed only in `TestQuestionsNotifyWithFocusClosed`, which is known to be flaky under load. The first baseline failed only in `TestCodexCrash`, which this work doesn't touch: like the test in #244, it writes empty input to a process that may have exited. It passed 15 times out of 15 alone, and in the three later runs.
 
 Review round 1: R1 completed D4 and added D9 to D11, R2 added `TestSessionTicketWhileStarting`, and R3 rewrapped a comment. A check of the coverage added `TestSessionTicketChoosesItsTab` and two cases to other tests. Nothing was pushed back on.
+
+Review round 2: R4 changed what `d` says on an archived session's page, and completed D11. Nothing was pushed back on.

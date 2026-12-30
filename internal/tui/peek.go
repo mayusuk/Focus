@@ -219,6 +219,10 @@ func (v *ProjectView) refusal(action string, r sessionRow) string {
 	if r.sd.session.Archived {
 		switch action {
 		case "resume", "reply", "approve", "deny", "stop", "mark-done", "attach", "dispatch":
+			if v.onSessionTicket() {
+				// The key doesn't work on the page.
+				return v.text("%s is archived: {archive} on its row brings it back first", name)
+			}
 			return v.text("%s is archived: {archive} brings it back first", name)
 		}
 	}

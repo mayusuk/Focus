@@ -253,7 +253,7 @@ func TestSessionTicketDispatches(t *testing.T) {
 	for key, want := range map[string]string{
 		"session:working": "#19 already has a session, which is Working; dispatch again works on a Stopped or Done session",
 		"group:g":         "Dispatch again works once every session of #57 is Stopped or Done: ",
-		"session:old":     "#2 is archived: A brings it back first",
+		"session:old":     "#2 is archived: A on its row brings it back first",
 		linkedKey:         "Focus didn't start this session, so it can't dispatch its ticket.",
 	} {
 		for _, press := range []string{"d", "ctrl+d"} {
