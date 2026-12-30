@@ -292,11 +292,15 @@ func (f *fixture) start(args ...string) *proc {
 	return p
 }
 
-// run starts the fake agent, types input, closes its input and waits.
+// run starts the fake agent, types input, closes its input and waits. With no
+// input it writes nothing: the agent may have exited already, and macOS then
+// refuses even an empty write.
 func (f *fixture) run(input string, args ...string) *proc {
 	f.t.Helper()
 	p := f.start(args...)
-	p.typeLines(input)
+	if input != "" {
+		p.typeLines(input)
+	}
 	_ = p.stdin.Close()
 	p.wait()
 	return p
