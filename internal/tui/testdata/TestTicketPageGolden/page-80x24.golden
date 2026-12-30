@@ -1,0 +1,24 @@
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Ticket #2  2 of 3 · lines 1–17 of 45                                         │
+│ Handle a closed board                                                        │
+│                                                                              │
+│ Repository  acme/api                                                         │
+│ Labels      bug, good first issue                                            │
+│ Author      @dev3                                                            │
+│ Assignees   @dev1, @dev2                                                     │
+│ Opened      3d ago                                                           │
+│                                                                              │
+│ Intro with emphasis, strong, gone and code.                                  │
+│ The next line of the ticket.                                                 │
+│                                                                              │
+│ # First heading                                                              │
+│                                                                              │
+│ ## Second heading                                                            │
+│                                                                              │
+│ • a list item that is long enough to go around the edge of a page of eighty  │
+│   columns                                                                    │
+│                                                                              │
+│ Comments aren't shown here. The agent gets them at dispatch.                 │
+╰──────────────────────────────────────────────────────────────────────────────╯
+d dispatch  ] next  [ previous  Esc back  b next blocked  j down  k up  ? help
+ NORMAL  Projects › api                         Blocked 12 (1 failed) · Review 1

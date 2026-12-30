@@ -114,7 +114,7 @@ type (
 func (v *ProjectView) peekActions() []Action {
 	in := []ViewID{Project}
 	return []Action{
-		{Name: "peek", Views: in, Keys: []string{"enter"}, Hint: "peek", HintNow: v.enterHint, Run: v.enter},
+		{Name: "peek", Views: in, Keys: []string{"enter"}, Hint: "peek, or read a ticket", HintNow: v.enterHint, Run: v.enter},
 		{Name: "resume", Views: in, Keys: []string{"u"}, Hint: "resume", Run: v.resume},
 		{Name: "reply", Views: in, Keys: []string{"r"}, Hint: "reply", Run: v.reply},
 		{Name: "approve", Views: in, Keys: []string{"y"}, Hint: "approve", Run: v.approve},
@@ -298,8 +298,13 @@ func (v *ProjectView) refuse(m *Model, action string, r sessionRow) bool {
 }
 
 // enter is Enter: on a ticket group's row it opens or closes the group, on the
-// Done line the line, and on a session's row the panel. Anything else has nothing to peek at.
+// Done line the line, on a ticket its page, and on a session's row the panel.
+// Anything else has nothing to peek at.
 func (v *ProjectView) enter(m *Model) tea.Cmd {
+	if v.ticket != nil {
+		m.Inform(v.text("#%d is open already: {back} goes back", v.ticket.t.Number))
+		return nil
+	}
 	if g, ok := v.selectedGroup(); ok {
 		v.setGroupOpen(g.g.id, !g.open)
 		return nil
@@ -308,16 +313,12 @@ func (v *ProjectView) enter(m *Model) tea.Cmd {
 		v.setDoneOpen(!d.open)
 		return nil
 	}
-	if !v.peek.open {
-		switch r, _ := v.shown().Selected(); r := r.(type) {
-		case ticketRow:
-			if r.starting {
-				m.Inform(alreadyStarting(r.t.Number))
-				return nil
-			}
-			m.Inform(v.text("#%d has no session to peek at yet: {dispatch} dispatches it", r.t.Number))
-			return nil
-		case nil:
+	switch r, _ := v.shown().Selected(); r := r.(type) {
+	case ticketRow:
+		v.openTicket(r.t)
+		return nil
+	case nil:
+		if !v.peek.open {
 			m.Inform("There is no session here to peek at")
 			return nil
 		}
@@ -325,8 +326,13 @@ func (v *ProjectView) enter(m *Model) tea.Cmd {
 	return v.togglePeek(m)
 }
 
-// enterHint is Enter's hint on a ticket group's row and on the Done line.
+// enterHint is Enter's hint on the row selected.
 func (v *ProjectView) enterHint() string {
+	if r, _ := v.shown().Selected(); r != nil {
+		if _, ok := r.(ticketRow); ok {
+			return "read"
+		}
+	}
 	if d, ok := v.selectedDone(); ok {
 		if d.open {
 			return closeDoneHint
@@ -336,7 +342,7 @@ func (v *ProjectView) enterHint() string {
 	g, ok := v.selectedGroup()
 	switch {
 	case !ok:
-		return ""
+		return "peek"
 	case g.open:
 		return "close group"
 	}

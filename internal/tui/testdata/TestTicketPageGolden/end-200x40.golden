@@ -1,0 +1,40 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Ticket #2  2 of 3 · lines 11–43 of 43                                                                                                                                                                │
+│                                                                                                                                                                                                      │
+│ # First heading                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│ ## Second heading                                                                                                                                                                                    │
+│                                                                                                                                                                                                      │
+│ • a list item that is long enough to go around the edge of a page of eighty columns                                                                                                                  │
+│   • nested                                                                                                                                                                                           │
+│ • another                                                                                                                                                                                            │
+│                                                                                                                                                                                                      │
+│ 1. first                                                                                                                                                                                             │
+│ 2. second                                                                                                                                                                                            │
+│                                                                                                                                                                                                      │
+│ [x] ticked                                                                                                                                                                                           │
+│ [ ] open                                                                                                                                                                                             │
+│                                                                                                                                                                                                      │
+│ │ quoted                                                                                                                                                                                             │
+│ │ twice                                                                                                                                                                                              │
+│                                                                                                                                                                                                      │
+│ a link https://example.com/docs, https://example.com/bare and me@example.com.                                                                                                                        │
+│                                                                                                                                                                                                      │
+│ Image: a screenshot https://example.com/shot.png                                                                                                                                                     │
+│                                                                                                                                                                                                      │
+│  Name                                                            │                                                           Count │ 日本語                                                          │
+│ ─────────────────────────────────────────────────────────────────┼─────────────────────────────────────────────────────────────────┼──────────────────────────────────────────────────────────────── │
+│  rows                                                            │                                                              12 │ cell https://example.com/cell                                   │
+│                                                                                                                                                                                                      │
+│   func main() {                                                                                                                                                                                      │
+│       fmt.Println("a & b")                                                                                                                                                                           │
+│   }                                                                                                                                                                                                  │
+│                                                                                                                                                                                                      │
+│ ────────                                                                                                                                                                                             │
+│ More                                                                                                                                                                                                 │
+│ inside & out                                                                                                                                                                                         │
+│                                                                                                                                                                                                      │
+│ Comments aren't shown here. The agent gets them at dispatch.                                                                                                                                         │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+d dispatch  ] next  [ previous  Esc back  b next blocked  j down  k up  gg top  G bottom  1 Running  2 Outside  4 Archived  R refresh backlog  : command  ? help
+ NORMAL  Projects › api                                                                                                                                                 Blocked 12 (1 failed) · Review 1

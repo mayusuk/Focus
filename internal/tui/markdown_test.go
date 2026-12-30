@@ -135,8 +135,9 @@ var markdownPlaces = map[string]string{
 	"HTML comment": "a <!-- % --> b", "definition": "term %\n: %", "email": "a%@example.com",
 }
 
-// markdownColours are the attributes that markdownStyle sets.
-var markdownColours = regexp.MustCompile(`^\x1b\[(?:(?:1|3|4|9|38;2;138;143;152|38;2;74;79;88|38;2;122;162;247|38;2;158;206;106)(?:;|m$))*m?$`)
+// markdownColours are the attributes that markdownStyle sets, and the amber of the
+// note that a ticket has gone.
+var markdownColours = regexp.MustCompile(`^\x1b\[(?:(?:1|3|4|9|38;2;138;143;152|38;2;74;79;88|38;2;122;162;247|38;2;158;206;106|38;2;224;175;104)(?:;|m$))*m?$`)
 
 // checkSafe checks that drawn text holds only the colours that Focus gives, and
 // that each line ends without one, so that it can't reach the border.

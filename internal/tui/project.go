@@ -96,7 +96,8 @@ type ProjectOptions struct {
 // outside ones linked to a ticket, in state order (FR-014), each with its row
 // (FR-011). Outside has the other outside sessions, Backlog the tickets
 // (FR-003), which a filter narrows (FR-004), and Archived the archived
-// sessions. The peek panel's pane sits beside the list.
+// sessions. The peek panel's pane sits beside the list, and a ticket's page takes
+// the place of both (FR-052).
 type ProjectView struct {
 	opts ProjectOptions
 	// lists are the tabs' lists, each with a selection of its own.
@@ -152,6 +153,10 @@ type ProjectView struct {
 
 	// peek is the peek panel's state.
 	peek peekState
+	// ticket is the ticket page, nil while it is closed, and ticketScroll where
+	// it is scrolled to.
+	ticket       *ticketPage
+	ticketScroll Scroll
 	// openGroups holds the IDs of the ticket groups whose sessions show.
 	openGroups map[string]bool
 	// doneOpen is set while the Done line's sessions show. reopening is set from
@@ -229,10 +234,11 @@ func NewProjectView(opts ProjectOptions) *ProjectView {
 		pages[i].Status = func(room int) string { return v.status(i, room) }
 	}
 	v.panes = []*Pane{
-		{Weight: 3, Pages: pages},
+		{Weight: 3, Pages: pages, Hidden: func() bool { return v.ticket != nil }},
 		// The peek panel: what the selected session shows, above the
 		// permission requests it holds. Closed, it leaves the list the width.
-		{Weight: 2, Pages: []*Page{{Title: "Peek", List: v.peek.requests, Above: v.peekAbove}}, Hidden: v.peekHidden},
+		{Weight: 2, Pages: []*Page{{Title: "Peek", List: v.peek.requests, Above: v.peekAbove}}, Hidden: func() bool { return v.peekHidden() || v.ticket != nil }},
+		v.newTicketPane(),
 	}
 	return v
 }
@@ -299,10 +305,12 @@ func (v *ProjectView) outsideOn(page int) []store.OutsideSession {
 	})
 }
 
-// showTab shows the tab at page. On the one that shows it does nothing, but the
-// developer has chosen it: the first tab no longer changes.
+// showTab shows the tab at page, also from a ticket's page. On the one that shows
+// it does nothing more, but the developer has chosen it: the first tab no longer
+// changes.
 func (v *ProjectView) showTab(m *Model, page int) {
 	v.firstTab = false
+	v.closeTicket()
 	if v.onTab(page) {
 		return
 	}
@@ -388,6 +396,7 @@ func (v *ProjectView) ShowProject(name string) {
 		v.selectKey, v.showKey = "", false
 	}
 	v.closePeek()
+	v.closeTicket()
 	v.doneOpen, v.reopening, v.offered = false, true, nil
 	if v.loaded {
 		v.setRows()
@@ -433,6 +442,7 @@ func (v *ProjectView) switchTo(name string) {
 	v.doneOpen, v.reopening, v.offered = false, false, nil
 	v.selectKey, v.showKey = "", false
 	v.closePeek()
+	v.closeTicket()
 	for _, l := range v.lists {
 		l.SetRows(nil)
 		l.Select(0)
@@ -442,13 +452,13 @@ func (v *ProjectView) switchTo(name string) {
 
 // Actions are the view's own: show a tab; dispatch a ticket, or a finished session's
 // ticket again; close a ticket group or the Done line; filter and refresh the
-// backlog; the peek panel's; archive, remove and clean up; attach; link an outside session
+// backlog; the ticket page's; the peek panel's; archive, remove and clean up; attach; link an outside session
 // to a ticket; and b, which jumps to the next blocked session from any view.
 // The dispatch picker's and the link list's come with them, in their own
 // scopes.
 func (v *ProjectView) Actions() []Action {
 	in := []ViewID{Project}
-	actions := append(append(append(v.peekActions(), v.lifecycleActions()...), v.attachActions()...), v.tabActions()...)
+	actions := append(append(append(v.peekActions(), v.lifecycleActions()...), v.attachActions()...), append(v.tabActions(), v.ticketActions()...)...)
 	actions = append(append(actions, v.pickerActions()...), v.linkActions()...)
 	return append(actions,
 		Action{Name: "dispatch", Views: in, Keys: []string{"d"}, Hint: "dispatch", Run: v.dispatch},
@@ -463,14 +473,17 @@ func (v *ProjectView) Actions() []Action {
 // columns (SC-008): on a session's row, clean up when it is Done and has a
 // worktree, the peek panel's answers and attach when they apply to its state;
 // on a ticket group's row, Enter, and dispatch once every session is Stopped
-// or Done; on the Done line, Enter; on a ticket, dispatch; on a tab with
+// or Done; on the Done line, Enter; on a ticket, dispatch and Enter; on a tab with
 // nothing to select, the other tabs. The jump to the next blocked session follows on every row, and then
 // what else applies: diff, dispatch once the session is Stopped or Done, mark
 // done and stop, and archive and remove, which come early once the agent has
 // ended. The other tabs come next, but on a ticket Running comes before the
 // filter, since that is where a dispatched ticket goes. Zoom shows only while
-// the panel is open, since it is refused without it.
+// the panel is open, since it is refused without it. A ticket's page has its own.
 func (v *ProjectView) Hints() []string {
+	if v.ticket != nil {
+		return v.ticketHints()
+	}
 	out := v.peekHints()
 	move := []string{"next-page", "down", "up", "search"}
 	if !v.peekHidden() {
@@ -486,7 +499,7 @@ func (v *ProjectView) Hints() []string {
 		}
 		out = append(append(out, v.tabHints(backlogPage)...), "jump-next-blocked")
 	case ticketRow:
-		out = append(out, "dispatch", "jump-next-blocked", tabs[runningPage].action, "filter", "refresh")
+		out = append(out, "dispatch", "peek", "jump-next-blocked", tabs[runningPage].action, "filter", "refresh")
 		out = append(out, v.tabHints()[1:]...)
 	case groupRow:
 		if r.g.finished() {
@@ -695,10 +708,14 @@ func (v *ProjectView) Show(data any) {
 	}
 }
 
-// Clear closes the peek panel, or else clears an active filter, so Esc
+// Clear closes a ticket's page, or the peek panel, or else clears an active filter, so Esc
 // does that before it goes back. The filter is the Backlog tab's, so on
 // the others Esc leaves it.
 func (v *ProjectView) Clear(m *Model) bool {
+	if v.ticket != nil {
+		v.closeTicket()
+		return true
+	}
 	if v.peek.open {
 		v.closePeek()
 		resetPanes(m, Project)
@@ -735,6 +752,10 @@ func (v *ProjectView) refresh(m *Model) tea.Cmd {
 func (v *ProjectView) openFilter(m *Model) tea.Cmd {
 	if v.notInConfig() {
 		m.Inform(NoBacklogText)
+		return nil
+	}
+	if v.ticket != nil {
+		m.Inform(v.text("The filter narrows the list of tickets: {back} goes back to it"))
 		return nil
 	}
 	if !v.onTab(backlogPage) {
@@ -1012,6 +1033,7 @@ func (v *ProjectView) setRows() {
 	v.setRunning(linked)
 	v.lists[outsidePage].SetRows(v.outsideRows(unlinked))
 	v.lists[backlogPage].SetRows(v.backlogRows())
+	v.followTicket()
 	v.setArchived()
 	if v.selectKey == "" {
 		return
@@ -1241,7 +1263,7 @@ type ticketRow struct {
 	starting bool
 }
 
-func (r ticketRow) Key() string { return fmt.Sprintf("ticket:%s#%d", r.t.Repo, r.t.Number) }
+func (r ticketRow) Key() string { return ticketRowKey(r.t) }
 
 func (r ticketRow) Text() string {
 	if r.starting {

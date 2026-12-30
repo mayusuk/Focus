@@ -77,6 +77,7 @@ func (r *router) settle() {
 	}
 	r.m.msg, r.m.query = message{}, ""
 	r.project.busy, r.project.resuming, r.project.attaching = nil, nil, ""
+	r.project.closeTicket()
 }
 
 // said is the message last shown.

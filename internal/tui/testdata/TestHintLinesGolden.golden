@@ -19,12 +19,13 @@
 80 done                         Enter close Done  b next blocked  2 Outside  3 Backlog  4 Archived  ? help
 80 session:cleaned              Enter peek  b next blocked  D diff  d dispatch  A archive  X remove  ? help
 80 session:done                 c clean up  Enter peek  b next blocked  D diff  d dispatch  A archive  ? help
-80 ticket:acme/api#3            d dispatch  b next blocked  1 Running  f filter backlog  ? help
-80 ticket:acme/web#1            d dispatch  b next blocked  1 Running  f filter backlog  ? help
-80 ticket:acme/api#2            d dispatch  b next blocked  1 Running  f filter backlog  ? help
-80 ticket:acme/web#4            d dispatch  b next blocked  1 Running  f filter backlog  ? help
+80 ticket:acme/api#3            d dispatch  Enter read  b next blocked  1 Running  f filter backlog  ? help
+80 ticket:acme/web#1            d dispatch  Enter read  b next blocked  1 Running  f filter backlog  ? help
+80 ticket:acme/api#2            d dispatch  Enter read  b next blocked  1 Running  f filter backlog  ? help
+80 ticket:acme/web#4            d dispatch  Enter read  b next blocked  1 Running  f filter backlog  ? help
 80 session:old-done             c clean up  Enter peek  A bring back  X remove  b next blocked  D diff  ? help
 80 session:old-stopped          Enter peek  A bring back  X remove  b next blocked  D diff  1 Running  ? help
+80 a ticket's page              d dispatch  ] next  [ previous  Esc back  b next blocked  j down  k up  ? help
 80 picker                       Enter start  j/k field  h/l change  i type  Esc cancel  ? help
 80 picker, on the repos         Enter start  Space choose or drop  h/l move  j/k field  i type  ? help
 80 help                         q close  j/k move  / search  gg/G top/bottom  : command  b next blocked  ? help
@@ -49,12 +50,13 @@
 40 done                         Enter close Done  b next blocked  ? help
 40 session:cleaned              Enter peek  b next blocked  ? help
 40 session:done                 c clean up  Enter peek  ? help
-40 ticket:acme/api#3            d dispatch  b next blocked  ? help
-40 ticket:acme/web#1            d dispatch  b next blocked  ? help
-40 ticket:acme/api#2            d dispatch  b next blocked  ? help
-40 ticket:acme/web#4            d dispatch  b next blocked  ? help
+40 ticket:acme/api#3            d dispatch  Enter read  ? help
+40 ticket:acme/web#1            d dispatch  Enter read  ? help
+40 ticket:acme/api#2            d dispatch  Enter read  ? help
+40 ticket:acme/web#4            d dispatch  Enter read  ? help
 40 session:old-done             c clean up  Enter peek  ? help
 40 session:old-stopped          Enter peek  A bring back  ? help
+40 a ticket's page              d dispatch  ] next  [ previous  ? help
 40 picker                       Enter start  j/k field  ? help
 40 picker, on the repos         Enter start  ? help
 40 help                         q close  j/k move  / search  ? help

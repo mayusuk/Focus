@@ -1,0 +1,24 @@
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Ticket #2  2 of 3 · lines 29–45 of 45                                        │
+│                                                                              │
+│ a link https://example.com/docs, https://example.com/bare and                │
+│ me@example.com.                                                              │
+│                                                                              │
+│ Image: a screenshot https://example.com/shot.png                             │
+│                                                                              │
+│  Name                 │               Count │ 日本語                         │
+│ ──────────────────────┼─────────────────────┼─────────────────────────────── │
+│  rows                 │                  12 │ cell https://example.com/cell  │
+│                                                                              │
+│   func main() {                                                              │
+│       fmt.Println("a & b")                                                   │
+│   }                                                                          │
+│                                                                              │
+│ ────────                                                                     │
+│ More                                                                         │
+│ inside & out                                                                 │
+│                                                                              │
+│ Comments aren't shown here. The agent gets them at dispatch.                 │
+╰──────────────────────────────────────────────────────────────────────────────╯
+d dispatch  ] next  [ previous  Esc back  b next blocked  j down  k up  ? help
+ NORMAL  Projects › api                         Blocked 12 (1 failed) · Review 1
