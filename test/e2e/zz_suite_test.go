@@ -138,6 +138,13 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	u.press("j", "k", "G", "g", "g")
 	u.find("#7 Add the store")
 
+	// t opens the session's ticket, and Esc goes back to the session.
+	u.press("t")
+	u.waitText("Ticket #7")
+	u.waitText("Please add the store.")
+	u.press("esc")
+	u.waitGone("Ticket #7")
+
 	// r replies; the agent pushes and opens a pull request.
 	u.press("r")
 	u.waitText("reply to #7:")
