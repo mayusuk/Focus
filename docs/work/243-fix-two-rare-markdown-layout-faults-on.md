@@ -3,7 +3,7 @@
 **Issue:** [#243](https://github.com/mayusuk/Focus/issues/243) (bug)
 **Branch:** `issue/243-fix-two-rare-markdown-layout-faults-on`
 **Base:** `origin/main @ 5263bcb` (checked before branching)
-**Status:** In progress
+**Status:** Done
 
 ## Summary
 
@@ -54,4 +54,14 @@ Found by comparing thousands of generated descriptions with what D3 and D12 prom
 
 ## Outcome
 
-_Filled in before shipping._
+Done as planned, in `internal/tui/markdown_source.go`. The tests are in `internal/tui/markdown_test.go`: more cases in `TestMarkdownWideTables` and `TestMarkdownHTMLLinks`, and `TestMarkdownTableRoom`, which draws a table in 18 kinds of container at every width from 30 to 120 columns. Both of the issue's scenarios are among the cases, and each of the three tests failed before its fix.
+
+The comparison went further than the issue in one respect that matters: a table's header could be cut, with its text lost, in a task, a definition, or some lists.
+
+The generated run is not a test here, since `TestMarkdownTableRoom` and the loops of `TestMarkdownWideTables` cover what it found, and always try the same. Its last run, of two minutes in all, tried 11,601 descriptions with a table, of which 2,391 show it as written, and none broke D12. An earlier form of the comparison found 266 faults in 2,921 with the code before this change. It also tried 137,078 with HTML links: no text ran on from an address. In 56, made of random unpaired `*` right after a link, the space before the marks changes which of them count as emphasis, so that a stray `*` shows or not. It did so before too, and it is left as it is.
+
+After an HTML link, the code looks at the next 300 bytes rather than 1000, since reading tags properly takes longer: 65 kB of empty links took half a second, and now take 0.2 s.
+
+Not changed: text also runs on from the address of a link or image written in Markdown, as in `[a](/a)b`, which shows as `a /ab`. #229's D3 asks for the space after a link written in HTML only.
+
+The whole `scripts/check.sh` passed, with the integration tests, on its second run. The first failed only in `TestQuestionsNotifyWithFocusClosed`, which is flaky under load (#244).
