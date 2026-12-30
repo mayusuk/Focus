@@ -166,7 +166,7 @@ func tagAt(s string) (name string, size int) {
 // something, or marks such as a full stop that end the sentence or a part of it. A
 // mark with more right after it, as in .com or ![an image](/a), ends nothing.
 func gapBefore[T string | []byte](s T) string {
-	near := string(s[:min(len(s), 1000)]) // so that thousands of tags take no time
+	near := string(s[:min(len(s), 300)]) // so that thousands of tags take no time
 	marked := false
 	for near != "" {
 		r, size := utf8.DecodeRuneInString(near)
