@@ -28,7 +28,7 @@ In the Running tab, Done sessions and Done ticket groups are behind one line, `â
 
 - [x] The Done line, with its keys, hints, panel and advice, and the tests.
 - [x] Snapshots.
-- [ ] End-to-end tests.
+- [x] End-to-end tests.
 - [ ] `README.md`, the release checks, and the notes on earlier plans.
 
 ## Acceptance criteria
