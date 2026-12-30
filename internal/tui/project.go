@@ -458,7 +458,7 @@ func (v *ProjectView) switchTo(name string) {
 // scopes.
 func (v *ProjectView) Actions() []Action {
 	in := []ViewID{Project}
-	actions := append(append(append(v.peekActions(), v.lifecycleActions()...), v.attachActions()...), append(v.tabActions(), v.ticketActions()...)...)
+	actions := slices.Concat(v.peekActions(), v.lifecycleActions(), v.attachActions(), v.tabActions(), v.ticketActions())
 	actions = append(append(actions, v.pickerActions()...), v.linkActions()...)
 	return append(actions,
 		Action{Name: "dispatch", Views: in, Keys: []string{"d"}, Hint: "dispatch", Run: v.dispatch},
@@ -708,7 +708,8 @@ func (v *ProjectView) Show(data any) {
 	}
 }
 
-// Clear closes a ticket's page, or the peek panel, or else clears an active filter, so Esc
+// Clear closes a ticket's page, or the peek panel, or else clears an active
+// filter, so Esc
 // does that before it goes back. The filter is the Backlog tab's, so on
 // the others Esc leaves it.
 func (v *ProjectView) Clear(m *Model) bool {

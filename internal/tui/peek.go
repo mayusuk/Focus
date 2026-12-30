@@ -328,10 +328,9 @@ func (v *ProjectView) enter(m *Model) tea.Cmd {
 
 // enterHint is Enter's hint on the row selected.
 func (v *ProjectView) enterHint() string {
-	if r, _ := v.shown().Selected(); r != nil {
-		if _, ok := r.(ticketRow); ok {
-			return "read"
-		}
+	row, _ := v.shown().Selected()
+	if _, ok := row.(ticketRow); ok {
+		return "read"
 	}
 	if d, ok := v.selectedDone(); ok {
 		if d.open {
