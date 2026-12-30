@@ -25,8 +25,8 @@ Two tests fail now and then for reasons that have nothing to do with the change 
 
 ## Steps
 
-- [ ] Reproduce both failures.
-- [ ] Start the programs of the notification test once before anything is timed.
+- [x] Reproduce both failures.
+- [x] Start the programs of the notification test once before anything is timed.
 - [ ] Don't write empty input to the fake agent.
 - [ ] Break what each test checks, and run both repeatedly on a busy machine.
 
