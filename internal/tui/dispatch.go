@@ -134,8 +134,7 @@ func (v *ProjectView) configProject() (config.Project, error) {
 }
 
 // dispatch is d: on a backlog ticket, or its page, it opens the picker (US1.1);
-// on a
-// Stopped or Done session's row, or a ticket group's, it dispatches the
+// on a Stopped or Done session's row, or a ticket group's, it dispatches the
 // ticket again, after the warning (US1.5).
 func (v *ProjectView) dispatch(m *Model) tea.Cmd {
 	if v.ticket != nil {
@@ -324,8 +323,7 @@ func backlogIndex(tickets []store.Ticket, t dispatchTicket) int {
 }
 
 // startDispatch closes the picker, and a ticket's page, and dispatches off the UI
-// goroutine. The
-// ticket's row shows Starting… until every session it made shows.
+// goroutine. The ticket's row shows Starting… until every session it made shows.
 func (v *ProjectView) startDispatch(m *Model, req core.DispatchRequest, t dispatchTicket) tea.Cmd {
 	m.CloseOverlay()
 	v.picker = nil
