@@ -290,8 +290,11 @@ func (v *ProjectView) ticketFields(width int) []string {
 	return lines
 }
 
-// field is a ticket's field on one line, safe to draw.
-func field(s string) string { return oneLine(strings.ToValidUTF8(s, "\ufffd")) }
+// field is a ticket's field on one line, safe to draw. What stands for an
+// ampersand in a description shows as it does there.
+func field(s string) string {
+	return oneLine(strings.ReplaceAll(strings.ToValidUTF8(s, "\ufffd"), string(ampersand), "\ufffd"))
+}
 
 // paint draws each of lines in style.
 func paint(style lipgloss.Style, lines []string) []string {

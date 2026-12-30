@@ -415,14 +415,19 @@ func TestTicketFieldsAreSafe(t *testing.T) {
 		"assignee":    func(k *store.Ticket, s string) { k.Assignees = []string{s, "dev1"} },
 		"description": func(k *store.Ticket, s string) { k.Body = s + "\n\n[" + s + "](http://a.example/" + s + ")" },
 	}
-	for field, set := range fields {
+	r, _ := ticketRouter(t, "x")
+	for name, set := range fields {
 		for what, bad := range hostile {
-			r, _ := ticketRouter(t, "x")
-			k := store.Ticket{Repo: "acme/api", Number: 2, Title: "Title"}
-			set(&k, bad)
+			// Its number isn't in the list, whose own ticket would show instead.
+			k := store.Ticket{Repo: "acme/api", Number: 99, Title: "Title"}
+			set(&k, "seen"+bad)
 			r.project.openTicket(k)
 			for _, width := range []int{76, 30} {
-				checkSafe(t, what+" in the "+field, r.project.ticketContent(width, 40))
+				out := r.project.ticketContent(width, 60)
+				checkSafe(t, what+" in the "+name, out)
+				if !strings.Contains(ansi.Strip(out), "seen") {
+					t.Errorf("%s in the %s: the field doesn't show:\n%q", what, name, out)
+				}
 			}
 		}
 	}
