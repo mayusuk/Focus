@@ -464,6 +464,7 @@ func TestMarkdownHTMLLinks(t *testing.T) {
 		"<a href='/one'>1</a>.com, <a href='/two'>2</a>.<b>x</b>":                                                "1 /one .com, 2 /two .x",
 		"**<a href='/one'>1</a>.** <a href='/two'>2</a>?! (<a href='/three'>3</a>).":                             "1 /one. 2 /two?! (3 /three).",
 		"<a href='/one'>1</a><!-- > --><b title='>'>x</b>":                                                       "1 /one x",
+		"<a href='/one'>1</a><!--" + strings.Repeat("x", 293) + "-->![b](/b)":                                    "1 /one Image: b /b",
 		"<a href='/one'>1</a>.<br>x <a href='/two'>2</a><!-- x":                                                  "1 /one.\nx 2 /two <!-- x",
 		"<a href='/one'>1</a>**bold**":                                                                           "1 /one bold",
 		"<a href='/one'>1</a>`code` ~~x~~":                                                                       "1 /one code x",

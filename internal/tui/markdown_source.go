@@ -161,12 +161,16 @@ func tagAt(s string) (name string, size int) {
 	return string(tag), size
 }
 
+// gapLook is how many bytes gapBefore looks at, so that thousands of tags take no
+// time.
+const gapLook = 300
+
 // gapBefore is the space that keeps an address apart from s, the source after
 // it, by what of s shows. None is needed before white space, a mark that closes
 // something, or marks such as a full stop that end the sentence or a part of it. A
 // mark with more right after it, as in .com or ![an image](/a), ends nothing.
 func gapBefore[T string | []byte](s T) string {
-	near := string(s[:min(len(s), 300)]) // so that thousands of tags take no time
+	near := string(s[:min(len(s), gapLook)])
 	marked := false
 	for near != "" {
 		r, size := utf8.DecodeRuneInString(near)
@@ -188,6 +192,9 @@ func gapBefore[T string | []byte](s T) string {
 			return " "
 		}
 		near = near[size:]
+	}
+	if len(s) > gapLook {
+		return " " // What follows isn't known.
 	}
 	return ""
 }
