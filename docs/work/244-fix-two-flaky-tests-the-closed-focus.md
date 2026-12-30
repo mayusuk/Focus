@@ -11,7 +11,7 @@ Three tests fail now and then for reasons that have nothing to do with the chang
 
 ## Context
 
-- SC-002 and FR-039: a session that waits on the developer shows as Blocked, and is notified about, within 10 seconds. The notification test checks this with the built binary.
+- SC-002 gives a session 10 seconds to show as Blocked once it waits on the developer. FR-039 and US9.1 require the notification, but give it no time. The notification test checks both with the built binary, and applies SC-002's 10 seconds to both (`stateDeadline`).
 - macOS checks a new executable the first time it runs. Six new two-line scripts took 0.8 to 2.2 s to start the first time, and 11 to 45 ms after that.
 - `internal/notify` stops `terminal-notifier` 1.6 s into its 2 s limit, and a post that failed is not sent again. So when the stub's first start takes longer, no notification comes, whatever the test waits. All nine failures whose logs were kept, the last from this issue's first baseline run, have `terminal-notifier did not finish within 2s` in `focus.log`.
 - The same test is the first in its package to start the `focus` and `fakeagent` binaries that `TestMain` builds. Their first starts count towards the 10 s of its first step, which took 1.8 to 4 s in those runs. It has not failed there, but it does depend on it.
@@ -77,3 +77,5 @@ Each test still fails when what it checks is broken, tried one at a time and not
 The first baseline run failed, only in `TestQuestionsNotifyWithFocusClosed/claude/pipes`, the failure this issue is about. The branch was created after a second full baseline run passed.
 
 The whole `scripts/check.sh`, with the integration tests, passed on its first run with the fixes.
+
+Review round 1: R1 corrected the Context, which credited the test's 10-second limit on the notification to FR-039. Nothing was pushed back on.
