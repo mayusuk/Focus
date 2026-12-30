@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/mayusuk/focus/internal/rules"
@@ -48,7 +49,9 @@ func (w *mergeWatch) read(sessions []store.Session) {
 
 // announceMerged names the sessions that merges made Done, all in one
 // message. It waits while the developer types, and while another message
-// shows. The key comes early, since a narrow status line cuts the end off.
+// shows. The key comes early, since a narrow status line cuts the end off, and
+// then where it works: on the session's row, unless that is selected. In the
+// open project the sessions come out from behind the Done line.
 func (m *Model) announceMerged() {
 	ss := m.merged.waiting
 	if len(ss) == 0 || m.mode != Normal || m.msg.text != "" {
@@ -63,9 +66,21 @@ func (m *Model) announceMerged() {
 		}
 	}
 	key := m.keys().Tight(Project, "clean-up")
-	if len(ss) == 1 {
-		m.Inform(fmt.Sprintf("%s Done: %s cleans up. Its pull request merged", names[0], key))
-		return
+	text, why := fmt.Sprintf("%s Done: %s on its row cleans up", names[0], key), "Its pull request merged"
+	if len(ss) > 1 {
+		text = fmt.Sprintf("%d Done: %s on each row cleans up: %s", len(ss), key, strings.Join(names, ", "))
+		why = "Their pull requests merged"
 	}
-	m.Inform(fmt.Sprintf("%d Done: %s cleans up each: %s. Their pull requests merged", len(ss), key, strings.Join(names, ", ")))
+	if v, ok := m.views[Project].(*ProjectView); ok && slices.Contains(m.stack, Project) {
+		here := slices.DeleteFunc(slices.Clone(ss), func(s store.Session) bool { return s.Project != v.Project() })
+		v.offer(here)
+		switch r, _ := v.selectedSession(); {
+		case m.Current().ID() != Project || len(here) == 0:
+		case len(ss) == 1 && r.sd.session.ID == ss[0].ID:
+			text = fmt.Sprintf("%s Done: %s cleans up", names[0], key)
+		default:
+			text = v.there(runningPage, text)
+		}
+	}
+	m.Inform(text + ". " + why)
 }

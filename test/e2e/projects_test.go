@@ -84,7 +84,7 @@ func TestTwoProjectsOneAcrossTwoRepos(t *testing.T) {
 	w.merge("api", 7, 31)
 	w.merge("web", 7, 41)
 	u.waitFor(core.PRsEvery+waitDeadline, "offering the cleanup of a merged session", func() bool {
-		return strings.Contains(u.status(), "Done: c cleans up")
+		return strings.Contains(u.status(), "Done: c ")
 	})
 	// A poll between the two merges sees only api's; the next one sees web's.
 	u.waitGroup(core.PRsEvery+waitDeadline, ticket, "Done", "api Done", "web Done")

@@ -213,13 +213,15 @@ func TestDoneLineOpensForASession(t *testing.T) {
 
 // TestSelectedBecomesDone: the selected session, ticket group, or what is left
 // of a group stays selected and in sight when it becomes Done. Another one that
-// does goes behind the line.
+// does goes behind the line, which stays closed when there is no cleanup to offer.
 func TestSelectedBecomesDone(t *testing.T) {
 	group := func() []seeded {
 		out := doneGroup("g", 60)
 		out[1].status = isWorking
 		return out
 	}
+	bare := everyState[6]
+	bare.cleaned = true
 	archive := func(t *testing.T, st *store.Store, id string) {
 		if _, err := st.UpdateSession(ctx, id, func(s *store.Session) error { s.Archived = true; return nil }); err != nil {
 			t.Fatal(err)
@@ -235,7 +237,7 @@ func TestSelectedBecomesDone(t *testing.T) {
 	}{
 		{"the session", []seeded{everyState[6], everyState[7]}, "session:working",
 			func(t *testing.T, st *store.Store) { merge(t, st, "working") }, "session:working", true},
-		{"another session", []seeded{everyState[6], everyState[7]}, "session:stopped",
+		{"another session, with no cleanup to offer", []seeded{bare, everyState[7]}, "session:stopped",
 			func(t *testing.T, st *store.Store) { merge(t, st, "working") }, "session:stopped", false},
 		{"the group", group(), "group:g",
 			func(t *testing.T, st *store.Store) { merge(t, st, "g-web") }, "group:g", true},
@@ -505,4 +507,134 @@ func TestDoneLineNotInConfig(t *testing.T) {
 	if r.doneLine() != "✓ Done (1)" || slices.Contains(r.project.Hints(), "dispatch") {
 		t.Errorf("the line is %q, with the hints %v", r.doneLine(), r.project.Hints())
 	}
+}
+
+// TestCleanupOfferOpensTheLine: when Focus offers the cleanup of a session that a
+// merge made Done, the line opens in the open project, once, and neither the
+// selection nor the tab moves. The message says where the key works (work plan
+// D9).
+func TestCleanupOfferOpensTheLine(t *testing.T) {
+	start := func(t *testing.T) (*router, *store.Store) {
+		r, st := doneRouter(t, done("a", 50), everyState[5], everyState[6], everyState[7])
+		r.on("session:stopped")
+		return r, st
+	}
+	for _, tc := range []struct {
+		name  string
+		ids   []string
+		on    string
+		tab   int
+		says  string
+		count string
+	}{
+		{"one", []string{"working"}, "session:stopped", runningPage,
+			"#19 Done: c on its row cleans up. Its pull request merged", "✓ Done (2)"},
+		{"the selected one", []string{"working"}, "session:working", runningPage,
+			"#19 Done: c cleans up. Its pull request merged", "✓ Done (2)"},
+		{"several", []string{"review", "working"}, "session:stopped", runningPage,
+			"2 Done: c on each row cleans up: #18, #19. Their pull requests merged", "✓ Done (3)"},
+		{"several, one selected", []string{"review", "working"}, "session:working", runningPage,
+			"2 Done: c on each row cleans up: #18, #19. Their pull requests merged", "✓ Done (3)"},
+		{"with the line selected", []string{"working"}, doneKey, runningPage,
+			"#19 Done: c on its row cleans up. Its pull request merged", "✓ Done (2)"},
+		{"on another tab", []string{"working"}, "session:stopped", backlogPage,
+			"#19 Done: c on its row cleans up, on the Running tab: 1 goes there. Its pull request merged", "✓ Done (2)"},
+		{"several, on another tab", []string{"review", "working"}, "session:stopped", outsidePage,
+			"2 Done: c on each row cleans up: #18, #19, on the Running tab: 1 goes there. Their pull requests merged", "✓ Done (3)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, st := start(t)
+			r.on(tc.on)
+			r.press(tabs[tc.tab].key)
+			row := r.selectedKey()
+			merge(t, st, tc.ids...)
+			r.load()
+			said := r.said()
+			for _, id := range tc.ids {
+				if s, err := st.GetSession(ctx, id); err != nil || !strings.Contains(said, fmt.Sprint("#", s.TicketNumber)) {
+					t.Errorf("%q doesn't name %s (%v)", said, id, err)
+				}
+				if _, _, ok := rowOf(r.project, "session:"+id); !ok {
+					t.Errorf("%s has no row", id)
+				}
+			}
+			// The store's order isn't the message's concern.
+			if said != tc.says && said != strings.Replace(tc.says, "#18, #19", "#19, #18", 1) {
+				t.Errorf("Focus says %q, want %q", said, tc.says)
+			}
+			r.wantPage("after the offer", tc.tab)
+			r.wantDone("after the offer", row, true)
+			if got := r.doneLine(); got != tc.count {
+				t.Errorf("the line is %q, want %q", got, tc.count)
+			}
+			r.press("1")
+			r.wantDone("back on Running", tc.on, true)
+
+			// Closed by the developer, it stays closed.
+			r.project.setDoneOpen(false)
+			r.load()
+			if r.project.doneOpen {
+				t.Error("the line opened again by itself")
+			}
+		})
+	}
+
+	t.Run("while another message shows", func(t *testing.T) {
+		r, st := start(t)
+		r.m.Inform("Something else")
+		merge(t, st, "working")
+		r.load()
+		r.wantDone("before the offer", "session:stopped", false)
+		r.m.msg = message{}
+		r.m.announceMerged()
+		r.wantDone("after the offer", "session:stopped", true)
+	})
+	t.Run("in the Diff view", func(t *testing.T) {
+		r, st := start(t)
+		r.m.Open(Diff)
+		r.load()
+		merge(t, st, "working")
+		r.load()
+		if s := r.said(); s != "api #19 Done: c on its row cleans up. Its pull request merged" {
+			t.Errorf("Focus says %q", s)
+		}
+		r.m.Back()
+		r.load()
+		r.wantDone("back from Diff", "session:stopped", true)
+	})
+	t.Run("in the Projects view", func(t *testing.T) {
+		r, st := start(t)
+		r.m.GoTo(Projects)
+		r.load()
+		merge(t, st, "working")
+		r.load()
+		if s := r.said(); s != "api #19 Done: c on its row cleans up. Its pull request merged" {
+			t.Errorf("Focus says %q", s)
+		}
+		r.firstOpen("api")
+		r.load()
+		r.wantDone("opened after the offer", "session:stopped", false)
+	})
+	t.Run("in another project", func(t *testing.T) {
+		r, _ := start(t)
+		r.m.merged.waiting = []store.Session{{ID: "docs", Project: "docs", TicketNumber: 70}}
+		r.m.announceMerged()
+		r.wantDone("another project's offer", "session:stopped", false)
+		if s := r.said(); s != "docs #70 Done: c on its row cleans up. Its pull request merged" {
+			t.Errorf("Focus says %q", s)
+		}
+	})
+	t.Run("a group that isn't Done", func(t *testing.T) {
+		group := doneGroup("g", 60)
+		group[0].status, group[1].status = isWorking, isWorking
+		r, st := doneRouter(t, append(group, done("a", 50), everyState[7])...)
+		r.on("session:stopped")
+		merge(t, st, "g-api")
+		r.load()
+		r.wantDone("one of the group's sessions", "session:stopped", false)
+		r.m.msg = message{}
+		merge(t, st, "g-web")
+		r.load()
+		r.wantDone("the last of them", "session:stopped", true)
+	})
 }

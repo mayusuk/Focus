@@ -507,8 +507,8 @@ func TestMessagesAt80Columns(t *testing.T) {
 		show func(m *Model)
 		want string
 	}{
-		"a merge":    {merged(18), "#18 Done: c cleans up"},
-		"two merges": {merged(18, 19), "2 Done: c cleans up"},
+		"a merge":    {merged(18), "#18 Done: c on its row"},
+		"two merges": {merged(18, 19), "2 Done: c on each row"},
 		"uncommitted": {func(m *Model) { m.Inform(removal{name: "#20"}.uncommitted(m.keys(), kept)) },
 			"Kept #20: A archives"},
 		"uncommitted, clean up": {func(m *Model) { m.Inform(removal{name: "#20", clean: true}.uncommitted(m.keys(), kept)) },
@@ -801,7 +801,7 @@ func TestMergeWaitsForTyping(t *testing.T) {
 		}
 	})
 	p.keys("esc")
-	waitMessage(p, "2 Done: c cleans up each: ")
+	waitMessage(p, "2 Done: c on each row cleans up: ")
 	p.look(func(m *Model) {
 		msg, _ := m.Message()
 		if !strings.Contains(msg, "#18") || !strings.Contains(msg, "#19") || !strings.HasSuffix(msg, "Their pull requests merged") {
@@ -850,7 +850,7 @@ func TestMergeInAnotherProject(t *testing.T) {
 	m := newModel(t, Options{Views: []View{NewProjectView(ProjectOptions{})}})
 	m.merged.waiting = []store.Session{{ID: "a", Project: "web", TicketNumber: 7}}
 	m.announceMerged()
-	if msg, _ := m.Message(); !strings.HasPrefix(msg, "web #7 Done: c ") {
+	if msg, _ := m.Message(); msg != "web #7 Done: c on its row cleans up. Its pull request merged" {
 		t.Errorf("the message is %q", msg)
 	}
 }

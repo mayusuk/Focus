@@ -46,13 +46,14 @@ In the Running tab, Done sessions and Done ticket groups are behind one line, `â
 ## Decisions
 
 - **D1** [gap] FR-049, plan D8: The line takes the place of the heading `Done (n)`, and stays above its sessions while it is open. They aren't indented. Why: a heading and a line would say the same thing twice.
-- **D2** [ambiguity] FR-049: When the selected session becomes Done, the line opens and stays open until the developer closes it. The same goes for a ticket group, and for the one session left of a group. Why: it has to stay visible, and a line that closes by itself would hide it later.
+- **D2** [ambiguity] FR-049: When the selected session becomes Done, the line opens and stays open until the developer closes it. The same goes for a ticket group, and for the one session left of a group. Why: it has to stay visible, and a line that closes by itself would hide it later. A session that isn't selected goes behind the line when it becomes Done, and the line stays as it was, unless Focus offers its cleanup (D9).
 - **D3** [ambiguity] FR-049, plan D3 and D8: Opening the project again closes the line, and a selected Done session gives way to the line. That includes a session that became Done while the Projects view showed. Going back from Diff, Help, an attach or the editor keeps the line as it was, and so does `b` or a notification that comes back to the same project. This replaces #227's D5 for a selected Done session. Why: D8 says that the line starts folded, and "the project is opened" has D3's sense.
 - **D4** [gap] FR-049: `h` closes the line too, from the line, from a Done session, and from a closed Done ticket group, and selects the line. Why: `h` closes a ticket group from its sessions, and otherwise the developer would have to go back up to the line.
 - **D5** [ambiguity] FR-049, plan D11: `n tickets still open` counts tickets, so two Done groups on one ticket count once. A Done session on its own doesn't count, and the open line leaves the text out. Why: the issue asks how many tickets there are, and only a group's pull requests leave the ticket open.
 - **D6** [gap] FR-017, FR-049: With the panel open, the line shows its text and the key that opens it. Why: the panel follows the selection, as on a ticket group's row.
-- **D8** [gap] FR-047, FR-049: When the last row above the closed line is archived or removed, the selection goes to the line, not to the session before. Why: the line is the neighbouring row, and opening it is one key.
 - **D7** [gap] FR-049: Opening the line scrolls the list, as far as the line can stay in sight, so that its sessions show. Why: the line is the last row, so in a long list they would open below the edge, and Enter would seem to do nothing.
+- **D8** [gap] FR-047, FR-049: When the last row above the closed line is archived or removed, the selection goes to the line, not to the session before. Why: the line is the neighbouring row, and opening it is one key.
+- **D9** [gap] FR-049: When the status line offers the cleanup of sessions that merges made Done, the Done line opens in the open project, and the selection and the tab stay. It opens once per offer, also when the offer shows over Diff; from the Projects view opening the project still closes it (D3). A session of a group that isn't Done yet opens nothing, since it is in the group's row. The message keeps its key first and then says where it works: `#19 Done: c on its row cleans up`, or `2 Done: c on each row cleans up: #18, #19`, with `on the Running tab: 1 goes there` on another tab. Only for a selected session does it say `c cleans up` alone. Why: `c` works on the selected session, whose row the closed line would hide, and moving the selection would take the developer's place away.
 
 ## Verification
 
@@ -61,7 +62,6 @@ The whole `scripts/check.sh`, without `--unit`, as the issue asks.
 ## Risks and open questions
 
 - Tests that select a Done session on Running now have to open the line first.
-- A merge makes a session Done while another is selected. The message names it and `c`, but its row may be behind the closed line, which the developer opens first.
 
 ## Outcome
 

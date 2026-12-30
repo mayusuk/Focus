@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/mayusuk/focus/internal/rules"
+	"github.com/mayusuk/focus/internal/store"
 )
 
 // The Done line (spec.md, FR-049; docs/plans/2026-12-29-project-tabs-and-ticket-details.md,
@@ -110,7 +111,7 @@ func (v *ProjectView) setRunning(linked []listEntry) {
 			below = append(below, v.rowsOf(e, cols)...)
 		}
 		selected := had && relatedRow(rows, was) < 0 && relatedRow(below, was) >= 0
-		if slices.ContainsFunc(below, v.wanted) || selected && !under && !v.reopening {
+		if v.takeOffered(entries) || slices.ContainsFunc(below, v.wanted) || selected && !under && !v.reopening {
 			v.doneOpen = true
 		}
 		shut = selected && !v.doneOpen
@@ -126,6 +127,42 @@ func (v *ProjectView) setRunning(linked []listEntry) {
 	} else if i := relatedRow(rows, was); had && i >= 0 {
 		l.Select(i)
 	}
+}
+
+// offer brings sessions, whose cleanup Focus offers now, out from behind the Done
+// line. The selection and the tab stay. While another view shows, the sessions
+// may not be Done here yet: then the line opens once they are read.
+func (v *ProjectView) offer(sessions []store.Session) {
+	if len(sessions) == 0 {
+		return
+	}
+	if v.offered == nil {
+		v.offered = map[string]bool{}
+	}
+	for _, s := range sessions {
+		v.offered[s.ID] = true
+	}
+	v.setRows()
+}
+
+// takeOffered reports whether an offered session is behind the Done line, and
+// forgets each that is Done, so that the developer can close the line again. A
+// Done session of a ticket group that isn't Done is in the group's row.
+func (v *ProjectView) takeOffered(entries []listEntry) bool {
+	found := false
+	for _, e := range entries {
+		sessions := []sessionData{e.session}
+		if e.group != nil {
+			sessions = e.group.sessions
+		}
+		for _, sd := range sessions {
+			if id := sd.session.ID; v.offered[id] && statusOf(sd.session).State == rules.Done {
+				delete(v.offered, id)
+				found = found || e.place() == groupDone
+			}
+		}
+	}
+	return found
 }
 
 // underDone reports whether Running's selection is below the Done line.

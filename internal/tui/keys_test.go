@@ -703,7 +703,7 @@ func TestLongKeysAt80Columns(t *testing.T) {
 	kept := core.Removal{HasWorktree: true, Work: workspace.RemovalCheck{Uncommitted: []string{"a", "b", "c"}}}
 	for key, want := range map[string][3]string{
 		"ctrl+shift+up":     {"#18 Done: Ctrl-Shift-↑", "2 Done: Ctrl-Shift-↑", "Kept #20: Ctrl-Shift-↑"},
-		"ctrl+shift+pgdown": {"#18 Done: :clean-up cl", "2 Done: :clean-up", "Kept #20: :archive arc"},
+		"ctrl+shift+pgdown": {"#18 Done: :clean-up on", "2 Done: :clean-up", "Kept #20: :archive arc"},
 	} {
 		// Each action gets the key in its turn: two can't share it.
 		only := func(name string) *router {

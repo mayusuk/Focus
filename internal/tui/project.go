@@ -158,6 +158,9 @@ type ProjectView struct {
 	// when the Projects view opens the project until the read made on opening it
 	// is back: until then the line stays closed when the selected session is Done.
 	doneOpen, reopening bool
+	// offered are the sessions whose cleanup was offered here, by ID, until the
+	// view has them as Done.
+	offered map[string]bool
 
 	// linker is the open list of tickets to link an outside session to, and gone
 	// what became of the outside session that was selected, for Shown to say.
@@ -385,7 +388,7 @@ func (v *ProjectView) ShowProject(name string) {
 		v.selectKey, v.showKey = "", false
 	}
 	v.closePeek()
-	v.doneOpen, v.reopening = false, true
+	v.doneOpen, v.reopening, v.offered = false, true, nil
 	if v.loaded {
 		v.setRows()
 	}
@@ -427,7 +430,7 @@ func (v *ProjectView) switchTo(name string) {
 	}
 	v.data, v.loaded, v.filter, v.choosing = projectData{}, false, backlogFilter{}, false
 	v.openGroups, v.gone = nil, ""
-	v.doneOpen, v.reopening = false, false
+	v.doneOpen, v.reopening, v.offered = false, false, nil
 	v.selectKey, v.showKey = "", false
 	v.closePeek()
 	for _, l := range v.lists {

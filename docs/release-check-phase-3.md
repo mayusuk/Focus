@@ -143,7 +143,7 @@ Codex installed with npm runs as a `node` process that starts another; kill the 
 2. One row shows C, with `focus-api` and `focus-web` and their own states on its second line. Enter opens it to its two sessions, and `h` closes it.
 3. Let both finish. Answer their questions and permissions with `b`, `r` and `y` as they come. If one stops before its pull request, reply "Push the branch and open the draft PR now." The row shows **Ready for review** only once both have one.
 4. On GitHub, open issue C: its timeline mentions **both pull requests**. Neither pull request lists C under "Development", as one that would close it does. Both bodies say `Part of <you>/focus-api#<C>` (`Part of #<C>` will do in `focus-api`).
-5. Mark the `focus-api` pull request ready and **squash and merge** it. GitHub deletes its branch. **C is still open.** Within about 30 seconds the status line says that session is Done and that `c` cleans it up.
+5. Mark the `focus-api` pull request ready and **squash and merge** it. GitHub deletes its branch. **C is still open.** Within about 30 seconds the status line says that session is Done and that `c` on its row cleans it up, or only that `c` cleans up while the session is selected.
 6. Squash and merge the other one. The row shows **Done**, and C is still open. A line under the closed row says that C is still open and no pull request closes it. The row is below the line `✓ Done (n)`, which Enter opens; closed, that line says `1 ticket still open`.
 7. Open the row, and press `c` on each session. Each asks once, and says nothing about commits that are on no remote. Answer `y`: "Cleaned up #\<C\> in …", and the session stays in the list as Done. Check that the worktrees and local branches are gone:
 
@@ -160,7 +160,7 @@ Codex installed with npm runs as a `node` process that starts another; kill the 
 1. Select D, an issue of `focus-api`, and press `d`. Press `j` twice, then `l` and Space to choose `focus-web`, then `h` and Space to drop `focus-api`. The footer names `focus-web` alone. Press Enter.
 2. Let it open its pull request, in `focus-web`. Its body says `Fixes <you>/focus-api#<D>`.
 3. Squash and merge it. **D in `focus-api` closes**, and no issue of `focus-web` does.
-4. When Focus says it is Done, select it, below the line `✓ Done (n)`, press `c` and answer `y`. Again there is one question.
+4. When Focus says it is Done, select it, below the line `✓ Done (n)`, which has opened, press `c` and answer `y`. Again there is one question.
 
 ## 5. Remove and archive (US13.2 to US13.6)
 
