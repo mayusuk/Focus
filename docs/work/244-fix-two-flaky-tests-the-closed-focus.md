@@ -3,19 +3,19 @@
 **Issue:** [#244](https://github.com/mayusuk/Focus/issues/244) (bug)
 **Branch:** `issue/244-fix-two-flaky-tests-the-closed-focus`
 **Base:** `origin/main @ 5263bcb` (checked before branching)
-**Status:** In progress
+**Status:** Done
 
 ## Summary
 
-Two tests fail now and then for reasons that have nothing to do with the change being tested. `TestQuestionsNotifyWithFocusClosed` timed the first start of programs it had just written, and `TestMalformedScriptFailsWithLine` wrote to a process that may have exited. Only test code changes.
+Three tests fail now and then for reasons that have nothing to do with the change being tested. `TestQuestionsNotifyWithFocusClosed` timed the first start of programs it had just written, and `TestMalformedScriptFailsWithLine` and `TestCodexCrash` wrote to a process that may have exited. Only test code changes.
 
 ## Context
 
 - SC-002 and FR-039: a session that waits on the developer shows as Blocked, and is notified about, within 10 seconds. The notification test checks this with the built binary.
 - macOS checks a new executable the first time it runs. Six new two-line scripts took 0.8 to 2.2 s to start the first time, and 11 to 45 ms after that.
-- `internal/notify` stops `terminal-notifier` 1.6 s into its 2 s limit, and a post that failed is not sent again. So when the stub's first start takes longer, no notification comes, whatever the test waits. All the failures kept from #226 to #229, and the first baseline run of this issue, have `terminal-notifier did not finish within 2s` in `focus.log`.
+- `internal/notify` stops `terminal-notifier` 1.6 s into its 2 s limit, and a post that failed is not sent again. So when the stub's first start takes longer, no notification comes, whatever the test waits. All nine failures whose logs were kept, the last from this issue's first baseline run, have `terminal-notifier did not finish within 2s` in `focus.log`.
 - The same test is the first in its package to start the `focus` and `fakeagent` binaries that `TestMain` builds. Their first starts count towards the 10 s of its first step, which took 1.8 to 4 s in those runs. It has not failed there, but it does depend on it.
-- `fixture.run` writes its input even when it is empty. The fake agent exits at once on a malformed script, and macOS refuses even an empty write to a pipe that nobody reads (`broken pipe`), so the test fails if the agent is faster.
+- `fixture.run` writes its input even when it is empty. The fake agent exits at once on a malformed script, and macOS refuses even an empty write to a pipe that nobody reads (`broken pipe`), so the test fails if the agent is faster. `TestCodexCrash`, which failed once in the baseline run of #230, has the same cause: its agent crashes by itself, and the test calls `run` without input too. The issue doesn't name it; the same fix covers it.
 
 ## Approach
 
@@ -28,7 +28,7 @@ Two tests fail now and then for reasons that have nothing to do with the change 
 - [x] Reproduce both failures.
 - [x] Start the programs of the notification test once before anything is timed.
 - [x] Don't write empty input to the fake agent.
-- [ ] Break what each test checks, and run both repeatedly on a busy machine.
+- [x] Break what each test checks, and run them repeatedly on a busy machine.
 
 ## Acceptance criteria
 
@@ -52,4 +52,26 @@ The whole `scripts/check.sh`, without `--unit`, since the notification test also
 
 ## Outcome
 
-_Filled in before shipping._
+Done as planned, with `TestCodexCrash` added. The issue's diagnosis was right for both tests. One thing it doesn't mention: the first starts of the `focus` and `fakeagent` binaries were timed too, so `TestMain` now makes them.
+
+The runs, on a 12-core Mac, before and after the fix under the same load. "New executables" are loops that keep writing and starting new scripts, beside 6 busy loops; busy loops alone did not make the notification test fail.
+
+| Test | Load | Before | After |
+|---|---|---|---|
+| `TestQuestionsNotifyWithFocusClosed`, pipes | 5 loops of new executables | 10 of 10 passed, notified after 1.2 to 1.3 s | 16 of 16 passed, after 0.14 to 0.18 s |
+| the same | 12 loops of new executables | 8 of 8 failed, `did not finish within 2s` | 20 of 20 passed, after 0.14 to 0.19 s |
+| the same, pipes and tmux | 12 loops of new executables | not run | 20 of 20 passed, after 0.14 to 0.22 s |
+| `TestMalformedScriptFailsWithLine` | 16 copies at once, 12 busy loops | 18 of 960 failed | 960 of 960 passed |
+| `TestCodexCrash` | 16 copies at once, 12 busy loops | 1 of 640 failed | 640 of 640 passed |
+
+The first step of the notification test, which holds the first starts of the binaries, took up to 5.4 s of its 10 s before, and at most 0.08 s after.
+
+With the cause made certain instead of likely, the old tests fail and the fixed ones pass: a stub whose first start takes 4 s, and input written a second late.
+
+Each test still fails when what it checks is broken, tried one at a time and not committed:
+
+- `TestQuestionsNotifyWithFocusClosed`: the notifier is never started; the post has no click command; the post has the wrong text.
+- `TestMalformedScriptFailsWithLine`: the exit code is 1; the malformed script is ignored; the error names the wrong line.
+- `TestCodexCrash`: the exit code is another; the crash fires SessionEnd.
+
+The first baseline run failed, only in `TestQuestionsNotifyWithFocusClosed/claude/pipes`, the failure this issue is about. The branch was created after a second full baseline run passed.
