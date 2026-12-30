@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -58,7 +59,7 @@ type Receiver interface {
 }
 
 // ProjectShower is a view that shows one project, which the Projects view
-// names before it opens it.
+// names each time it opens it.
 type ProjectShower interface {
 	ShowProject(name string)
 }
@@ -154,6 +155,9 @@ func shownPanes(panes []*Pane) int {
 // Page is one page of a pane: a list, or other content.
 type Page struct {
 	Title string
+	// Tab is what the pane's header shows for the page in place of Title, read
+	// each time it is drawn. Either every page of a pane has one or none does.
+	Tab func() Tab
 	// List is the page's list, which the motions and search act on.
 	List *List
 	// Above draws what sits above the list, such as a panel of problems, in
@@ -166,6 +170,74 @@ type Page struct {
 	// the page is shown, such as an active filter or a stale list, in room
 	// columns; what is wider is cut. Nil or empty shows nothing.
 	Status func(room int) string
+}
+
+// Tab is a page's place in its pane's header: "1 Running (9) ◆5".
+type Tab struct {
+	// Key is the key that shows the page, as hints show it; empty for none.
+	Key string
+	// Name is the page's name, and Short what stands for it where the header
+	// is narrow and another page shows.
+	Name, Short string
+	// Count is how many the page holds, negative while that isn't known.
+	Count int
+	// Badge is how many of them need the developer; zero shows no badge.
+	Badge int
+}
+
+// badgeMark starts a tab's badge, so that it reads without colour too. It is
+// the mark of a Blocked session's row.
+const badgeMark = "◆"
+
+// tabForm is what a header shows of its tabs. The badges always show.
+type tabForm struct {
+	keys, counts bool
+	// tight leaves out the spaces beside the lines between the tabs.
+	tight bool
+	// others is how the pages that don't show are named; the one that shows
+	// keeps its name.
+	others func(Tab) string
+}
+
+// tabForms are the forms of a header's tabs, from the widest: the counts go
+// first, then the other tabs' names, then the spaces between the tabs. The keys
+// go only when the ones in keymap.toml are too wide even for that, so that the
+// badges stay.
+var tabForms = []tabForm{
+	{keys: true, counts: true, others: func(t Tab) string { return t.Name }},
+	{keys: true, others: func(t Tab) string { return t.Name }},
+	{keys: true, others: func(t Tab) string { return t.Short }},
+	{keys: true, others: func(Tab) string { return "" }},
+	{keys: true, tight: true, others: func(Tab) string { return "" }},
+	{others: func(t Tab) string { return t.Short }},
+}
+
+// render draws the tab in form f, lit when its page shows.
+func (t Tab) render(f tabForm, shown bool) string {
+	var words []string
+	add := func(show bool, word string) {
+		if show && word != "" {
+			words = append(words, word)
+		}
+	}
+	name, style := t.Name, styles.pageOn
+	if !shown {
+		name, style = f.others(t), styles.pageOff
+	}
+	if name == "" && t.Key == "" {
+		name = t.Short // something has to stand for it
+	}
+	add(f.keys, t.Key)
+	add(true, name)
+	add(f.counts && t.Count >= 0, fmt.Sprintf("(%d)", t.Count))
+	var parts []string
+	if len(words) > 0 {
+		parts = append(parts, style.Render(strings.Join(words, " ")))
+	}
+	if t.Badge > 0 {
+		parts = append(parts, styles.blocked.Render(fmt.Sprintf("%s%d", badgeMark, t.Badge)))
+	}
+	return strings.Join(parts, " ")
 }
 
 // above returns the page's lines above its list, at most height of them.
@@ -230,7 +302,7 @@ func (p *Pane) render(width, height int, focused bool) string {
 // header is the pane's first line: its page titles, the shown one lit, and
 // the shown page's status.
 func (p *Pane) header(width int) string {
-	line := p.titles()
+	line := p.titles(width)
 	if pg := p.Page(); pg != nil && pg.Status != nil {
 		if status := pg.Status(p.statusRoom(width)); status != "" {
 			line += strings.Repeat(" ", statusGap) + status
@@ -244,11 +316,25 @@ const statusGap = 2
 
 // statusRoom is how many of width columns the header leaves for the status.
 func (p *Pane) statusRoom(width int) int {
-	return max(width-lipgloss.Width(p.titles())-statusGap, 0)
+	return max(width-lipgloss.Width(p.titles(width))-statusGap, 0)
 }
 
-// titles are the header's page titles, the shown one lit.
-func (p *Pane) titles() string {
+// titles are the header's page titles, the shown one lit. Tabs take the widest
+// form that fits in width columns, or else the narrowest there is.
+func (p *Pane) titles(width int) string {
+	if pg := p.Page(); pg != nil && pg.Tab != nil {
+		best := ""
+		for _, f := range tabForms {
+			line := p.tabs(f)
+			if lipgloss.Width(line) <= width {
+				return line
+			}
+			if best == "" || lipgloss.Width(line) < lipgloss.Width(best) {
+				best = line
+			}
+		}
+		return best
+	}
 	titles := make([]string, len(p.Pages))
 	for i, pg := range p.Pages {
 		if i == p.page {
@@ -258,6 +344,19 @@ func (p *Pane) titles() string {
 		}
 	}
 	return strings.Join(titles, styles.muted.Render(" │ "))
+}
+
+// tabs are the pane's tabs in form f.
+func (p *Pane) tabs(f tabForm) string {
+	tabs := make([]string, len(p.Pages))
+	for i, pg := range p.Pages {
+		tabs[i] = pg.Tab().render(f, i == p.page)
+	}
+	line := " │ "
+	if f.tight {
+		line = "│"
+	}
+	return strings.Join(tabs, styles.muted.Render(line))
 }
 
 // paneWidths splits width between the panes shown by weight, the last of them

@@ -1065,19 +1065,33 @@ func (u *focusTUI) openProject(name string) {
 	u.waitText("Archived (") // whose count comes with the project's data
 }
 
+// showsHeading reports whether a line of a list or panel starts with text, as a
+// heading does. The project's tabs name Backlog and its count too, after a key.
+func (u *focusTUI) showsHeading(text string) bool {
+	return slices.ContainsFunc(u.segments(), func(s string) bool {
+		return strings.HasPrefix(strings.TrimLeft(s, "│ "), text)
+	})
+}
+
+// waitHeading waits for a heading that starts with text.
+func (u *focusTUI) waitHeading(text string) {
+	u.t.Helper()
+	u.waitFor(waitDeadline, fmt.Sprintf("showing the heading %q", text), func() bool { return u.showsHeading(text) })
+}
+
 // toBacklog shows the open project's Backlog tab, the only one with that
 // heading.
 func (u *focusTUI) toBacklog() {
 	u.t.Helper()
 	u.press("3")
-	u.waitText("Backlog (")
+	u.waitHeading("Backlog (")
 }
 
 // toRunning shows the open project's Running tab.
 func (u *focusTUI) toRunning() {
 	u.t.Helper()
 	u.press("1")
-	u.waitGone("Backlog (")
+	u.waitFor(waitDeadline, "leaving Backlog", func() bool { return !u.showsHeading("Backlog (") })
 }
 
 // waitBacklog waits for the open project's backlog to have n tickets, on its
@@ -1085,7 +1099,7 @@ func (u *focusTUI) toRunning() {
 func (u *focusTUI) waitBacklog(n int) {
 	u.t.Helper()
 	u.toBacklog()
-	u.waitText(fmt.Sprintf("Backlog (%d)", n))
+	u.waitHeading(fmt.Sprintf("Backlog (%d)", n))
 	u.toRunning()
 }
 

@@ -768,7 +768,6 @@ func TestFirstUseByTheHints(t *testing.T) {
 
 	follow("enter", "open")
 	p.waitFor(5*time.Second, "the project to load", func(m *Model) bool { return m.Current().ID() == Project && v.loaded })
-	follow("3", "Backlog")
 	follow("d", "dispatch")
 	waitChecked(p, v, "claude")
 	follow("enter", "start")

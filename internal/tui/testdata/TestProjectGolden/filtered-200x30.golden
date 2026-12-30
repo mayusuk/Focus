@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Running │ Outside │ Backlog │ Archived (0)  Backlog filter: bug, @dev2                                                                                                                               │
+│ 1 Running (1) │ 2 Outside (0) │ 3 Backlog (7) │ 4 Archived (0)  Backlog filter: bug, @dev2                                                                                                           │
 │   Backlog (1 of 7) · filter: bug, @dev2                                                                                                                                                              │
 │ › ○ #1 Fix the login redirect                                                                                                                                                 acme/web · bug · @dev2 │
 │                                                                                                                                                                                                      │

@@ -102,7 +102,7 @@ func TestOutsideSession(t *testing.T) {
 			a.waitExit()
 			u.waitStatus("The " + kind.label + " session ended")
 			u.toBacklog()
-			u.waitText("Backlog (2)")
+			u.waitHeading("Backlog (2)")
 			u.waitText("○ #7 Add the store")
 			u.waitStatus("Blocked 0")
 			w.waitNotifications(0, 1)

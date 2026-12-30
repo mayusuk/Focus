@@ -39,8 +39,7 @@ func TestSC008FirstUseByTheHints(t *testing.T) {
 	u.waitText("› ", "shop")
 	u.follow("enter", "open")
 	u.waitStatus("Projects › shop")
-	u.waitText("No sessions yet.")
-	u.follow("3", "Backlog")
+	// With nothing in Running, the project opens on its backlog.
 	u.waitText("› ", "#7 Add the store")
 	u.follow("d", "dispatch")
 	u.waitText("Agent", "Claude Code", "✓ ready")

@@ -974,6 +974,7 @@ func TestNoSessionsWithOutside(t *testing.T) {
 		outside  bool
 	}{{nil, true, true}, {[]outsider{workOutside}, true, false}, {[]outsider{linkedOutside}, false, true}, {[]outsider{otherOutside}, true, true}} {
 		r, _ := outsideRouter(t, nil, tc.sessions...)
+		r.press("1")
 		if got := strings.Contains(stripped(r.m), "No sessions yet. 3 goes to the backlog: pick a ticket there and press d to dispatch."); got != tc.running {
 			t.Errorf("with %d outside sessions Running says there are none: %v, want %v", len(tc.sessions), got, tc.running)
 		}

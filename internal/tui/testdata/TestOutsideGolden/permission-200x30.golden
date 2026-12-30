@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
-│ Running │ Outside │ Backlog │ Archived (0)                                                                           ││ Peek                                                                         │
+│ 1 Running (1) │ 2 Outside (3) ◆2 │ 3 Backlog (6) │ 4 Archived (0)                                                    ││ Peek                                                                         │
 │   Needs you (2)                                                                                                      ││ ◆ Blocked: permission <1m · Codex                                            │
 │   ◆ Blocked: question <1m    ! Speeds up the board query  acme/api  main    Claude Code  outside                     ││                                                                              │
 │     Asks: Shall I drop the old index?                                                                                ││ It runs in iTerm2 (ttys002), in /src/api-try: answer it there.               │

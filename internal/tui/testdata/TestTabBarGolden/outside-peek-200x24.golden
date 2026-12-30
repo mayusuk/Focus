@@ -1,0 +1,24 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
+│ 1 Running (5) ◆3 │ 2 Outside (3) ◆2 │ 3 Backlog (5) │ 4 Archived (1)                                                 ││ Peek                                                                         │
+│   Needs you (2)                                                                                                      ││ ◆ Blocked: question <1m · Claude Code                                        │
+│ › ◆ Blocked: question <1m    ! Speeds up the board query  acme/api  main    Claude Code  outside                     ││                                                                              │
+│     Asks: Shall I drop the old index?                                                                                ││ It runs in iTerm2 (ttys001), in /src/api: answer it there.                   │
+│   ◆ Blocked: permission <1m  Tries another parser         acme/api  try-it  Codex        outside                     ││ ! Not isolated: it works in your own checkout, beside your own changes.      │
+│     Wants to use Bash: make test                                                                                     ││   Focus never moves it.                                                      │
+│   Working (1)                                                                                                        ││                                                                              │
+│   ◐ Working                  Writes the docs              acme/api  docs    Claude Code  outside                     ││ Asks:                                                                        │
+│                                                                                                                      ││ Shall I drop the old index?                                                  │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││ Summary:                                                                     │
+│                                                                                                                      ││ Speeds up the board query                                                    │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+│                                                                                                                      ││                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
+Enter peek  L link to a ticket  b next blocked  D diff  1 Running  3 Backlog  4 Archived  Tab next page  j down  k up  / search  z zoom  Esc back  : command  ? help
+ NORMAL  Projects › api                                                                                                                                                  Blocked 5 (1 failed) · Review 0

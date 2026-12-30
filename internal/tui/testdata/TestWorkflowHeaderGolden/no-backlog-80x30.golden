@@ -1,5 +1,5 @@
 ╭──────────────────────────────────────────────────────────────────────────────╮
-│ Running │ Outside │ Backlog │ Archived (0)                                   │
+│ 1 Running (0) │ 2 Outside (0) │ 3 Backlog │ 4 Archived (0)                   │
 │ ship-feature waits for the backlog                                           │
 │   No sessions yet. 3 goes to the backlog: pick a ticket there and press d to │
 │   dispatch.                                                                  │

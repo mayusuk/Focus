@@ -84,9 +84,9 @@ Tick each when the steps named beside it went as written.
 
    | # | What should happen | By the hints alone |
    | --- | --- | --- |
-   | 1 | They open the project, and find its tickets on the Backlog tab | [ ] |
+   | 1 | They open the project, which shows its tickets on the Backlog tab | [ ] |
    | 2 | They select ticket A among the four and dispatch it | [ ] |
-   | 3 | They find its session on the Running tab. The row shows **Blocked: question**, and they notice | [ ] |
+   | 3 | They find its session on the Running tab, whose badge says `◆1`. The row shows **Blocked: question**, and they notice | [ ] |
    | 4 | They read the question in full, and answer it | [ ] |
    | 5 | The row shows **Blocked: permission**. They read the command, and approve it | [ ] |
 

@@ -85,7 +85,7 @@ func TestWorkflowStarts(t *testing.T) {
 	u.waitSession(waitDeadline, 1, "Move the port", "Ready for review")
 	u.waitText("ship waits: no ticket of yours left")
 	u.toBacklog()
-	u.waitText("Backlog (1)")
+	u.waitHeading("Backlog (1)")
 	u.waitText("○ #3 Do as I say")
 	if got := started(t, st); len(got) != 2 {
 		t.Errorf("sessions on the tickets %v, want #2 and #1 alone", got)

@@ -46,12 +46,13 @@ const (
 	numPages
 )
 
-// tabs are each tab's name, and the action and key that show it.
-var tabs = [numPages]struct{ title, action, key string }{
-	runningPage:  {"Running", "tab-running", "1"},
-	outsidePage:  {"Outside", "tab-outside", "2"},
-	backlogPage:  {"Backlog", "tab-backlog", "3"},
-	archivedPage: {"Archived", "tab-archived", "4"},
+// tabs are each tab's name, what stands for it in a narrow header, and the
+// action and key that show it.
+var tabs = [numPages]struct{ title, short, action, key string }{
+	runningPage:  {"Running", "Run", "tab-running", "1"},
+	outsidePage:  {"Outside", "Out", "tab-outside", "2"},
+	backlogPage:  {"Backlog", "Back", "tab-backlog", "3"},
+	archivedPage: {"Archived", "Arch", "tab-archived", "4"},
 }
 
 // noAssignee is the filter's word for tickets with no assignee, as GitHub's
@@ -104,14 +105,19 @@ type ProjectView struct {
 	// keys names the keys in the view's texts.
 	keys Keys
 
-	// mu guards project, which Load reads off the UI goroutine.
+	// mu guards project and opened, which Load reads off the UI goroutine.
+	// opened counts the times the Projects view opened a project here.
 	mu      sync.Mutex
 	project string
+	opened  int
 
 	// What the view shows, changed only on the UI goroutine.
 	data   projectData
 	loaded bool
 	filter backlogFilter
+	// firstTab is set from when the Projects view opens a project until the
+	// first tab is chosen, by the read made on opening it or by the developer.
+	firstTab bool
 	// choosing is set while the filter is being typed, so the labels and
 	// assignees to choose from show above the list.
 	choosing bool
@@ -160,7 +166,9 @@ type ProjectView struct {
 
 // projectData is what Load reads from the store for one project.
 type projectData struct {
-	project  string
+	project string
+	// opened is ProjectView.opened as the read started.
+	opened   int
 	sessions []sessionData
 	// archived are the project's archived sessions, the latest first.
 	archived []sessionData
@@ -207,7 +215,7 @@ func NewProjectView(opts ProjectOptions) *ProjectView {
 	pages := make([]*Page, numPages)
 	for i := range pages {
 		v.lists[i] = &List{Empty: "Loading…"}
-		pages[i] = &Page{Title: tabs[i].title, List: v.lists[i]}
+		pages[i] = &Page{Title: tabs[i].title, List: v.lists[i], Tab: func() Tab { return v.tab(i) }}
 	}
 	for _, i := range []int{runningPage, backlogPage} {
 		pages[i].Above = func(width, height int) string { return v.above(i, width, height) }
@@ -245,8 +253,49 @@ func (v *ProjectView) Title() string {
 // onTab reports whether the tab at page shows.
 func (v *ProjectView) onTab(page int) bool { return v.panes[0].PageIndex() == page }
 
-// showTab shows the tab at page. On the one that shows it does nothing.
+// tab is the tab at page as the header shows it (FR-051). Both of its numbers
+// count sessions, as the status line does, so a ticket group of two counts as
+// two (plan decision 11). Archived sessions are out of the counts, so that tab
+// has no badge.
+func (v *ProjectView) tab(page int) Tab {
+	t := Tab{Key: v.keys.key(Project, tabs[page].action), Name: tabs[page].title, Short: tabs[page].short, Count: -1}
+	if !v.loaded {
+		return t
+	}
+	switch page {
+	case runningPage:
+		linked := v.outsideOn(page)
+		t.Count = len(v.data.sessions) + len(linked)
+		sessions := make([]store.Session, len(v.data.sessions))
+		for i, sd := range v.data.sessions {
+			sessions[i] = sd.session
+		}
+		t.Badge = len(core.NeedYou(sessions)) + len(core.OutsideNeedYou(linked))
+	case outsidePage:
+		unlinked := v.outsideOn(page)
+		t.Count, t.Badge = len(unlinked), len(core.OutsideNeedYou(unlinked))
+	case backlogPage:
+		if n := len(v.backlogTickets()); !v.notInConfig() && (n > 0 || !v.data.backlog.FetchedAt.IsZero()) {
+			t.Count = n
+		}
+	case archivedPage:
+		t.Count = len(v.data.archived)
+	}
+	return t
+}
+
+// outsideOn are the outside sessions on tab page: those linked to a ticket on
+// Running, and the others on Outside.
+func (v *ProjectView) outsideOn(page int) []store.OutsideSession {
+	return slices.DeleteFunc(v.outsideHere(), func(o store.OutsideSession) bool {
+		return (o.TicketNumber != 0) != (page == runningPage)
+	})
+}
+
+// showTab shows the tab at page. On the one that shows it does nothing, but the
+// developer has chosen it: the first tab no longer changes.
 func (v *ProjectView) showTab(m *Model, page int) {
+	v.firstTab = false
 	if v.onTab(page) {
 		return
 	}
@@ -257,6 +306,7 @@ func (v *ProjectView) showTab(m *Model, page int) {
 // PageTurned implements PageTurner: each tab starts at full width, so the panel
 // closes. A row still on its way no longer takes the developer to its tab.
 func (v *ProjectView) PageTurned(m *Model) {
+	v.firstTab = false
 	if v.showKey {
 		v.selectKey, v.showKey = "", false
 	}
@@ -317,9 +367,44 @@ func (v *ProjectView) Project() string {
 	return v.project
 }
 
-// ShowProject makes the view show project name. A different project starts
-// with nothing loaded and no filter.
+// ShowProject opens project name from the Projects view, also the one that
+// showed last: the panel is closed, and the read that follows chooses the first
+// tab (chooseTab). Until it is back, Running shows.
 func (v *ProjectView) ShowProject(name string) {
+	v.switchTo(name)
+	v.mu.Lock()
+	v.opened++
+	v.mu.Unlock()
+	v.firstTab = true
+	if v.showKey {
+		// A row still on its way was for a visit that is over.
+		v.selectKey, v.showKey = "", false
+	}
+	v.closePeek()
+	v.panes[0].ShowPage(runningPage)
+}
+
+// chooseTab shows the first tab of a project just opened, which d was read for:
+// Running, or Backlog when Running is empty (FR-051). It does so once, and not
+// from a read made before the project was opened (plan decision 3).
+func (v *ProjectView) chooseTab(d projectData) {
+	v.mu.Lock()
+	now := d.opened == v.opened
+	v.mu.Unlock()
+	if !v.firstTab || !now {
+		return
+	}
+	v.firstTab = false
+	if v.tab(runningPage).Count == 0 {
+		// The panel may be open on a session that was there before.
+		v.closePeek()
+		v.panes[0].ShowPage(backlogPage)
+	}
+}
+
+// switchTo makes the view show project name. A different project starts with
+// nothing loaded and no filter.
+func (v *ProjectView) switchTo(name string) {
 	v.mu.Lock()
 	same := v.project == name
 	v.project = name
@@ -439,8 +524,10 @@ func (v *ProjectView) notInConfig() bool {
 // Load reads the project's sessions and archived sessions, each with its
 // ticket and pull request, and its backlog.
 func (v *ProjectView) Load(ctx context.Context, st *store.Store) (any, error) {
-	name := v.Project()
-	d := projectData{project: name}
+	v.mu.Lock()
+	name := v.project
+	d := projectData{project: name, opened: v.opened}
+	v.mu.Unlock()
 	if name == "" {
 		return d, nil
 	}
@@ -550,6 +637,7 @@ func (v *ProjectView) Show(data any) {
 		return
 	}
 	v.data, v.loaded = d, true
+	v.chooseTab(d)
 	v.settleStarting()
 	pending, jumping := v.selectKey != "", v.showKey
 	was := map[int]outsideRow{}
@@ -884,7 +972,6 @@ func (v *ProjectView) repos() []config.Repo {
 // setRows rebuilds every tab's list, and selects the row selectKey names, if it
 // shows now.
 func (v *ProjectView) setRows() {
-	v.setArchived()
 	if !v.loaded {
 		for _, l := range v.lists {
 			l.Empty = "Loading…"
@@ -901,6 +988,7 @@ func (v *ProjectView) setRows() {
 	}
 	v.lists[outsidePage].SetRows(v.outsideRows(unlinked))
 	v.lists[backlogPage].SetRows(v.backlogRows())
+	v.setArchived()
 	if v.selectKey == "" {
 		return
 	}
@@ -1005,14 +1093,8 @@ func (v *ProjectView) wanted(r Row) bool {
 }
 
 // setArchived rebuilds the Archived tab: each archived session with the same
-// row as the others (US13.6), and how many there are in the tab's title.
+// row as the others (US13.6).
 func (v *ProjectView) setArchived() {
-	page := v.panes[0].Pages[archivedPage]
-	if !v.loaded {
-		page.Title = tabs[archivedPage].title
-		return
-	}
-	page.Title = fmt.Sprintf("%s (%d)", tabs[archivedPage].title, len(v.data.archived))
 	rows := []Row{}
 	cols := &sessionColumns{}
 	for _, sd := range v.data.archived {
