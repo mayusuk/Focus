@@ -20,5 +20,5 @@
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-Enter peek  A bring back  X remove  b next blocked  D diff  1 Running  2 Outside  3 Backlog  Tab next page  j down  k up  / search  Esc back  : command  ? help
+Enter peek  A bring back  X remove  b next blocked  D diff  t ticket  1 Running  2 Outside  3 Backlog  Tab next page  j down  k up  / search  Esc back  : command  ? help
  NORMAL  Projects › api                                                                                                                                                  Blocked 5 (1 failed) · Review 0

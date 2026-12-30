@@ -1,0 +1,24 @@
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Ticket #12  lines 1–15 of 45                                                 │
+│ Focus no longer has #12 among its tickets. This is how it was last read.     │
+│                                                                              │
+│ Add the dispatch picker                                                      │
+│                                                                              │
+│ Repository  acme/api                                                         │
+│ Labels      feature                                                          │
+│ Author      @dev3                                                            │
+│ Assignees   nobody                                                           │
+│ Opened      3d ago                                                           │
+│                                                                              │
+│ Intro with emphasis, strong, gone and code.                                  │
+│ The next line of the ticket.                                                 │
+│                                                                              │
+│ # First heading                                                              │
+│                                                                              │
+│ ## Second heading                                                            │
+│                                                                              │
+│                                                                              │
+│ Comments aren't shown here. The agent gets them at dispatch.                 │
+╰──────────────────────────────────────────────────────────────────────────────╯
+Esc back  b next blocked  j down  k up  gg top  G bottom  2 Outside  ? help
+ NORMAL  Projects › api                         Blocked 12 (1 failed) · Review 1

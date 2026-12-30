@@ -1,5 +1,5 @@
 ╭────────────────────────────────────────────────────────────╭────────────────────────────────────────────────────────────────────────────╮────────────────────────────────────────────────────────────╮
-│ 1 Running (9) ◆5 │ 2 Outside (0) │ 3 Backlog (4) │ 4 Archiv│ Help                                                                  1/43 │                                                            │
+│ 1 Running (9) ◆5 │ 2 Outside (0) │ 3 Backlog (4) │ 4 Archiv│ Help                                                                  1/44 │                                                            │
 │   Needs you (5)                                            │   Project view                                                             │                                                            │
 │ › ✗ Failed 2h                    #17 Parse the new hook pay│ › Esc           back               back                                    │17  Claude Code  opus  focus                                │
 │     Exited (exit status 3): panic: nil map                 │   Enter         peek               peek, or read a ticket                  │                                                            │
@@ -17,7 +17,8 @@
 │   ◐ Working                      #19 Drop the old migration│   2             tab-outside        the Outside tab                         │19  Claude Code  opus  focus                                │
 │   Stopped (1)                                              │   3             tab-backlog        the Backlog tab                         │                                                            │
 │   ■ Stopped                      #20 Try the other parser  │   4             tab-archived       the Archived tab                        │20  Claude Code  opus  focus                                │
-│   ✓ Done (1)                                               │   ]             next-ticket        next ticket                             │                                                            │
+│   ✓ Done (1)                                               │   t             ticket             read the session's ticket               │                                                            │
+│                                                            │   ]             next-ticket        next ticket                             │                                                            │
 │                                                            │   [             prev-ticket        previous ticket                         │                                                            │
 │                                                            │   L             link               link to a ticket                        │                                                            │
 │                                                            │   d             dispatch           dispatch                                │                                                            │
@@ -42,7 +43,6 @@
 │                                                            │   Ctrl-W        next-pane          next pane                               │                                                            │
 │                                                            │   z             zoom               zoom                                    │                                                            │
 │                                                            │   :quit         quit               quit                                    │                                                            │
-│                                                            │   b             jump-next-blocked  next blocked                            │                                                            │
 │                                                            ╰────────────────────────────────────────────────────────────────────────────╯                                                            │
 │                                                                                                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

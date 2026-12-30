@@ -1,7 +1,7 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
 │ 1 Running (5) ◆3 │ 2 Outside (3) ◆2 │ 3 Backlog (5) │ 4 Archived (1)                                                 ││ Peek                                                                         │
 │ › ✗ Failed <1m  #41 Given up  acme/api  pr-#41  Claude Code  opus  focus                                             ││ ✗ Failed <1m · Claude Code                                                   │
-│     Exited                                                                                                           ││ #41 Given up                                                                 │
+│     Exited                                                                                                           ││ #41 Given up  t ticket                                                       │
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││ Exited                                                                       │
 │                                                                                                                      ││ Focus has no output from it.                                                 │
@@ -20,5 +20,5 @@
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
-Enter peek  A bring back  X remove  b next blocked  D diff  1 Running  2 Outside  3 Backlog  Tab next page  j down  k up  / search  z zoom  Esc back  : command  ? help
+Enter peek  A bring back  X remove  b next blocked  D diff  t ticket  1 Running  2 Outside  3 Backlog  Tab next page  j down  k up  / search  z zoom  Esc back  : command  ? help
  NORMAL  Projects › api                                                                                                                                                  Blocked 5 (1 failed) · Review 0

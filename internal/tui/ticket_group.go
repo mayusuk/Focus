@@ -341,8 +341,12 @@ func (v *ProjectView) selectedGroup() (groupRow, bool) {
 	return g, ok
 }
 
-// SelectedGroup implements GroupSelector.
+// SelectedGroup implements GroupSelector. On the page of a session's ticket the
+// session isn't in sight either.
 func (v *ProjectView) SelectedGroup() (advice string, ok bool) {
+	if v.onSessionTicket() {
+		return v.backToRow(), true
+	}
 	if d, ok := v.selectedDone(); ok {
 		return d.advice(v.keys), true
 	}
@@ -366,6 +370,10 @@ func (v *ProjectView) setGroupOpen(id string, open bool) {
 // its sessions, and leaves the group selected. In the same way it closes the
 // Done line, also from a session below it or a group that is closed.
 func (v *ProjectView) closeGroup(m *Model) tea.Cmd {
+	if v.onSessionTicket() {
+		m.Inform(v.backToRow())
+		return nil
+	}
 	if v.closesDone() {
 		v.setDoneOpen(false)
 		return nil
@@ -443,7 +451,7 @@ func groupPeek(k Keys, r groupRow, width int) []string {
 	glyph, style := stateGlyph(r.g.status().State)
 	lines := []string{
 		ansi.Truncate(style.Render(glyph+" "+r.stateText()), width, "…"),
-		ansi.Truncate(r.ticketText(), width, "…"),
+		peekTicket(k, r, r.ticketText(), width),
 		"",
 	}
 	for _, m := range r.members() {

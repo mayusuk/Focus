@@ -674,6 +674,10 @@ func TestHintLinesGolden(t *testing.T) {
 		r.press("enter")
 		add("a ticket's page")
 		r.project.closeTicket()
+		r.on("session:stopped")
+		r.press("t")
+		add("a session's ticket's page")
+		r.project.closeTicket()
 		pk := r.openPicker()
 		add("picker")
 		pk.field = fieldRepo

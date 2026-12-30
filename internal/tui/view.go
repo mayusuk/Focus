@@ -80,8 +80,8 @@ type SessionSelector interface {
 }
 
 // GroupSelector is a view whose selection can be a ticket group's row, or the
-// line over the Done sessions. While it is, SelectedGroup says how to reach the
-// sessions.
+// line over the Done sessions, and which can show something over its sessions.
+// While it does, SelectedGroup says how to reach the sessions.
 type GroupSelector interface {
 	SelectedGroup() (advice string, ok bool)
 }

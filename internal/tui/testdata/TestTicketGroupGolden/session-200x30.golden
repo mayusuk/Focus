@@ -1,7 +1,7 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
 │ 1 Running (4) ◆3 │ 2 Outside (0) │ 3 Backlog (6) │ 4 Archived (0)                                                    ││ Peek                                                                         │
 │   Needs you (3)                                                                                                      ││ ◆ Blocked: question 4m · Claude Code                                         │
-│   ◆ Blocked: question 1h     #12 Add the dispatch picker  acme/api  pr-#12  Claude Code  opus  focus                 ││ api #7 Add rate limits                                                       │
+│   ◆ Blocked: question 1h     #12 Add the dispatch picker  acme/api  pr-#12  Claude Code  opus  focus                 ││ api #7 Add rate limits  t ticket                                             │
 │     Asks:                                                                                                            ││                                                                              │
 │   ◆ Blocked: question 4m     #7 Add rate limits                                                                      ││ Asks:                                                                        │
 │   ▾ api Blocked: question 4m · web Ready for review                                                                  ││ Which limit for api?                                                         │
@@ -26,5 +26,5 @@
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
-Enter peek  r reply  a attach  b next blocked  m mark done  s stop  h close group  2 Outside  3 Backlog  4 Archived  A archive  X remove  Tab next page  j down  k up  / search  z zoom  ? help
+Enter peek  r reply  a attach  b next blocked  m mark done  s stop  h close group  t ticket  2 Outside  3 Backlog  4 Archived  A archive  X remove  Tab next page  j down  k up  / search  ? help
  NORMAL  api                                                                                                                                                                        Blocked 3 · Review 1

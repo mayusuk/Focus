@@ -98,11 +98,12 @@ func (v *ProjectView) attach(m *Model) tea.Cmd {
 }
 
 // stillOn reports whether the developer is still on session id: the Project
-// view shows, in Normal mode with no overlay, with that session selected. A
+// view shows, in Normal mode with no overlay or ticket's page, with that session
+// selected. A
 // command that comes back late, after the developer moved on or started
 // typing, must not take the terminal or the keyboard.
 func (v *ProjectView) stillOn(m *Model, id string) bool {
-	if m.Current().ID() != Project || m.Mode() != Normal || m.Overlay() != nil {
+	if m.Current().ID() != Project || m.Mode() != Normal || m.Overlay() != nil || v.ticket != nil {
 		return false
 	}
 	r, ok := v.selectedSession()

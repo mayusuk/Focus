@@ -163,39 +163,58 @@ func alreadyStarting(number int) string { return fmt.Sprintf("#%d is already sta
 // with the session's own agent chosen. Only y or yes is a yes. A ticket
 // group's row stands for its ticket, once every session is Stopped or Done.
 func (v *ProjectView) dispatchAgain(m *Model) tea.Cmd {
-	if g, ok := v.selectedGroup(); ok {
-		if !g.g.finished() {
-			m.Inform(fmt.Sprintf("Dispatch again works once every session of %s is Stopped or Done: %s",
-				ticketName(g.g.first().session), g.reposText()))
-			return nil
-		}
+	if v.onSessionTicket() {
+		return v.dispatchShown(m)
+	}
+	r, _ := v.shown().Selected()
+	return v.dispatchAgainOn(m, r)
+}
+
+// dispatchAgainOn is dispatchAgain on row r.
+func (v *ProjectView) dispatchAgainOn(m *Model, r Row) tea.Cmd {
+	if why := v.againRefusal(r); why != "" {
+		m.Inform(why)
+		return nil
+	}
+	if g, ok := r.(groupRow); ok {
 		return v.askAgain(m, g.g.first())
 	}
-	if v.refuseOutside(m, "dispatch-again") {
-		return nil
-	}
-	if d, ok := v.selectedDone(); ok {
-		m.Inform(d.advice(v.keys))
-		return nil
-	}
-	row, ok := v.selectedSession()
-	if !ok {
-		m.Inform(v.there(runningPage, "Select a Stopped or Done session to dispatch its ticket again"))
-		return nil
-	}
-	s := row.sd.session
-	if v.refuse(m, "dispatch", row) {
-		return nil
-	}
-	if st, ok := row.status(); s.TicketNumber != 0 && (!ok || (st.State != rules.Stopped && st.State != rules.Done)) {
+	return v.askAgain(m, r.(sessionRow).sd)
+}
+
+// againRefusal says why row r's ticket can't be dispatched again, and is empty
+// when it can: r is then a session's or a ticket group's.
+func (v *ProjectView) againRefusal(r Row) string {
+	switch r := r.(type) {
+	case groupRow:
+		if !r.g.finished() {
+			return fmt.Sprintf("Dispatch again works once every session of %s is Stopped or Done: %s",
+				ticketName(r.g.first().session), r.reposText())
+		}
+		return ""
+	case outsideRow:
+		return outsideRefusal("dispatch-again", r.o)
+	case doneRow:
+		return r.advice(v.keys)
+	case sessionRow:
+		s := r.sd.session
+		if why := v.refusal("dispatch", r); why != "" {
+			return why
+		}
+		if s.TicketNumber == 0 {
+			return "This session has no ticket to dispatch again"
+		}
+		st, ok := r.status()
+		if ok && (st.State == rules.Stopped || st.State == rules.Done) {
+			return ""
+		}
 		text := "Starting"
 		if ok {
 			text = st.String()
 		}
-		m.Inform(fmt.Sprintf("%s already has a session, which is %s; dispatch again works on a Stopped or Done session", label(s), text))
-		return nil
+		return fmt.Sprintf("%s already has a session, which is %s; dispatch again works on a Stopped or Done session", label(s), text)
 	}
-	return v.askAgain(m, row.sd)
+	return v.there(runningPage, "Select a Stopped or Done session to dispatch its ticket again")
 }
 
 // askAgain asks before it opens the picker for a second session on session
@@ -203,10 +222,6 @@ func (v *ProjectView) dispatchAgain(m *Model) tea.Cmd {
 // it says why instead of asking.
 func (v *ProjectView) askAgain(m *Model, sd sessionData) tea.Cmd {
 	s := sd.session
-	if s.TicketNumber == 0 {
-		m.Inform("This session has no ticket to dispatch again")
-		return nil
-	}
 	if _, err := v.configProject(); err != nil {
 		m.Fail(err.Error())
 		return nil

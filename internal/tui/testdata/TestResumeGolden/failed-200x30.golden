@@ -1,7 +1,7 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────╮
 │ 1 Running (9) ◆5 │ 2 Outside (0) │ 3 Backlog (4) │ 4 Archived (0)                                                    ││ Peek                                                                         │
 │   Needs you (5)                                                                                                      ││ ✗ Failed 2h · Claude Code                                                    │
-│ › ✗ Failed 2h                    #17 Parse the new hook payload                        acme/api                      ││ #17 Parse the new hook payload                                               │
+│ › ✗ Failed 2h                    #17 Parse the new hook payload                        acme/api                      ││ #17 Parse the new hook payload  t ticket                                     │
 │     Exited (exit status 3): panic: nil map                                                                           ││                                                                              │
 │   ◆ Blocked: unclear 30m         #16 Retry gh on a 502                                 acme/api                      ││ Exited (exit status 3)                                                       │
 │     no hook call from the agent since the prompt; run focus doctor to check its hooks                                ││ Its last output:                                                             │
@@ -26,5 +26,5 @@
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
-Enter peek  u resume  b next blocked  m mark done  s stop  A archive  X remove  2 Outside  3 Backlog  4 Archived  Tab next page  j down  k up  / search  z zoom  Esc back  : command  ? help
+Enter peek  u resume  b next blocked  m mark done  s stop  t ticket  A archive  X remove  2 Outside  3 Backlog  4 Archived  Tab next page  j down  k up  / search  z zoom  Esc back  : command  ? help
  NORMAL  api                                                                                                                                                             Blocked 5 (1 failed) · Review 1

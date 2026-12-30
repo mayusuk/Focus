@@ -26,5 +26,5 @@
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-Enter peek  b next blocked  m mark done  s stop  2 Outside  3 Backlog  ? help
+Enter peek  b next blocked  m mark done  s stop  t ticket  2 Outside  ? help
  NORMAL  api                                                Blocked 0 · Review 0

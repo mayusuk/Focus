@@ -76,7 +76,7 @@ func (m *Model) announceMerged() {
 		v.offer(here)
 		switch r, _ := v.selectedSession(); {
 		case m.Current().ID() != Project || len(here) == 0:
-		case len(ss) == 1 && r.sd.session.ID == ss[0].ID:
+		case len(ss) == 1 && r.sd.session.ID == ss[0].ID && v.ticket == nil:
 			text = fmt.Sprintf("%s Done: %s cleans up", names[0], key)
 		default:
 			text = v.there(runningPage, text)

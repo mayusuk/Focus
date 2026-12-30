@@ -1,7 +1,7 @@
 ╭──────────────────────────────────────────────╮╭──────────────────────────────╮
 │ 1 Running ◆3 │ 2 Out │ 3 Back │ 4 Arch       ││ Peek                         │
 │   Needs you (3)                              ││ ◆ Blocked: question 4m       │
-│   ◆ Blocked: question 1h   #12 Add the disp… ││ #7 Add rate limits           │
+│   ◆ Blocked: question 1h   #12 Add the disp… ││ #7 Add rate limits  t ticket │
 │     Asks:                                    ││                              │
 │ › ◆ Blocked: question 4m   #7 Add rate limi… ││ ◆ api Blocked: question 4m   │
 │   ▸ api Blocked: question 4m · 1 more        ││   Asks: Which limit for api? │
@@ -26,5 +26,5 @@
 │                                              ││                              │
 │                                              ││                              │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────╯
-Enter open group  b next blocked  2 Outside  3 Backlog  4 Archived  ? help
+Enter open group  b next blocked  t ticket  2 Outside  3 Backlog  ? help
  NORMAL  api                                                Blocked 3 · Review 1
