@@ -3,7 +3,7 @@
 **Issue:** [#229](https://github.com/mayusuk/Focus/issues/229) (feature)
 **Branch:** `issue/229-read-a-ticket-s-details-from-the-backlog`
 **Base:** `origin/main @ bcfce66` (checked before branching)
-**Status:** Draft
+**Status:** Done
 
 ## Summary
 
@@ -74,6 +74,8 @@ The whole `scripts/check.sh`, without `--unit`, as the issue asks.
 Done as planned. The page is in `internal/tui/ticket_page.go` and the rendering in `internal/tui/markdown.go`, each with its tests.
 
 23 snapshots changed and 8 are new, `TestTicketPageGolden` at 80 and 200 columns. The changed ones have `Enter read` in the hints of a ticket's row, and the new keys in Help; no width changed with the raised modules. `TestReadTickets` is a new end-to-end test, at 80 columns, and `TestSC004EveryActionByItsKey` runs the new actions by their keys. The end-to-end help tests press `G` to see the end of Help, which no longer fits in 50 rows.
+
+The whole `scripts/check.sh` passed, with the integration tests, on its second run. The first failed in two tests: `TestQuestionsNotifyWithFocusClosed`, which is known to be flaky under load, and this change's `TestTicketFieldsAreSafe`. That one had tried only the repository, because the list's own ticket replaced the hostile one; it now tries every field.
 
 Glamour's cost: the binary grows from 20.0 MB to 35.6 MB, and `focus --version` takes about 5 ms longer to start (200 runs: about 0.8 to 1.0 s before, 1.9 to 2.0 s after), which `focus hook` pays at each event of an agent.
 
