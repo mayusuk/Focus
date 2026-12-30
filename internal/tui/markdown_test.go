@@ -385,6 +385,30 @@ func TestMarkdownWideHeaders(t *testing.T) {
 	}
 }
 
+// TestMarkdownTableRoom: inside any containers, at any width, a table's header
+// isn't cut. It can fit at one width and be cut at the next, so this fails when
+// Focus takes the table for only one column wider or narrower than Glamour does.
+func TestMarkdownTableRoom(t *testing.T) {
+	table := "| hh0 | www.example.comh1 | [li](http://e.example/x)h2 |\n|--|--|--|\n| r0 | yes and no and so on for longr1 | xr2 |"
+	for _, first := range []string{"", "> ", "- ", "1. ", "9. a\n10. ", "- [x] a\n\n  ", "9. a\n10. [ ] a\n\n    ", "- 1. ", "10. - ", "- > ", "- > - ",
+		"> - 1. > ", "- > - - ", "text\n: ", "- text\n  : ", "> text\n> : > ", "8. a\n9. a\n\n   ", "9. "} {
+		last := first[strings.LastIndex(first, "\n")+1:]
+		rest := regexp.MustCompile(`[^> ]`).ReplaceAllString(last, " ")
+		s := first + strings.ReplaceAll(table, "\n", "\n"+rest)
+		if first == "9. " {
+			s += "\n10. next"
+		}
+		whole := letters(rendered(t, s, 400))
+		for width := 30; width <= 120; width++ {
+			out := ansi.Strip(rendered(t, s, width))
+			if !strings.Contains(out, "--|") && !bytes.Equal(letters(out), whole) {
+				t.Errorf("after %q it is cut at %d columns:\n%s", first, width, out)
+				break
+			}
+		}
+	}
+}
+
 // TestMarkdownTablesThatCantBeDrawn: showAll fails, so that the description shows
 // as plain text, when a table can't be tried or has no room at all.
 func TestMarkdownTablesThatCantBeDrawn(t *testing.T) {

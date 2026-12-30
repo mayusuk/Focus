@@ -31,7 +31,7 @@ Found by comparing thousands of generated descriptions with what D3 and D12 prom
 ## Steps
 
 - [x] Show only the table as written, whatever its lines lack: tests, then the fix.
-- [ ] Work out a table's room as Glamour does: test, then the fix.
+- [x] Work out a table's room as Glamour does: test, then the fix.
 - [ ] Keep an HTML link's address apart from what shows after it: tests, then the fix.
 
 ## Acceptance criteria

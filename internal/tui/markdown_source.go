@@ -352,24 +352,53 @@ func addressesIn(n ast.Node) []string {
 	return out
 }
 
+// tableRoom is the width that Glamour gives table t on a page of width columns.
+// It must be exact, since a table can lose text at one width and not at a smaller
+// one. A list in another is indented by 2 from the marker of the item it is in,
+// and other text in an item starts after the marker.
+func tableRoom(t *extast.Table, width int) int {
+	lists := 0
+	var child ast.Node = t
+	for p := t.Parent(); p != nil; child, p = p, p.Parent() {
+		switch p := p.(type) {
+		case *ast.Blockquote:
+			width -= 2
+		case *ast.List:
+			if lists++; lists > 1 {
+				width -= 2
+			}
+		case *ast.ListItem:
+			if child.Kind() != ast.KindList {
+				width -= markerWidth(p)
+			}
+		}
+	}
+	return width
+}
+
+// markerWidth is the width of what Glamour draws before the text of item: a bullet
+// or its number, and its box if it is a task, which has no bullet.
+func markerWidth(item *ast.ListItem) int {
+	width := 0
+	if l := item.Parent().(*ast.List); l.IsOrdered() {
+		number := l.Start
+		for prev := item.PreviousSibling(); prev != nil; prev = prev.PreviousSibling() {
+			number++
+		}
+		width = len(fmt.Sprint(number)) + len(". ")
+	}
+	if first := item.FirstChild(); first != nil && first.FirstChild() != nil && first.FirstChild().Kind() == extast.KindTaskCheckBox {
+		return width + len("[x] ")
+	}
+	return max(width, 2)
+}
+
 // losesText reports whether Glamour leaves out text of table t of Markdown s when
 // the page is width columns wide: it cuts a header that is wider than its column,
 // and columns that get no room are empty. It draws the table alone, at its own
 // width and at the page's, and compares what shows.
 func losesText(s string, t *extast.Table, pc parser.Context, width int, draw func(s string, width int) (string, error)) (bool, error) {
-	for p := t.Parent(); p != nil; p = p.Parent() {
-		switch p := p.(type) {
-		case *ast.Blockquote:
-			width -= 2
-		case *ast.ListItem:
-			width -= 2
-			if l, ok := p.Parent().(*ast.List); ok && l.IsOrdered() {
-				width -= len(fmt.Sprint(l.Start + l.ChildCount()))
-			}
-		case *extast.DefinitionDescription:
-			width -= 2
-		}
-	}
+	width = tableRoom(t, width)
 	natural := tableWidth(s, t)
 	if natural <= width {
 		return false, nil
