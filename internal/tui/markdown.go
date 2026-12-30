@@ -18,6 +18,16 @@ import (
 // the terminal as a command: it is cleaned before Glamour reads it, and what
 // comes out keeps only Glamour's own colours.
 
+// markdownStuck is how many renderings that nobody waits for any more may run at
+// a time: Glamour can't be stopped, so each uses the processor until it ends.
+const markdownStuck = 3
+
+// markdownRuns has an element for each rendering that runs.
+var markdownRuns = make(chan struct{}, markdownStuck)
+
+// errMarkdownBusy is a rendering that wasn't tried, since markdownStuck run.
+var errMarkdownBusy = errors.New("too many slow renderings of Markdown still run")
+
 // markdownWait is how long the UI waits for one rendering. Real tickets take
 // milliseconds, but some text, such as thousands of nested quotes, takes minutes.
 var markdownWait = time.Second
@@ -78,7 +88,8 @@ func markdownSource(s string) string {
 
 // cleanRendered is Glamour's output without any escape sequence but those that
 // set colours. That leaves out the links it makes, whose addresses are the
-// ticket's: each address shows as text anyway.
+// ticket's: each address shows as text anyway, also of a link written in HTML
+// (showLinks).
 func cleanRendered(s string) string {
 	var b strings.Builder
 	text := func(s string) {
@@ -96,11 +107,17 @@ func cleanRendered(s string) string {
 
 // renderMarkdown renders Markdown s for width columns, safe to draw, without
 // blank lines around it. It fails, rather than panics, on text that Glamour
-// can't take, and after markdownWait.
+// can't take, and after markdownWait. It doesn't start while markdownStuck others
+// that were given up still run.
 func renderMarkdown(s string, width int) (string, error) {
 	type result struct {
 		text string
 		err  error
+	}
+	select {
+	case markdownRuns <- struct{}{}:
+	default:
+		return "", errMarkdownBusy
 	}
 	done := make(chan result, 1)
 	go func() {
@@ -109,6 +126,7 @@ func renderMarkdown(s string, width int) (string, error) {
 			if p := recover(); p != nil {
 				r = result{err: fmt.Errorf("rendering the Markdown: %v", p)}
 			}
+			<-markdownRuns
 			done <- r
 		}()
 		r.text, r.err = glamourRender(s, width)
@@ -123,15 +141,13 @@ func renderMarkdown(s string, width int) (string, error) {
 	}
 }
 
-// glamourRender is renderMarkdown without its guards. GitHub shows a line break
-// in a ticket as one, so this does too.
+// glamourRender is renderMarkdown without its guards.
 func glamourRender(s string, width int) (string, error) {
-	r, err := glamour.NewTermRenderer(glamour.WithStyles(markdownStyle), glamour.WithWordWrap(width),
-		glamour.WithPreservedNewLines(), glamour.WithInlineTableLinks(true), glamour.WithRemoteImageNotLoadedNote(""))
-	if err != nil {
-		return "", err
+	source, err := showAll(markdownSource(s), width, drawMarkdown)
+	var out string
+	if err == nil {
+		out, err = drawMarkdown(source, width)
 	}
-	out, err := r.Render(markdownSource(s))
 	if err != nil {
 		return "", err
 	}
@@ -143,6 +159,20 @@ func glamourRender(s string, width int) (string, error) {
 		}
 	}
 	return strings.Trim(strings.Join(lines, "\n"), "\n"), nil
+}
+
+// drawMarkdown is glamourDraw, which tests replace.
+var drawMarkdown = glamourDraw
+
+// glamourDraw is what Glamour makes of Markdown s. GitHub shows a line break in a
+// ticket as one, so this does too.
+func glamourDraw(s string, width int) (string, error) {
+	r, err := glamour.NewTermRenderer(glamour.WithStyles(markdownStyle), glamour.WithWordWrap(width),
+		glamour.WithPreservedNewLines(), glamour.WithInlineTableLinks(true), glamour.WithRemoteImageNotLoadedNote(""))
+	if err != nil {
+		return "", err
+	}
+	return r.Render(s)
 }
 
 // markdownStyle draws Markdown in the palette of style.go. The marks of

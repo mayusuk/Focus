@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"strings"
@@ -41,10 +42,14 @@ type ticketPage struct {
 	description []string
 	body        string
 	width       int
-	// slow is set once the description took too long to render, so that no
-	// other width tries it again.
-	slow bool
+	// slow is the view's slowText.
+	slow slowText
 }
+
+// slowText are the descriptions, by their hash, that took too long to render.
+// None is tried again while Focus runs, at any width: it would hold up the UI
+// each time, and leave one more rendering that can't be stopped.
+type slowText map[[sha256.Size]byte]bool
 
 // ticketRowKey is the key of ticket t's row.
 func ticketRowKey(t store.Ticket) string { return fmt.Sprintf("ticket:%s#%d", t.Repo, t.Number) }
@@ -68,7 +73,10 @@ func (v *ProjectView) newTicketPane() *Pane {
 
 // openTicket opens the page on ticket t, at its top.
 func (v *ProjectView) openTicket(t store.Ticket) {
-	v.ticket = &ticketPage{t: t}
+	if v.slowText == nil {
+		v.slowText = slowText{}
+	}
+	v.ticket = &ticketPage{t: t, slow: v.slowText}
 	v.ticketScroll = Scroll{}
 	v.followTicket()
 }
@@ -311,9 +319,6 @@ func (p *ticketPage) describe(width int) []string {
 	if p.description != nil && p.width == width && p.body == p.t.Body {
 		return p.description
 	}
-	if p.body != p.t.Body {
-		p.slow = false
-	}
 	p.body, p.width = p.t.Body, width
 	p.description = p.render(width)
 	return p.description
@@ -324,7 +329,7 @@ func (p *ticketPage) render(width int) []string {
 	if strings.TrimSpace(p.body) == "" {
 		return none
 	}
-	if !p.slow {
+	if hash := sha256.Sum256([]byte(p.body)); !p.slow[hash] {
 		text, err := markdown(p.body, width)
 		switch {
 		case err == nil && text == "":
@@ -332,7 +337,9 @@ func (p *ticketPage) render(width int) []string {
 		case err == nil:
 			return strings.Split(text, "\n")
 		}
-		p.slow = errors.Is(err, errMarkdownSlow)
+		if errors.Is(err, errMarkdownSlow) {
+			p.slow[hash] = true
+		}
 	}
 	return wrapText(strings.TrimRight(plainMarkdown(p.body), " \n"), width)
 }

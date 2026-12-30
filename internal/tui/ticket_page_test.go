@@ -494,6 +494,93 @@ func TestTicketRendersOnce(t *testing.T) {
 	draw("another text after a slow one", "drawn **three**", 7)
 }
 
+// TestSlowTicketIsTriedOnce: a description that took too long to render shows as
+// plain text at once when its page opens again, by any way, and only a new text
+// is rendered. One that wasn't tried, since others still run, is tried again.
+func TestSlowTicketIsTriedOnce(t *testing.T) {
+	defer func() { markdown = renderMarkdown }()
+	tried, fail := map[string]int{}, errMarkdownSlow
+	markdown = func(s string, _ int) (string, error) {
+		tried[s]++
+		return "drawn " + s, fail
+	}
+	r, st := ticketRouter(t, "**slow**")
+	visit := func(what string, slow int, want string, keys ...string) {
+		t.Helper()
+		r.press(keys...)
+		if s := stripped(r.m); tried["**slow**"] != slow || !strings.Contains(s, want) {
+			t.Errorf("%s: tried %d times, want %d, with %q in\n%s", what, tried["**slow**"], slow, want, s)
+		}
+	}
+	visit("opened", 1, " **slow**", "enter")
+	visit("opened again", 1, " **slow**", "esc", "enter")
+	visit("stepped back to", 1, " **slow**", "]", "[")
+	r.project.ShowProject("api")
+	r.load()
+	r.press("3")
+	r.on(tabRow[backlogPage])
+	visit("the project opened again", 1, " **slow**", "enter")
+
+	fail = errMarkdownBusy
+	r.setTicket(st, 2, func(k *store.Ticket) { k.Body = "**next**" })
+	visit("while others run", 1, " **next**")
+	fail = nil
+	visit("once they end", 1, "drawn **next**", "esc", "enter")
+	r.setTicket(st, 2, func(k *store.Ticket) { k.Body = "**slow**" })
+	visit("the slow text again", 1, " **slow**")
+}
+
+// TestTicketPageAtSmallHeights: the lines that don't scroll give way to the
+// ticket when the page is too low for both.
+func TestTicketPageAtSmallHeights(t *testing.T) {
+	r, st := ticketRouter(t, "The body.")
+	r.press("enter")
+	draw := func(what string, width, height int, comments, gone bool) {
+		t.Helper()
+		s := ansi.Strip(r.project.ticketContent(width, height))
+		if n := strings.Count(s, "\n") + 1; n != height {
+			t.Errorf("%s: %d lines in %d", what, n, height)
+		}
+		if !strings.Contains(s, "Handle a closed board") {
+			t.Errorf("%s: the ticket doesn't show:\n%s", what, s)
+		}
+		if strings.Contains(s, CommentsText) != comments || strings.Contains(s, "has gone from the list") != gone {
+			t.Errorf("%s: want comments %v and gone %v:\n%s", what, comments, gone, s)
+		}
+	}
+	draw("1 row", 76, 1, false, false)
+	draw("5 rows", 76, 5, false, false)
+	draw("6 rows", 76, 6, true, false)
+	r.setTickets(st, nil)
+	draw("gone, 5 rows", 76, 5, false, false)
+	draw("gone, 6 rows", 76, 6, true, true) // two lines, a blank, one of the ticket, a blank, one
+	draw("gone, narrow", 24, 9, false, false)
+	if r.project.ticketContent(76, 0) != "" || r.project.ticketContent(0, 9) != "" {
+		t.Error("a page without room draws something")
+	}
+}
+
+// TestTicketPageClosedSaysNothing: what the page would say is empty without it.
+func TestTicketPageClosedSaysNothing(t *testing.T) {
+	r, _ := ticketRouter(t, "x")
+	v := r.project
+	if v.ticketStatus() != "" || v.ticketContent(76, 20) != "" {
+		t.Error("a page that isn't open says something")
+	}
+	if tab := v.newTicketPane().Pages[0].Tab(); tab.Name != "Ticket" || tab.Count != -1 {
+		t.Errorf("its tab is %+v", tab)
+	}
+	for _, a := range v.ticketActions() {
+		if hint := a.HintNow(); hint != "" {
+			t.Errorf("%s hints %q", a.Name, hint)
+		}
+	}
+	r.press("?")
+	if r.m.focusedScroll() != nil {
+		t.Error("text scrolls under an overlay")
+	}
+}
+
 // TestTicketPageKeepsThePanel: what is under the page stays as it was, the focus
 // on the panel included, for a page that opens from a session (#230).
 func TestTicketPageKeepsThePanel(t *testing.T) {

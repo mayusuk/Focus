@@ -157,6 +157,7 @@ type ProjectView struct {
 	// it is scrolled to.
 	ticket       *ticketPage
 	ticketScroll Scroll
+	slowText     slowText
 	// openGroups holds the IDs of the ticket groups whose sessions show.
 	openGroups map[string]bool
 	// doneOpen is set while the Done line's sessions show. reopening is set from
@@ -709,9 +710,8 @@ func (v *ProjectView) Show(data any) {
 }
 
 // Clear closes a ticket's page, or the peek panel, or else clears an active
-// filter, so Esc
-// does that before it goes back. The filter is the Backlog tab's, so on
-// the others Esc leaves it.
+// filter, so Esc does that before it goes back. The filter is the Backlog tab's,
+// so on the others Esc leaves it.
 func (v *ProjectView) Clear(m *Model) bool {
 	if v.ticket != nil {
 		v.closeTicket()

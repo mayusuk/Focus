@@ -1,8 +1,11 @@
 package tui
 
 import (
+	"errors"
+	"fmt"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode"
@@ -132,6 +135,8 @@ var markdownPlaces = map[string]string{
 	"link title": "[a](http://a.example \"%\")", "bare link": "http://a.example/?q=%", "angle link": "<http://a.example/%>",
 	"reference": "[a]\n\n[a]: http://a.example/% \"%\"", "image": "![%](http://a.example/%)", "table": "| % | b |\n|---|---|\n| % | [%](%) ![%](%) |",
 	"HTML": "<p title=\"%\">%</p>", "HTML in text": "a <b title=\"%\">%</b>", "HTML image": "<img alt=\"%\" src=\"http://a.example/%\">",
+	"HTML link": "a <a href=\"http://a.example/%\">%</a> b", "HTML link in a block": "<div>\n<a href='http://a.example/%'>%</a>\n</div>", "HTML link, open": "a <a href=\"%\"> b",
+	"wide table":   "| % | " + strings.Repeat("wide ", 20) + "|\n|---|---|\n| [%][r] | <a href=\"http://a.example/%\">%</a> |\n\n[r]: <http://b.example/%>",
 	"HTML comment": "a <!-- % --> b", "definition": "term %\n: %", "email": "a%@example.com",
 }
 
@@ -222,12 +227,24 @@ func TestMarkdownFitsTheWidth(t *testing.T) {
 	}
 }
 
+// waitRenderings waits until no rendering that was given up runs any more, so
+// that it takes no other test's place.
+func waitRenderings() {
+	for range markdownStuck {
+		markdownRuns <- struct{}{}
+	}
+	for range markdownStuck {
+		<-markdownRuns
+	}
+}
+
 // TestMarkdownGivesUp: text that takes Glamour minutes fails instead.
 func TestMarkdownGivesUp(t *testing.T) {
+	defer waitRenderings()
 	defer func(d time.Duration) { markdownWait = d }(markdownWait)
 	markdownWait = 20 * time.Millisecond
 	start := time.Now()
-	if _, err := renderMarkdown(strings.Repeat("> ", 4000), 76); err != errMarkdownSlow {
+	if _, err := renderMarkdown(strings.Repeat("> ", 1000), 76); err != errMarkdownSlow {
 		t.Errorf("it ended with %v", err)
 	}
 	if took := time.Since(start); took > 2*time.Second {
@@ -248,5 +265,177 @@ func TestMarkdownStyleColours(t *testing.T) {
 		if markdownColours.MatchString(bad) {
 			t.Errorf("%q would pass", bad)
 		}
+	}
+}
+
+// wideTable is a table of n columns, with a header and a row of three characters
+// in each.
+func wideTable(n int) string {
+	head, line, row := "|", "|", "|"
+	for i := range n {
+		head += fmt.Sprintf(" h%02d |", i)
+		line += "---|"
+		row += fmt.Sprintf(" %03d |", i)
+	}
+	return head + "\n" + line + "\n" + row
+}
+
+// TestMarkdownWideTables: a table that fits is drawn as one, and one that would
+// lose text shows as it is written, at any width and inside other elements.
+func TestMarkdownWideTables(t *testing.T) {
+	long := strings.Repeat("word ", 20)
+	inside := func(first, rest, s string) string { return first + strings.ReplaceAll(s, "\n", "\n"+rest) }
+	for what, tc := range map[string]struct {
+		s       string
+		width   int
+		written bool
+		want    []string
+	}{
+		"12 columns":        {wideTable(12), 76, false, []string{"h00", "h11", "000", "011"}},
+		"14 columns":        {wideTable(14), 76, true, []string{"| h00 |", "h13", "| 000 |", "013"}},
+		"20 columns":        {wideTable(20), 76, true, []string{"| h00 |", "h19", "| 000 |", "019"}},
+		"20 columns, wider": {wideTable(20), 196, false, []string{"h00", "h19", "000", "019"}},
+		"30 columns":        {wideTable(30), 76, true, []string{"h29", "029"}},
+		"a long header":     {"| " + long + "last | b |\n|--|--|\n| x | y |", 76, true, []string{"last | b |", "| x | y |"}},
+		"a long cell":       {"| a | b |\n|--|--|\n| " + long + "last | y |", 76, false, []string{"last", "y"}},
+		"a list of cells":   {"| a |\n|--|\n| … |\n| " + long + "|", 40, false, []string{"…", "word"}},
+		"a reference":       {"| [a][r] " + long + "| b |\n|--|--|\n| x | y |\n\n[r]: http://e.example/r", 76, true, []string{"[a][r]", "http://e.example/r"}},
+		"no pipes outside":  {strings.Trim(long, " ") + " | b\n--|--\nx | ~~~~ y", 40, true, []string{"x | ~~~~ y"}},
+		"an HTML link":      {"| <a href='http://e.example/h'>a</a> " + long + "| b |\n|--|--|\n| x | y |", 76, true, []string{"<a href='http://e.example/h'>a</a>"}},
+		"in a quote":        {inside("> text\n>\n> ", "> ", wideTable(20)) + "\n\nafter", 76, true, []string{"│   | h00", "019", "\nafter"}},
+		"in a list":         {inside("1. ", "   ", wideTable(20)) + "\n2. next", 76, true, []string{"| h00", "019", "\n2. next"}},
+		"in a quoted list":  {inside("> - ", ">   ", wideTable(20)) + "\n> - next", 76, true, []string{"| h00", "019", "│ • next"}},
+		"two":               {wideTable(3) + "\n\nbetween\n\n" + wideTable(20) + "\n\nafter", 76, true, []string{"┼", "\nbetween\n", "h19", "\nafter"}},
+		"half a page":       {wideTable(1), 1, true, []string{"h", "0"}},
+	} {
+		out := rendered(t, tc.s, tc.width)
+		checkSafe(t, what, out)
+		plain := ansi.Strip(out)
+		if got := strings.Contains(plain, "--|"); got != tc.written && tc.width > 1 {
+			t.Errorf("%s: as written is %v, want %v:\n%s", what, got, tc.written, plain)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(plain, want) {
+				t.Errorf("%s lacks %q:\n%s", what, want, plain)
+			}
+		}
+	}
+	// At every width, inside each container, every character of the table shows.
+	for _, n := range []int{2, 5, 9, 14} {
+		for what, s := range map[string]string{
+			"": wideTable(n), "quote": inside("> ", "> ", wideTable(n)), "list": inside("10. ", "    ", wideTable(n)),
+			"nested": inside("- a\n  - ", "    ", wideTable(n)), "definition": inside("term\n\n: ", "  ", wideTable(n)),
+		} {
+			for width := 12; width < 120; width += 5 {
+				plain := strings.Join(strings.FieldsFunc(ansi.Strip(rendered(t, s, width)), func(r rune) bool {
+					return unicode.IsSpace(r) || r == '│'
+				}), "")
+				if got := strings.Count(plain, "h"); got != n || strings.Contains(plain, "…") {
+					t.Errorf("%d columns in %q at %d show %d headers:\n%s", n, what, width, got, plain)
+				}
+			}
+		}
+	}
+}
+
+// TestMarkdownTablesThatCantBeDrawn: showAll fails when a table can't be tried, and
+// one without any room shows as it is written.
+func TestMarkdownTablesThatCantBeDrawn(t *testing.T) {
+	broken := errors.New("broken")
+	for fails := 1; fails <= 2; fails++ {
+		calls := 0
+		_, err := showAll(wideTable(20), 76, func(s string, width int) (string, error) {
+			if calls++; calls == fails {
+				return "", broken
+			}
+			return drawMarkdown(s, width)
+		})
+		if err != broken || calls != fails {
+			t.Errorf("when drawing %d fails: %v after %d", fails, err, calls)
+		}
+	}
+	got, err := showAll("> > > "+strings.ReplaceAll(wideTable(2), "\n", "\n> > > "), 6, nil)
+	if err != nil || !strings.HasPrefix(got, "> > > ~~~\n> > > | h00 | h01 |\n") || !strings.HasSuffix(got, "| 000 | 001 |\n> > > ~~~\n") {
+		t.Errorf("without room: %q, %v", got, err)
+	}
+	if got := fenceTables("no table", []int{0}); got != "no table" {
+		t.Errorf("a table that isn't there: %q", got)
+	}
+}
+
+// TestMarkdownHTMLLinks: the address of a link written in HTML shows after its
+// text, as that of any other link does.
+func TestMarkdownHTMLLinks(t *testing.T) {
+	for in, want := range map[string]string{
+		`<a href="https://e.com/x">docs</a> and text`:                                  "docs https://e.com/x and text",
+		`see <A class=x HREF=https://e.com/x>docs</A>.`:                                "see docs https://e.com/x.",
+		`**<a href="https://e.com/a_b_c">wow!</a>** x`:                                 "wow! https://e.com/a_b_c x",
+		`<a href="https://e.com/?a=1&amp;copy=2">q</a>`:                                "q https://e.com/?a=1&copy=2",
+		`<a href="/a(b)|c&lt;d">q</a>`:                                                 "q /a(b)|c<d",
+		"<a href=\"https://e.com/x\">open":                                             " https://e.com/x open",
+		`<a href="u1">a <a href="u2">b</a>`:                                            " u1 a b u2",
+		`<a href="#top">up</a> <a name="n">here</a> <a href="">none</a> </a>`:          "up here none",
+		"`<a href=\"x\">y</a>`":                                                        `<a href="x">y</a>`,
+		"<p align=\"center\">\n<a href=\"https://e.com/x?a=1&amp;b=2\">docs</a>\n</p>": "docs https://e.com/x?a=1&b=2",
+		"> <div>\n> <a href='/rel'>docs</a> more\n> </div>":                            "│ docs /rel more",
+		"<div><a href='/one'>1</a>\n<a href='/two'>2":                                  "1 /one\n2 /two",
+		"<div>\n<a href='/one'>1 <a href='/two'>2</a></div>":                           "1  /one2 /two",
+		"| a |\n|--|\n| <a href='/cell'>docs</a> |":                                    "docs /cell",
+		"<pre>\n<a href='/p'>1</a>\n</pre>":                                            "1 /p",
+		"<pre>\n1\n<a href='/p'>2</pre>":                                               "1\n2 /p",
+		`<abbr title="x">a</abbr>`:                                                     "a",
+	} {
+		got := ansi.Strip(rendered(t, in, 60))
+		if got != want && !(strings.HasPrefix(in, "|") && strings.Contains(got, want)) {
+			t.Errorf("%q shows %q, want %q", in, got, want)
+		}
+	}
+}
+
+// TestMarkdownPanics: a panic in Glamour, which would end Focus, is an error.
+func TestMarkdownPanics(t *testing.T) {
+	defer func() { drawMarkdown = glamourDraw }()
+	drawMarkdown = func(string, int) (string, error) { return "", errors.New("broken") }
+	if out, err := renderMarkdown("x", 76); err == nil || err.Error() != "broken" || out != "" {
+		t.Errorf("an error gives %q and %v", out, err)
+	}
+	drawMarkdown = func(string, int) (string, error) { panic("oh no") }
+	out, err := renderMarkdown("x", 76)
+	if err == nil || err.Error() != "rendering the Markdown: oh no" || out != "" {
+		t.Errorf("it gives %q and %v", out, err)
+	}
+	r, _ := ticketRouter(t, "**written**")
+	r.press("enter")
+	if s := stripped(r.m); !strings.Contains(s, "**written**") {
+		t.Errorf("the page lacks the plain text:\n%s", s)
+	}
+}
+
+// TestMarkdownStuckRenderings: only so many renderings that were given up run at
+// a time, and there is room again when they end.
+func TestMarkdownStuckRenderings(t *testing.T) {
+	defer func(d time.Duration) { drawMarkdown, markdownWait = glamourDraw, d }(markdownWait)
+	end, runs := make(chan struct{}), atomic.Int32{}
+	drawMarkdown = func(s string, _ int) (string, error) {
+		runs.Add(1)
+		if s == "slow" {
+			<-end
+		}
+		return "drawn", nil
+	}
+	markdownWait = time.Millisecond
+	for range markdownStuck {
+		if _, err := renderMarkdown("slow", 76); err != errMarkdownSlow {
+			t.Errorf("a slow one gives %v", err)
+		}
+	}
+	markdownWait = time.Minute
+	if _, err := renderMarkdown("quick", 76); err != errMarkdownBusy || runs.Load() != markdownStuck {
+		t.Errorf("with %d running, one more gives %v", runs.Load(), err)
+	}
+	close(end)
+	waitRenderings()
+	if out, err := renderMarkdown("quick", 76); out != "drawn" || err != nil {
+		t.Errorf("after they end it gives %q and %v", out, err)
 	}
 }
