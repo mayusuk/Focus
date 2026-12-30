@@ -58,10 +58,12 @@ Done as planned, in `internal/tui/markdown_source.go`. The tests are in `interna
 
 The comparison went further than the issue in one respect that matters: a table's header could be cut, with its text lost, in a task, a definition, or some lists.
 
-The generated run is not a test here, since `TestMarkdownTableRoom` and the loops of `TestMarkdownWideTables` cover what it found, and always try the same. Its last run, of two minutes in all, tried 11,601 descriptions with a table, of which 2,391 show it as written, and none broke D12. An earlier form of the comparison found 266 faults in 2,921 with the code before this change. It also tried 137,078 with HTML links: no text ran on from an address. In 56, made of random unpaired `*` right after a link, the space before the marks changes which of them count as emphasis, so that a stray `*` shows or not. It did so before too, and it is left as it is.
+The generated run is not a test here, since `TestMarkdownTableRoom` and the loops of `TestMarkdownWideTables` cover what it found, and always try the same. Its last run, of two minutes in all, tried 11,601 descriptions with a table, of which 2,391 show it as written, and none broke D12. An earlier form of the comparison found 266 faults in 2,921 with the code before this change. It also tried 137,078 with HTML links: no text ran on from an address. In 56, made of random unpaired `*` right after a link, the space before the marks changes which of them count as emphasis, so that a stray `*` shows or not. The code before this change does the same: another run found 40 such texts in 82,993, and it changed the emphasis of all 40 too. It is left as it is.
 
 After an HTML link, the code looks at the next 300 bytes rather than 1000, since reading tags properly takes longer: 65 kB of empty links took half a second, and now take 0.2 s.
 
 Not changed: text also runs on from the address of a link or image written in Markdown, as in `[a](/a)b`, which shows as `a /ab`. #229's D3 asks for the space after a link written in HTML only.
 
 The whole `scripts/check.sh` passed, with the integration tests, on its second run. The first failed only in `TestQuestionsNotifyWithFocusClosed`, which is flaky under load (#244).
+
+Review round 1: R1 keeps the space when the 300 bytes end right after a tag or a mark, since what follows isn't known then. R2 tests that a closing bracket or quote ends the address, whatever follows (D1). Nothing was pushed back on.
