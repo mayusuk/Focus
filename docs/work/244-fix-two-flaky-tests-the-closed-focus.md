@@ -75,3 +75,5 @@ Each test still fails when what it checks is broken, tried one at a time and not
 - `TestCodexCrash`: the exit code is another; the crash fires SessionEnd.
 
 The first baseline run failed, only in `TestQuestionsNotifyWithFocusClosed/claude/pipes`, the failure this issue is about. The branch was created after a second full baseline run passed.
+
+The whole `scripts/check.sh`, with the integration tests, passed on its first run with the fixes.
