@@ -15,6 +15,7 @@ import (
 	"github.com/mayusuk/focus/internal/core"
 	"github.com/mayusuk/focus/internal/rules"
 	"github.com/mayusuk/focus/internal/store"
+	"github.com/mayusuk/focus/internal/tracker"
 )
 
 // barRouter shows a project with sessions that need the developer on Running
@@ -310,6 +311,45 @@ func TestFirstTabAgain(t *testing.T) {
 	r.wantPage("once it is archived", backlogPage)
 	if r.project.PeekOpen() {
 		t.Error("the panel is open on Backlog")
+	}
+}
+
+// TestReopeningKeepsThePlace: opening the project that showed last keeps each
+// tab's selection and the filter (work plan D5).
+func TestReopeningKeepsThePlace(t *testing.T) {
+	r, _ := tabsRouter(t, nil)
+	r.press("3", "f", "b", "u", "g", "enter")
+	for _, row := range tabRow {
+		r.on(row)
+	}
+	r.firstOpen("api")
+	r.load()
+	for page, tab := range tabs {
+		r.press(tab.key)
+		r.wantTab("after opening it again, "+tab.key, page, tabRow[page])
+	}
+	r.press("3")
+	if s := r.bar(); !strings.Contains(s, "Backlog filter: bug") {
+		t.Errorf("the bar is %q, want the filter in it", s)
+	}
+}
+
+// TestFirstTabWhileDispatching: a ticket still being dispatched is nothing in
+// Running, so the project opens on Backlog, where its row says so (work plan D6).
+func TestFirstTabWhileDispatching(t *testing.T) {
+	r, _ := outsideRouter(t, nil)
+	id := tracker.TicketID{Repo: "acme/api", Number: 2}
+	r.project.startDispatch(r.m, core.DispatchRequest{Project: apiConfig().Projects[0], Ticket: id}, dispatchTicket{id: id})
+	r.firstOpen("api")
+	r.load()
+	r.wantPage("with a dispatch under way", backlogPage)
+	if got := r.bar(); !strings.HasPrefix(got, "1 Running (0) │") {
+		t.Errorf("the bar is %q, want nothing in Running", got)
+	}
+	if !slices.ContainsFunc(strings.Split(stripped(r.m), "\n"), func(l string) bool {
+		return strings.Contains(l, "#2 Handle a closed board") && strings.Contains(l, "Starting…")
+	}) {
+		t.Errorf("the ticket's row doesn't say Starting…:\n%s", stripped(r.m))
 	}
 }
 
