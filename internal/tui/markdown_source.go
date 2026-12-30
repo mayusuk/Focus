@@ -267,17 +267,22 @@ type tableIn struct {
 	prefix      string
 }
 
-// linePrefix is the white space and quote marks that a line starts with.
-var linePrefix = regexp.MustCompile(`^[ \t>]*`)
+// delimiterRow is the line under a table's header, after what is before its text.
+var delimiterRow = regexp.MustCompile(`[-:|].*`)
 
 func tablePlace(s string, t *extast.Table) tableIn {
 	p := tableIn{start: t.FirstChild().Pos()}
-	p.stop = p.start
-	// A header, the line under it, and a line for each other row.
-	for range t.ChildCount() + 1 {
-		line, _, _ := strings.Cut(s[p.stop:], "\n")
-		p.stop = min(p.stop+len(line)+1, len(s))
-		p.lines = append(p.lines, linePrefix.ReplaceAllString(line, ""))
+	// The parser says where a row starts after its containers' marks. A > there is
+	// the row's own.
+	for row := t.FirstChild(); row != nil; row = row.NextSibling() {
+		line, _, _ := strings.Cut(s[row.Pos():], "\n")
+		p.lines = append(p.lines, strings.TrimLeft(line, " "))
+		p.stop = min(row.Pos()+len(line)+1, len(s))
+		if row == t.FirstChild() {
+			line, _, _ = strings.Cut(s[p.stop:], "\n")
+			p.lines = append(p.lines, delimiterRow.FindString(line))
+			p.stop = min(p.stop+len(line)+1, len(s))
+		}
 	}
 	for n := t.Parent(); n != nil; n = n.Parent() {
 		switch n := n.(type) {
@@ -314,7 +319,14 @@ func fenceTables(s string, which []int) string {
 		for strings.Contains(written, fence) {
 			fence += "~"
 		}
-		b.WriteString(s[at:p.start])
+		// The header's line needn't have the whole prefix either, unless its
+		// containers start on it, as in - | a |.
+		line := strings.LastIndexByte(s[:p.start], '\n') + 1
+		if strings.Trim(s[line:p.start], " \t>") == "" {
+			b.WriteString(s[at:line] + p.prefix)
+		} else {
+			b.WriteString(s[at:p.start])
+		}
 		b.WriteString(strings.ReplaceAll(fence+"\n"+written+"\n"+fence, "\n", "\n"+p.prefix) + "\n")
 		at = p.stop
 	}
@@ -367,7 +379,9 @@ func losesText(s string, t *extast.Table, pc parser.Context, width int, draw fun
 	}
 	p := tablePlace(s, t)
 	var b strings.Builder
-	b.WriteString(strings.Join(p.lines, "\n") + "\n")
+	// Rows indented so after text are only text, and one such as "- a | b"
+	// starts no list.
+	b.WriteString("x\n    " + p.lines[0] + "\n" + strings.Join(p.lines[1:], "\n    ") + "\n")
 	for _, r := range pc.References() {
 		// The label is as written, and the address is read already.
 		fmt.Fprintf(&b, "\n[%s]: %s\n", r.Label(), strings.TrimSuffix(strings.TrimPrefix(emptyLink(string(r.Destination())), "[]("), ")"))

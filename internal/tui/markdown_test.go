@@ -292,21 +292,23 @@ func TestMarkdownWideTables(t *testing.T) {
 		written bool
 		want    []string
 	}{
-		"12 columns":        {wideTable(12), 76, false, []string{"h00", "h11", "000", "011"}},
-		"14 columns":        {wideTable(14), 76, true, []string{"| h00 |", "h13", "| 000 |", "013"}},
-		"20 columns":        {wideTable(20), 76, true, []string{"| h00 |", "h19", "| 000 |", "019"}},
-		"20 columns, wider": {wideTable(20), 196, false, []string{"h00", "h19", "000", "019"}},
-		"30 columns":        {wideTable(30), 76, true, []string{"h29", "029"}},
-		"a long header":     {"| " + long + "last | b |\n|--|--|\n| x | y |", 76, true, []string{"last | b |", "| x | y |"}},
-		"a long cell":       {"| a | b |\n|--|--|\n| " + long + "last | y |", 76, false, []string{"last", "y"}},
-		"a list of cells":   {"| a |\n|--|\n| … |\n| " + long + "|", 40, false, []string{"…", "word"}},
-		"a reference":       {"| [a][r] " + long + "| b |\n|--|--|\n| x | y |\n\n[r]: http://e.example/r", 76, true, []string{"[a][r]", "http://e.example/r"}},
-		"no pipes outside":  {strings.Trim(long, " ") + " | b\n--|--\nx | ~~~~ y", 40, true, []string{"x | ~~~~ y"}},
-		"an HTML link":      {"| <a href='http://e.example/h'>a</a> " + long + "| b |\n|--|--|\n| x | y |", 76, true, []string{"<a href='http://e.example/h'>a</a>"}},
-		"in a quote":        {inside("> text\n>\n> ", "> ", wideTable(20)) + "\n\nafter", 76, true, []string{"│   | h00", "019", "\nafter"}},
-		"in a list":         {inside("1. ", "   ", wideTable(20)) + "\n2. next", 76, true, []string{"| h00", "019", "\n2. next"}},
-		"in a quoted list":  {inside("> - ", ">   ", wideTable(20)) + "\n> - next", 76, true, []string{"| h00", "019", "│ • next"}},
-		"two":               {wideTable(3) + "\n\nbetween\n\n" + wideTable(20) + "\n\nafter", 76, true, []string{"┼", "\nbetween\n", "h19", "\nafter"}},
+		"12 columns":         {wideTable(12), 76, false, []string{"h00", "h11", "000", "011"}},
+		"14 columns":         {wideTable(14), 76, true, []string{"| h00 |", "h13", "| 000 |", "013"}},
+		"20 columns":         {wideTable(20), 76, true, []string{"| h00 |", "h19", "| 000 |", "019"}},
+		"20 columns, wider":  {wideTable(20), 196, false, []string{"h00", "h19", "000", "019"}},
+		"30 columns":         {wideTable(30), 76, true, []string{"h29", "029"}},
+		"a long header":      {"| " + long + "last | b |\n|--|--|\n| x | y |", 76, true, []string{"last | b |", "| x | y |"}},
+		"a long cell":        {"| a | b |\n|--|--|\n| " + long + "last | y |", 76, false, []string{"last", "y"}},
+		"a list of cells":    {"| a |\n|--|\n| … |\n| " + long + "|", 40, false, []string{"…", "word"}},
+		"a reference":        {"| [a][r] " + long + "| b |\n|--|--|\n| x | y |\n\n[r]: http://e.example/r", 76, true, []string{"[a][r]", "http://e.example/r"}},
+		"no pipes outside":   {strings.Trim(long, " ") + " | b\n--|--\nx | ~~~~ y", 40, true, []string{"x | ~~~~ y"}},
+		"a row's own >":      {strings.Trim(long, " ") + " | b\n--|--\n    > x | y", 40, true, []string{"> x | y"}},
+		"a row like a fence": {"text\n| hh0 | www.example.comh1 | [li](http://e.example/x)h2 |\n|--|--|--|\n     ~~~r0 | yes and no and so on for longr1 | xr2", 61, true, []string{"text\n", "[li](http://e.example/x)h2 |", "~~~r0 | yes"}},
+		"an HTML link":       {"| <a href='http://e.example/h'>a</a> " + long + "| b |\n|--|--|\n| x | y |", 76, true, []string{"<a href='http://e.example/h'>a</a>"}},
+		"in a quote":         {inside("> text\n>\n> ", "> ", wideTable(20)) + "\n\nafter", 76, true, []string{"│   | h00", "019", "\nafter"}},
+		"in a list":          {inside("1. ", "   ", wideTable(20)) + "\n2. next", 76, true, []string{"| h00", "019", "\n2. next"}},
+		"in a quoted list":   {inside("> - ", ">   ", wideTable(20)) + "\n> - next", 76, true, []string{"| h00", "019", "│ • next"}},
+		"two":                {wideTable(3) + "\n\nbetween\n\n" + wideTable(20) + "\n\nafter", 76, true, []string{"┼", "\nbetween\n", "h19", "\nafter"}},
 	} {
 		out := rendered(t, tc.s, tc.width)
 		checkSafe(t, what, out)
@@ -320,19 +322,21 @@ func TestMarkdownWideTables(t *testing.T) {
 			}
 		}
 	}
-	// The lines after a mark's own needn't have its indent or marks. What is after
-	// the table is still rendered.
+	// The lines after a mark's own needn't have its indent or marks, also when the
+	// table's header is one of them. What is after the table is still rendered.
 	table := "| " + long + "last | b |\n|--|--|\n| x | y |"
 	for _, first := range []string{"- ", "1. ", "10. ", "> ", "> - ", "- > ", "> > ", "- - ", "  - ", "text\n: "} {
 		for _, rest := range []string{"", " ", "> ", "  "} {
-			out := rendered(t, inside(first, rest, table)+"\n\nafter *this*", 76)
-			checkSafe(t, first, out)
-			plain := ansi.Strip(out)
 			if rest == "> " && !strings.Contains(first, ">") || rest == "  " && strings.HasSuffix(first, "> - ") {
 				continue // Another element starts there, so there is no table.
 			}
-			if !strings.Contains(plain, "last | b |") || !strings.Contains(plain, "| x | y |") || !strings.HasSuffix(plain, "after this") || strings.Contains(plain, "~") {
-				t.Errorf("after %q, with %q before the other lines:\n%s", first, rest, plain)
+			for _, before := range []string{"", "before\n"} {
+				out := rendered(t, inside(first, rest, before+table)+"\n\nafter *this*", 76)
+				checkSafe(t, first, out)
+				plain := ansi.Strip(out)
+				if !strings.Contains(plain, "last | b |") || !strings.Contains(plain, "| x | y |") || !strings.HasSuffix(plain, "after this") || strings.Contains(plain, "~") {
+					t.Errorf("after %q and %q, with %q before the other lines:\n%s", first, before, rest, plain)
+				}
 			}
 		}
 	}
