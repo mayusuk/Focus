@@ -3,7 +3,7 @@
 **Issue:** [#230](https://github.com/mayusuk/Focus/issues/230) (feature)
 **Branch:** `issue/230-open-a-session-s-ticket-with-one-key`
 **Base:** `origin/main @ 5263bcb` (checked before branching)
-**Status:** In progress
+**Status:** Done
 
 ## Summary
 
@@ -61,4 +61,10 @@ The whole `scripts/check.sh`, without `--unit`, as the issue asks.
 
 ## Outcome
 
-_Not done yet._
+Done as planned. The page and its key are in `internal/tui/ticket_page.go`, with tests in `session_ticket_test.go`, and the panel's line in `peek.go`.
+
+About 50 snapshots changed, in the hint line, the panel's ticket line and Help only, and 6 are new, `TestSessionTicketGolden` at 80 and 200 columns. `TestReadTickets` goes on to a session's ticket at 80 columns, and `TestSC004EveryActionByItsKey` runs the new action by its key. `TestKeymapRules` used `t` as a free key, and now uses `T`.
+
+At 80 columns the status line cuts long messages, so those of this page start with what matters. The question of a dispatch again is cut there too, as it was on the session's row.
+
+The whole `scripts/check.sh` passed, with the integration tests, on its second run. The first failed only in `TestQuestionsNotifyWithFocusClosed`, which is known to be flaky under load. The first baseline failed only in `TestCodexCrash`, which this work doesn't touch: like the test in #244, it writes empty input to a process that may have exited. It passed 15 times out of 15 alone, and in the three later runs.
