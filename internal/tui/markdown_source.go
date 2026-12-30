@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/yuin/goldmark"
@@ -100,7 +101,7 @@ func showLinks(s string) string {
 			end := n.Segments.At(n.Segments.Len() - 1).Stop
 			switch address, closes := anchor(string(n.Segments.Value(src))); {
 			case closes && open != "":
-				out = append(out, insertion{end, emptyLink(open)})
+				out = append(out, insertion{end, emptyLink(open) + gapBefore(s[end:], ".,;:!?)]}'\"*_~`")})
 				open = ""
 			case address != "":
 				unclosed()
@@ -144,6 +145,22 @@ func emptyLink(address string) string {
 	return "[](<" + strings.NewReplacer(`\`, `\\`, "<", `\<`, ">", `\>`, "|", `\|`).Replace(address) + ">)"
 }
 
+// htmlTags are the tags that text starts with.
+var htmlTags = regexp.MustCompile(`^(?:<[^>]*>)*`)
+
+// gapBefore is the space that keeps an address apart from s, the source after
+// it. Tags don't show, so what counts is the text after them. None is needed when
+// that starts with white space or one of the marks in ends, which end an address
+// for a reader, or which Markdown has after a word, as in **word**.
+func gapBefore[T string | []byte](s T, ends string) string {
+	near := string(s[:min(len(s), 1000)]) // so that thousands of tags take no time
+	r, size := utf8.DecodeRuneInString(near[len(htmlTags.FindString(near)):])
+	if size == 0 || unicode.IsSpace(r) || strings.ContainsRune(ends, r) {
+		return ""
+	}
+	return " "
+}
+
 // blockLinks are the addresses of the links in an HTML block, whose text shows as
 // it is, each before its </a> or at the block's end.
 func blockLinks(src []byte, n *ast.HTMLBlock) []insertion {
@@ -171,7 +188,8 @@ func blockLinks(src []byte, n *ast.HTMLBlock) []insertion {
 	open, at := "", 0
 	show := func(at int) {
 		if open != "" {
-			out = append(out, insertion{place(at), " " + html.EscapeString(open)})
+			p := place(at)
+			out = append(out, insertion{p, " " + html.EscapeString(open) + gapBefore(src[p:], ".,;:!?)]}'\"")})
 		}
 		open = ""
 	}
