@@ -637,4 +637,23 @@ func TestCleanupOfferOpensTheLine(t *testing.T) {
 		r.load()
 		r.wantDone("the last of them", "session:stopped", true)
 	})
+	t.Run("a group that isn't Done, with nothing else Done", func(t *testing.T) {
+		group := doneGroup("g", 60)
+		group[0].status, group[1].status, group[1].cleaned = isWorking, isWorking, true
+		r, st := doneRouter(t, append(group, everyState[7])...)
+		r.on("session:stopped")
+		merge(t, st, "g-api")
+		r.load()
+		if s := r.said(); !strings.HasPrefix(s, "#60 in acme/api Done: c on its row") {
+			t.Errorf("Focus says %q, want the offer", s)
+		}
+		// The other one has no worktree, so its merge offers nothing.
+		r.m.msg = message{}
+		merge(t, st, "g-web")
+		r.load()
+		if s := r.said(); s != "" {
+			t.Errorf("Focus says %q", s)
+		}
+		r.wantDone("the group is Done without an offer", "session:stopped", false)
+	})
 }

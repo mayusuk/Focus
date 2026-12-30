@@ -102,6 +102,8 @@ func (v *ProjectView) setRunning(linked []listEntry) {
 	if at < 0 {
 		at = len(entries)
 	}
+	// Also with nothing Done, so that an offer never opens the line later.
+	offered := v.takeOffered(entries)
 	cols := &sessionColumns{}
 	rows := v.headedRows(entries[:at], cols)
 	line, shut := len(rows), false
@@ -111,7 +113,7 @@ func (v *ProjectView) setRunning(linked []listEntry) {
 			below = append(below, v.rowsOf(e, cols)...)
 		}
 		selected := had && relatedRow(rows, was) < 0 && relatedRow(below, was) >= 0
-		if v.takeOffered(entries) || slices.ContainsFunc(below, v.wanted) || selected && !under && !v.reopening {
+		if offered || slices.ContainsFunc(below, v.wanted) || selected && !under && !v.reopening {
 			v.doneOpen = true
 		}
 		shut = selected && !v.doneOpen
