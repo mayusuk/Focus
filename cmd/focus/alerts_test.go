@@ -245,7 +245,21 @@ func testNotifiesWithFocusClosed(t *testing.T, agentName string, viaTmux bool) {
 	// Each call's arguments go to a file of its own, whole once it is there.
 	bin, posts := t.TempDir(), t.TempDir()
 	stub := "#!/bin/sh\nprintf '%s\\0' \"$@\" > '" + posts + "'/tmp.$$ && mv '" + posts + "'/tmp.$$ '" + posts + "'/post.$$\n"
-	if err := os.WriteFile(filepath.Join(bin, "terminal-notifier"), []byte(stub), 0o755); err != nil {
+	notifier := filepath.Join(bin, notify.TerminalNotifier)
+	if err := os.WriteFile(notifier, []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Focus gives a post 2 seconds and doesn't send it again, which the
+	// stub's first start can outlast. That one is made here, and its record
+	// removed.
+	if err := runOnce(notifier, "first run"); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := filepath.Glob(filepath.Join(posts, "post.*"))
+	if len(first) != 1 {
+		t.Fatalf("the stub's first run left %d records, want 1", len(first))
+	}
+	if err := os.Remove(first[0]); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
