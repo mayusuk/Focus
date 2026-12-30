@@ -8,13 +8,16 @@ import (
 )
 
 // openHelp presses ? and waits for the help titled title, with what every help
-// ends with.
+// ends with, which G shows when it doesn't fit.
 func (u *focusTUI) openHelp(title string) {
 	u.t.Helper()
 	u.press("?")
 	u.waitText("│ Help")
 	u.waitText(title)
+	u.press("G")
 	u.waitText("While attached to a session")
+	u.press("g", "g")
+	u.waitText(title)
 	u.waitText("? help")
 }
 
@@ -22,7 +25,7 @@ func (u *focusTUI) openHelp(title string) {
 func (u *focusTUI) closeHelp() {
 	u.t.Helper()
 	u.press("q")
-	u.waitGone("While attached to a session")
+	u.waitGone("│ Help")
 }
 
 // TestHelpInEveryView is US11.1: in every view, in the dispatch picker and in

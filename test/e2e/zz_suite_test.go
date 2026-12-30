@@ -80,6 +80,17 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	u.waitHeading("Backlog (2)")
 	u.press("R")
 	u.waitStatus("Refreshing the backlog")
+
+	// Enter opens a ticket's page, where ] and [ go to the others, and Esc goes
+	// back.
+	u.find("#7 Add the store")
+	u.press("enter")
+	u.waitText("Ticket #7")
+	u.waitText("Please add the store.")
+	u.press("]", "[", "[", "]")
+	u.waitText("Ticket #")
+	u.press("esc")
+	u.waitHeading("Backlog (2)")
 	linkByKey(u)
 	u.dispatch(7, "Add the store")
 	id := w.session("api", 7)
