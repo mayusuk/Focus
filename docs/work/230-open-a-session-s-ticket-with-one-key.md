@@ -71,3 +71,5 @@ About 50 snapshots changed, in the hint line, the panel's ticket line and Help o
 At 80 columns the status line cuts long messages, so those of this page start with what matters. The question of a dispatch again is cut there too, as it was on the session's row.
 
 The whole `scripts/check.sh` passed, with the integration tests, on its second run. The first failed only in `TestQuestionsNotifyWithFocusClosed`, which is known to be flaky under load. The first baseline failed only in `TestCodexCrash`, which this work doesn't touch: like the test in #244, it writes empty input to a process that may have exited. It passed 15 times out of 15 alone, and in the three later runs.
+
+Review round 1: R1 completed D4 and added D9 to D11, R2 added `TestSessionTicketWhileStarting`, and R3 rewrapped a comment. A check of the coverage added `TestSessionTicketChoosesItsTab` and two cases to other tests. Nothing was pushed back on.
