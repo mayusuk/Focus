@@ -151,7 +151,7 @@ Do this once in iTerm2 and once in Terminal.app.
 3. Press Tab until the checks page shows. The `lint` check shows as failed (wait for the run on GitHub to finish, then `R`). Select it and press `S`: Focus sends the failure to the agent, returns to the Project view, and the session shows Working again.
 4. J5.3, opening a file at a line in the editor, is US7, a Phase 4 story: Phase 1's Diff view has no key for it, so skip it.
 5. Back on A, press `r` and ask for a change ("Add a line about tests."): the session goes back to Working, and then Ready for review once it pushes.
-6. Press `m`: "Marked #<A> done", and A moves to Done. (Cleanup, archive and remove are Phase 3; A stays in the list.)
+6. Press `m`: "Marked #<A> done", and A moves below the line `✓ Done (1)`, still selected. `h` closes the line and Enter opens it. (Cleanup, archive and remove are Phase 3; A stays in the list.)
 7. On a Done or Stopped session, Ctrl-D asks before starting a second session for the ticket; answer `y` and Esc out of the picker: "Dispatch cancelled".
 
 ## 7. Failures and closing Focus (US2)

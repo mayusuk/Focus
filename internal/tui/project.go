@@ -438,8 +438,8 @@ func (v *ProjectView) switchTo(name string) {
 }
 
 // Actions are the view's own: show a tab; dispatch a ticket, or a finished session's
-// ticket again; close a ticket group or the Done line; filter and refresh the backlog; the
-// peek panel's; archive, remove and clean up; attach; link an outside session
+// ticket again; close a ticket group or the Done line; filter and refresh the
+// backlog; the peek panel's; archive, remove and clean up; attach; link an outside session
 // to a ticket; and b, which jumps to the next blocked session from any view.
 // The dispatch picker's and the link list's come with them, in their own
 // scopes.
@@ -460,8 +460,8 @@ func (v *ProjectView) Actions() []Action {
 // columns (SC-008): on a session's row, clean up when it is Done and has a
 // worktree, the peek panel's answers and attach when they apply to its state;
 // on a ticket group's row, Enter, and dispatch once every session is Stopped
-// or Done; on the Done line, Enter; on a ticket, dispatch; on a tab with nothing to select, the other
-// tabs. The jump to the next blocked session follows on every row, and then
+// or Done; on the Done line, Enter; on a ticket, dispatch; on a tab with
+// nothing to select, the other tabs. The jump to the next blocked session follows on every row, and then
 // what else applies: diff, dispatch once the session is Stopped or Done, mark
 // done and stop, and archive and remove, which come early once the agent has
 // ended. The other tabs come next, but on a ticket Running comes before the
