@@ -16,16 +16,16 @@ func ShellActions() []Action {
 	inLists := []ViewID{Link, Help}
 	return []Action{
 		{Name: "down", Overlays: inLists, Keys: []string{"j", "down"}, Hint: "down", Run: func(m *Model) tea.Cmd {
-			return m.moveList(func(l *List) { l.Move(1) })
+			return m.move(func(l *List) { l.Move(1) }, func(s *Scroll) { s.Move(1) })
 		}},
 		{Name: "up", Overlays: inLists, Keys: []string{"k", "up"}, Hint: "up", Run: func(m *Model) tea.Cmd {
-			return m.moveList(func(l *List) { l.Move(-1) })
+			return m.move(func(l *List) { l.Move(-1) }, func(s *Scroll) { s.Move(-1) })
 		}},
 		{Name: "top", Overlays: inLists, Keys: []string{"g g", "home"}, Hint: "top", Run: func(m *Model) tea.Cmd {
-			return m.moveList(func(l *List) { l.Select(0) })
+			return m.move(func(l *List) { l.Select(0) }, func(s *Scroll) { s.Move(-s.total) })
 		}},
 		{Name: "bottom", Overlays: inLists, Keys: []string{"G", "end"}, Hint: "bottom", Run: func(m *Model) tea.Cmd {
-			return m.moveList(func(l *List) { l.Select(l.Len() - 1) })
+			return m.move(func(l *List) { l.Select(l.Len() - 1) }, func(s *Scroll) { s.Move(s.total) })
 		}},
 		{Name: "search", Overlays: inLists, Keys: []string{"/"}, Hint: "search", Run: (*Model).openSearch},
 		{Name: "search-next", Overlays: inLists, Keys: []string{"n"}, Hint: "next match", Run: func(m *Model) tea.Cmd {
@@ -63,10 +63,13 @@ func ShellActions() []Action {
 	}
 }
 
-// moveList applies a motion to the focused pane's list.
-func (m *Model) moveList(move func(*List)) tea.Cmd {
+// move applies a motion to the focused pane: to its list, or to its text when
+// that scrolls.
+func (m *Model) move(list func(*List), text func(*Scroll)) tea.Cmd {
 	if l := m.FocusedList(); l != nil {
-		move(l)
+		list(l)
+	} else if s := m.focusedScroll(); s != nil {
+		text(s)
 	}
 	return nil
 }

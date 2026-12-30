@@ -27,7 +27,7 @@ Enter on a ticket in the Backlog tab opens its details over the whole body of th
 ## Steps
 
 - [x] Render untrusted Markdown with Glamour v2, and its tests.
-- [ ] Pages that scroll, and panes of which any can be hidden.
+- [x] Pages that scroll, and panes of which any can be hidden.
 - [ ] The ticket page with its keys, hints, Help and messages, and its tests.
 - [ ] Snapshots at 80 and 200 columns.
 - [ ] End-to-end tests.
