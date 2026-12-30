@@ -74,3 +74,5 @@ The test helper `pick` opens the line for a row behind it, so most tests that se
 The whole `scripts/check.sh` passed, with the integration tests. One later `--unit` run failed in `TestQuestionsNotifyWithFocusClosed`, which is known to be flaky under load and which this change doesn't touch. No deviations from the approach, and no follow-up issues.
 
 Review round 1: R1 and R4 added tests: `b` and a notification keep an open line open, and a session brought back from Archived shows behind the line. R2 completed D2, and the note in the Phase 3 plan now cites D9. R3 was not taken: #227's work plan stays as it is, because its decisions would count as this pull request's, and Context and D3 here say what is replaced. The coordinator also asked that a cleanup offer open the line, which led to D9.
+
+Review round 2: R5 was a bug, now fixed: an offer for a session of a group that isn't Done yet is forgotten also when nothing else is Done, so the line doesn't open later without an offer (D9). R6 added the note on the merge message in the Phase 3 plan. Nothing was pushed back on.
