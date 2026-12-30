@@ -124,7 +124,7 @@ Tick each when the steps named beside it went as written.
 ## 3. Dispatch (J2, US1)
 
 1. Select issue A and press `d`. The picker shows the agent (Claude Code, ready, with its version), the model and the repo. Press Enter.
-2. The status line says Focus started Claude Code on the ticket in a new worktree, on branch `pr-#<A>`. A leaves the backlog, where you stay. Press `1`: its session is on Running, under Working, with its ticket and branch.
+2. The status line says Focus started Claude Code on the ticket in a new worktree, on branch `pr-#<A>`. A leaves the backlog, where you stay. Press `1`: its session is on Running, under Working, with its ticket and branch. Press `t`: A's details show as they did on Backlog, and Esc goes back to the session's row.
 3. Without leaving Focus, check that the worktree exists: it is under `$FOCUS_HOME/worktrees/sample/focus-sample/`. (Read it later from another tab if you like; for SC-001 the point is that you don't need to.)
 
 ## 4. Unblock (J3, US2, US3)

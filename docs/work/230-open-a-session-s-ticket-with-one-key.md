@@ -27,7 +27,7 @@
 
 - [x] The page of a session's ticket, with its key in the panel, the hints and Help, its tests and the snapshots.
 - [x] End-to-end tests.
-- [ ] `README.md`, the release check, and the note on the earlier plan.
+- [x] `README.md`, the release check, and the note on the earlier plan.
 
 ## Acceptance criteria
 
