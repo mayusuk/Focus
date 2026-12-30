@@ -135,6 +135,16 @@ func TestTicketKeySays(t *testing.T) {
 			t.Errorf("%s: the hints offer t", key)
 		}
 	}
+	for _, key := range []string{"d", "ctrl+d"} {
+		r.settle()
+		setState(t, st, "bare", rules.Status{State: rules.Stopped}, 0)
+		r.load()
+		r.on("session:bare")
+		r.press(key)
+		if want := "This session has no ticket to dispatch again"; r.said() != want || r.m.input != nil {
+			t.Errorf("%s says %q, want %q", key, r.said(), want)
+		}
+	}
 	r.settle()
 	r.on("ticket:acme/web#1")
 	r.press("t")
@@ -303,6 +313,33 @@ func TestSessionTicketDispatches(t *testing.T) {
 	}
 }
 
+// TestSessionTicketWhileStarting: while the ticket is dispatched again, the page
+// of its session says Starting…, and d opens no second picker.
+func TestSessionTicketWhileStarting(t *testing.T) {
+	r, _ := sessionTicketRouter(t)
+	r.on("session:stopped")
+	r.press("t")
+	if s := stripped(r.m); strings.Contains(s, "Starting…") {
+		t.Errorf("the page says Starting… before the dispatch:\n%s", s)
+	}
+	r.press("d", "y", "enter", "enter") // the dispatch it returns never runs
+	if r.pageNumber() != 0 || len(r.project.starting) != 1 {
+		t.Fatalf("the dispatch didn't start: #%d shows, %d starting", r.pageNumber(), len(r.project.starting))
+	}
+	r.on("session:stopped")
+	r.press("t")
+	if head := strings.Split(stripped(r.m), "\n")[1]; !strings.Contains(head, "Ticket #20  Starting…") {
+		t.Errorf("the header is %q", head)
+	}
+	if h := r.project.Hints(); slices.Contains(h, "dispatch") {
+		t.Errorf("the hints offer d: %v", h)
+	}
+	r.press("d", "y", "enter")
+	if want := "#20 is already starting"; r.said() != want || r.project.picker != nil || r.m.Overlay() != nil || r.pageNumber() != 20 {
+		t.Errorf("d, then y, says %q on #%d, want %q and no picker", r.said(), r.pageNumber(), want)
+	}
+}
+
 // TestSessionTicketFollowsItsRow: the page goes by the row it was opened from,
 // also when a new session is selected under it, its group is down to one session,
 // or the session has left the tab.
@@ -350,6 +387,19 @@ func TestSessionTicketFollowsItsRow(t *testing.T) {
 		t.Errorf("Esc goes to tab %d, on %q", v.panes[0].PageIndex(), r.selectedKey())
 	}
 
+	// Once the session is removed, its ticket is in the backlog, and the page has
+	// it from there.
+	r.on("session:perm")
+	r.press("t")
+	if err := st.DeleteSession(ctx, "perm"); err != nil {
+		t.Fatal(err)
+	}
+	r.setTicket(st, 12, func(k *store.Ticket) { k.Title = "Renamed since" })
+	if s := stripped(r.m); !strings.Contains(s, "Renamed since") || strings.Contains(s, "Focus no longer has") {
+		t.Errorf("the page of a removed session's ticket:\n%s", s)
+	}
+	r.press("esc")
+
 	// A session still to be read doesn't take the developer from the page's tab.
 	r.on("session:old")
 	v.selectKey, v.showKey = "session:late", true
@@ -371,6 +421,28 @@ func TestSessionTicketFollowsItsRow(t *testing.T) {
 	r.load()
 	r.press("esc")
 	r.wantTab("Esc after /clear", runningPage, "session:outside:claude:linked-next")
+}
+
+// TestSessionTicketChoosesItsTab: t on a project that is opened again, before it is
+// read, keeps the tab it was pressed on, also when Running turns out empty and the
+// project would open on Backlog.
+func TestSessionTicketChoosesItsTab(t *testing.T) {
+	for _, reads := range []bool{true, false} {
+		r, st := outsideRouter(t, nil)
+		seedSessions(t, st, seeded{id: "only", ticket: 12, title: "Alone", status: working})
+		r.load()
+		r.project.ShowProject("api")
+		r.on("session:only")
+		if reads {
+			r.press("t")
+		}
+		archive(t, st, "only")
+		r.load()
+		r.press("esc")
+		if r.project.onTab(runningPage) != reads {
+			t.Errorf("t pressed: %v; %s shows", reads, tabs[r.project.panes[0].PageIndex()].title)
+		}
+	}
 }
 
 // TestEveryActionOnASessionsTicketPage goes over the registry on the page of a
