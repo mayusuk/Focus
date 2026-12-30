@@ -146,19 +146,57 @@ func emptyLink(address string) string {
 	return "[](<" + strings.NewReplacer(`\`, `\\`, "<", `\<`, ">", `\>`, "|", `\|`).Replace(address) + ">)"
 }
 
-// htmlTags are the tags that text starts with.
-var htmlTags = regexp.MustCompile(`^(?:<[^>]*>)*`)
+// tagAt is the name and the size of the HTML tag or comment that s starts with. The
+// size is 0 when s starts with something else.
+func tagAt(s string) (name string, size int) {
+	z := html.NewTokenizer(strings.NewReader(s))
+	if t := z.Next(); t == html.TextToken || t == html.ErrorToken || !bytes.HasSuffix(z.Raw(), []byte(">")) {
+		return "", 0
+	}
+	size = len(z.Raw())
+	tag, _ := z.TagName()
+	if bytes.ContainsAny(tag, ":@") {
+		return "", 0 // <https://example.com>, which is an address.
+	}
+	return string(tag), size
+}
+
+// gapLook is how many bytes gapBefore looks at, so that thousands of tags take no
+// time.
+const gapLook = 300
 
 // gapBefore is the space that keeps an address apart from s, the source after
-// it. Tags don't show, so what counts is the text after them. None is needed when
-// that starts with white space or a mark that ends an address for a reader.
+// it, by what of s shows. None is needed before white space, a mark that closes
+// something, or marks such as a full stop that end the sentence or a part of it. A
+// mark with more right after it, as in .com or ![an image](/a), ends nothing.
 func gapBefore[T string | []byte](s T) string {
-	near := string(s[:min(len(s), 1000)]) // so that thousands of tags take no time
-	r, size := utf8.DecodeRuneInString(near[len(htmlTags.FindString(near)):])
-	if size == 0 || unicode.IsSpace(r) || strings.ContainsRune(".,;:!?)]}'\"", r) {
-		return ""
+	near := string(s[:min(len(s), gapLook)])
+	marked := false
+	for near != "" {
+		r, size := utf8.DecodeRuneInString(near)
+		switch {
+		case unicode.IsSpace(r) || strings.ContainsRune(")]}'\"", r):
+			return ""
+		case strings.ContainsRune(".,;:!?", r):
+			marked = true
+		case marked && strings.ContainsRune("*_~", r): // may end emphasis after the mark
+		case r == '<':
+			var name string
+			if name, size = tagAt(near); name == "br" {
+				return ""
+			}
+			if size == 0 || name == "img" {
+				return " "
+			}
+		default:
+			return " "
+		}
+		near = near[size:]
 	}
-	return " "
+	if len(s) > gapLook {
+		return " " // What follows isn't known.
+	}
+	return ""
 }
 
 // strike are the marks that end struck text.
@@ -168,25 +206,30 @@ var strike = regexp.MustCompile(`^~{1,2}`)
 // after the marks that end there with the tag, as in **<a>word</a>**, which a
 // space before them would undo.
 func gapAfter(s string, n ast.Node, at int) insertion {
-	tags := 0
+	tags, end := 0, at
 	for {
 		for next := n.NextSibling(); next != nil; next = next.NextSibling() {
+			tag, ok := next.(*ast.RawHTML)
 			// So many tags are no ordinary text, and to go over them for each link
 			// would take long.
-			if tags++; next.Kind() != ast.KindRawHTML || tags > 20 {
+			if tags++; !ok || tags > 20 {
+				return insertion{at, gapBefore(s[at:])}
+			}
+			end = tag.Segments.At(tag.Segments.Len() - 1).Stop
+			if name, _ := tagAt(s[tag.Segments.At(0).Start:end]); name == "img" || name == "br" {
 				return insertion{at, gapBefore(s[at:])}
 			}
 		}
 		n = n.Parent()
-		at += len(htmlTags.FindString(s[at:]))
 		switch p := n.(type) {
 		case *ast.Emphasis:
-			at += p.Level
+			end += p.Level
 		case *extast.Strikethrough:
-			at += len(strike.FindString(s[at:]))
+			end += len(strike.FindString(s[end:]))
 		default:
 			return insertion{at, gapBefore(s[at:])}
 		}
+		at = end
 	}
 }
 
@@ -267,17 +310,22 @@ type tableIn struct {
 	prefix      string
 }
 
-// linePrefix is the white space and quote marks that a line starts with.
-var linePrefix = regexp.MustCompile(`^[ \t>]*`)
+// delimiterRow is the line under a table's header, after what is before its text.
+var delimiterRow = regexp.MustCompile(`[-:|].*`)
 
 func tablePlace(s string, t *extast.Table) tableIn {
 	p := tableIn{start: t.FirstChild().Pos()}
-	p.stop = p.start
-	// A header, the line under it, and a line for each other row.
-	for range t.ChildCount() + 1 {
-		line, _, _ := strings.Cut(s[p.stop:], "\n")
-		p.stop = min(p.stop+len(line)+1, len(s))
-		p.lines = append(p.lines, linePrefix.ReplaceAllString(line, ""))
+	// The parser says where a row starts after its containers' marks. A > there is
+	// the row's own.
+	for row := t.FirstChild(); row != nil; row = row.NextSibling() {
+		line, _, _ := strings.Cut(s[row.Pos():], "\n")
+		p.lines = append(p.lines, strings.TrimLeft(line, " "))
+		p.stop = min(row.Pos()+len(line)+1, len(s))
+		if row == t.FirstChild() {
+			line, _, _ = strings.Cut(s[p.stop:], "\n")
+			p.lines = append(p.lines, delimiterRow.FindString(line))
+			p.stop = min(p.stop+len(line)+1, len(s))
+		}
 	}
 	for n := t.Parent(); n != nil; n = n.Parent() {
 		switch n := n.(type) {
@@ -314,7 +362,14 @@ func fenceTables(s string, which []int) string {
 		for strings.Contains(written, fence) {
 			fence += "~"
 		}
-		b.WriteString(s[at:p.start])
+		// The header's line needn't have the whole prefix either, unless its
+		// containers start on it, as in - | a |.
+		line := strings.LastIndexByte(s[:p.start], '\n') + 1
+		if strings.Trim(s[line:p.start], " \t>") == "" {
+			b.WriteString(s[at:line] + p.prefix)
+		} else {
+			b.WriteString(s[at:p.start])
+		}
 		b.WriteString(strings.ReplaceAll(fence+"\n"+written+"\n"+fence, "\n", "\n"+p.prefix) + "\n")
 		at = p.stop
 	}
@@ -340,24 +395,53 @@ func addressesIn(n ast.Node) []string {
 	return out
 }
 
+// tableRoom is the width that Glamour gives table t on a page of width columns.
+// It must be exact, since a table can lose text at one width and not at a smaller
+// one. A list in another is indented by 2 from the marker of the item it is in,
+// and other text in an item starts after the marker.
+func tableRoom(t *extast.Table, width int) int {
+	lists := 0
+	var child ast.Node = t
+	for p := t.Parent(); p != nil; child, p = p, p.Parent() {
+		switch p := p.(type) {
+		case *ast.Blockquote:
+			width -= 2
+		case *ast.List:
+			if lists++; lists > 1 {
+				width -= 2
+			}
+		case *ast.ListItem:
+			if child.Kind() != ast.KindList {
+				width -= markerWidth(p)
+			}
+		}
+	}
+	return width
+}
+
+// markerWidth is the width of what Glamour draws before the text of item: a bullet
+// or its number, and its box if it is a task, which has no bullet.
+func markerWidth(item *ast.ListItem) int {
+	width := 0
+	if l := item.Parent().(*ast.List); l.IsOrdered() {
+		number := l.Start
+		for prev := item.PreviousSibling(); prev != nil; prev = prev.PreviousSibling() {
+			number++
+		}
+		width = len(fmt.Sprint(number)) + len(". ")
+	}
+	if first := item.FirstChild(); first != nil && first.FirstChild() != nil && first.FirstChild().Kind() == extast.KindTaskCheckBox {
+		return width + len("[x] ")
+	}
+	return max(width, 2)
+}
+
 // losesText reports whether Glamour leaves out text of table t of Markdown s when
 // the page is width columns wide: it cuts a header that is wider than its column,
 // and columns that get no room are empty. It draws the table alone, at its own
 // width and at the page's, and compares what shows.
 func losesText(s string, t *extast.Table, pc parser.Context, width int, draw func(s string, width int) (string, error)) (bool, error) {
-	for p := t.Parent(); p != nil; p = p.Parent() {
-		switch p := p.(type) {
-		case *ast.Blockquote:
-			width -= 2
-		case *ast.ListItem:
-			width -= 2
-			if l, ok := p.Parent().(*ast.List); ok && l.IsOrdered() {
-				width -= len(fmt.Sprint(l.Start + l.ChildCount()))
-			}
-		case *extast.DefinitionDescription:
-			width -= 2
-		}
-	}
+	width = tableRoom(t, width)
 	natural := tableWidth(s, t)
 	if natural <= width {
 		return false, nil
@@ -367,7 +451,9 @@ func losesText(s string, t *extast.Table, pc parser.Context, width int, draw fun
 	}
 	p := tablePlace(s, t)
 	var b strings.Builder
-	b.WriteString(strings.Join(p.lines, "\n") + "\n")
+	// Rows indented so after text are only text, and one such as "- a | b"
+	// starts no list.
+	b.WriteString("x\n    " + p.lines[0] + "\n" + strings.Join(p.lines[1:], "\n    ") + "\n")
 	for _, r := range pc.References() {
 		// The label is as written, and the address is read already.
 		fmt.Fprintf(&b, "\n[%s]: %s\n", r.Label(), strings.TrimSuffix(strings.TrimPrefix(emptyLink(string(r.Destination())), "[]("), ")"))
