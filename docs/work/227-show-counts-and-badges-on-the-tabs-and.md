@@ -11,7 +11,7 @@ The Project view's page bar shows each tab with its key and count, and on Runnin
 
 ## Context
 
-- Spec: FR-051, FR-014, FR-047, US1.10, US1.11. Plan: `docs/plans/2026-12-29-project-tabs-and-ticket-details.md`, task T3, with D3, D4, D5 and D11. Work plan #226 leaves the keys, counts and badges (its D3) and the first tab (its D9) to this issue.
+- Spec: FR-051, FR-014, FR-047, US1.10, US1.11. Plan: `docs/plans/2026-12-29-project-tabs-and-ticket-details.md`, task T3, with D3, D4, D5 and D11. Work plan #226 leaves the keys, counts and badges (its D3) and the first tab (its D9) to this issue. This issue replaces both: #226's D3, a bar with only Archived's count and no keys, by D1 and D2 below, and its D9, by which opening the project that showed last kept its tab, by D4 and D5.
 - `Pane.titles` in `internal/tui/view.go` draws every pane's page titles, and `statusRoom` is what they leave for the filter, the stale text and the workflow's text. Only Archived has a count today, written into its page's title.
 - `ProjectsView.openProject` calls `ShowProject` and then opens the view, which reads the store. `openRow`, which the jump key, notifications and `focus open` use, calls `ShowProject` too.
 - A read started before the project was opened again can come back after it, for the same project. The first tab must not be chosen from it (plan D3).
@@ -30,7 +30,7 @@ The Project view's page bar shows each tab with its key and count, and on Runnin
 - [x] The first tab, and its tests.
 - [x] Snapshots, with the bar at 80 and 200 columns and the panel open and closed.
 - [x] End-to-end tests.
-- [x] `README.md`, the release checks, and the notes in earlier plans.
+- [x] `README.md`, the release checks, and the note on the plan's D5.
 
 ## Acceptance criteria
 
@@ -47,7 +47,7 @@ The Project view's page bar shows each tab with its key and count, and on Runnin
 ## Decisions
 
 - **D1** [gap] FR-051, plan D5: A tab reads `1 Running (9) ◆5`: its key, name, count and badge. A tab whose action has no key shows none. Why: the count is written as in the headings, and `◆` is the mark of a blocked session's row, so the badge reads without colour.
-- **D2** [gap] FR-051, plan D5: A narrow bar drops every count at once, then shortens the tabs that don't show to `Run`, `Out`, `Back` and `Arch`, then to their key and badge. Only when remapped keys are too wide even for that do the keys go, with the short names back. Why: fixed short names read better than names cut anywhere, and D5 puts the badges first.
+- **D2** [ambiguity] FR-051, plan D5: A narrow bar drops every count at once, then shortens the tabs that don't show to `Run`, `Out`, `Back` and `Arch`, then to their key and badge, and then leaves out the spaces beside the lines between tabs. That keeps `Ctrl-1` to `Ctrl-4` at 80 columns with the panel open. Only when remapped keys are too wide even for that do the keys go, with the short names back. This changes plan D5, which says that keys and badges always stay: where both can't fit, the badges stay. Why: fixed short names read better than names cut anywhere, and D5 says the badge matters most.
 - **D3** [gap] FR-051, plan D11: Backlog's count is all of its tickets, also while a filter hides some. There is no count while the project loads, for a backlog never fetched, and for a project that isn't in the config. Why: a zero there would be wrong, and the heading leaves it out too.
 - **D4** [gap] FR-051, plan D3: Until the read made on opening is back, Running shows. A tab the developer goes to meanwhile stands. Why: the first tab isn't known yet, and one that changes under them would take their place away.
 - **D5** [gap] FR-051, plan D13: Opening a project from the Projects view closes the panel, also when it is the project that showed last. Each tab's selection and the filter stay. Why: the list has the full width until the developer opens the panel.
@@ -71,3 +71,5 @@ Done as planned. `internal/tui/tab_bar_test.go` has the tests for the bar and th
 The bar always names Backlog and its count at 200 columns, so the end-to-end tests now tell the Backlog tab by its heading. SC-008's path is one key shorter: the project opens on its backlog.
 
 The whole `scripts/check.sh` passed, with the integration tests. No deviations from the approach, and no follow-up issues.
+
+Review round 1: R1 led to a tighter last form of the bar, which keeps `Ctrl-1` to `Ctrl-4` at 80 columns with the panel open, and to a note on the plan's D5 for the keys that still don't fit (D2). R2 and R3 added tests: opening the same project again keeps the selections and the filter (D5), and a ticket being dispatched leaves Running empty (D6). The notes in #226's work plan are taken back, and Context says what this issue replaces there. Nothing was pushed back on.

@@ -138,7 +138,8 @@ func TestTabCountsUnknown(t *testing.T) {
 }
 
 // TestNarrowTabBar: the counts go first, then the names of the tabs that don't
-// show, and the keys only when they are too wide. The badges and the whole name
+// show, then the spaces between the tabs, and the keys only when they are too
+// wide even then. The badges and the whole name
 // of the tab that shows stay, in the 44 columns there are at 80 with the panel
 // open (plan decision 5).
 func TestNarrowTabBar(t *testing.T) {
@@ -155,6 +156,7 @@ func TestNarrowTabBar(t *testing.T) {
 	}
 	plain := func(i int) string { return tabs[i].key }
 	wide := func(int) string { return "Ctrl-Shift-↑" }
+	ctrl := func(i int) string { return "Ctrl-" + tabs[i].key }
 	none := func(int) string { return "" }
 	for _, tc := range []struct {
 		shown, badge, width int
@@ -170,9 +172,15 @@ func TestNarrowTabBar(t *testing.T) {
 		{backlogPage, 12, 44, plain, "1 Run ◆12 │ 2 Out ◆12 │ 3 Backlog │ 4 Arch"},
 		{archivedPage, 12, 44, plain, "1 Run ◆12 │ 2 Out ◆12 │ 3 Back │ 4 Archived"},
 		{runningPage, 5, 36, plain, "1 Running ◆5 │ 2 ◆5 │ 3 │ 4"},
-		{runningPage, 5, 10, plain, "1 Running ◆5 │ 2 ◆5 │ 3 │ 4"},
+		{runningPage, 5, 27, plain, "1 Running ◆5 │ 2 ◆5 │ 3 │ 4"},
+		{runningPage, 5, 26, plain, "1 Running ◆5│2 ◆5│3│4"},
+		{runningPage, 5, 10, plain, "1 Running ◆5│2 ◆5│3│4"},
+		{runningPage, 5, 47, ctrl, "Ctrl-1 Running ◆5 │ Ctrl-2 ◆5 │ Ctrl-3 │ Ctrl-4"},
+		{runningPage, 12, 44, ctrl, "Ctrl-1 Running ◆12│Ctrl-2 ◆12│Ctrl-3│Ctrl-4"},
+		{archivedPage, 12, 44, ctrl, "Ctrl-1 ◆12│Ctrl-2 ◆12│Ctrl-3│Ctrl-4 Archived"},
+		{runningPage, 5, 40, ctrl, "Running ◆5 │ Out ◆5 │ Back │ Arch"},
 		{runningPage, 5, 44, wide, "Running ◆5 │ Out ◆5 │ Back │ Arch"},
-		{runningPage, 5, 10, none, "Running ◆5 │ Out ◆5 │ Back │ Arch"},
+		{runningPage, 5, 10, none, "Running ◆5│Out ◆5│Back│Arch"},
 		{runningPage, 0, 80, none, "Running (10) │ Outside (10) │ Backlog (10) │ Archived (10)"},
 	} {
 		got := ansi.Strip(bar(tc.shown, tc.badge, tc.key).titles(tc.width))

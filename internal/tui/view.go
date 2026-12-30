@@ -192,19 +192,23 @@ const badgeMark = "◆"
 // tabForm is what a header shows of its tabs. The badges always show.
 type tabForm struct {
 	keys, counts bool
+	// tight leaves out the spaces beside the lines between the tabs.
+	tight bool
 	// others is how the pages that don't show are named; the one that shows
 	// keeps its name.
 	others func(Tab) string
 }
 
 // tabForms are the forms of a header's tabs, from the widest: the counts go
-// first, then the other tabs' names. The keys go only when the ones in
-// keymap.toml are too wide even for that.
+// first, then the other tabs' names, then the spaces between the tabs. The keys
+// go only when the ones in keymap.toml are too wide even for that, so that the
+// badges stay.
 var tabForms = []tabForm{
 	{keys: true, counts: true, others: func(t Tab) string { return t.Name }},
 	{keys: true, others: func(t Tab) string { return t.Name }},
 	{keys: true, others: func(t Tab) string { return t.Short }},
 	{keys: true, others: func(Tab) string { return "" }},
+	{keys: true, tight: true, others: func(Tab) string { return "" }},
 	{others: func(t Tab) string { return t.Short }},
 }
 
@@ -339,7 +343,7 @@ func (p *Pane) titles(width int) string {
 			titles[i] = styles.pageOff.Render(pg.Title)
 		}
 	}
-	return joinTitles(titles)
+	return strings.Join(titles, styles.muted.Render(" │ "))
 }
 
 // tabs are the pane's tabs in form f.
@@ -348,10 +352,12 @@ func (p *Pane) tabs(f tabForm) string {
 	for i, pg := range p.Pages {
 		tabs[i] = pg.Tab().render(f, i == p.page)
 	}
-	return joinTitles(tabs)
+	line := " │ "
+	if f.tight {
+		line = "│"
+	}
+	return strings.Join(tabs, styles.muted.Render(line))
 }
-
-func joinTitles(titles []string) string { return strings.Join(titles, styles.muted.Render(" │ ")) }
 
 // paneWidths splits width between the panes shown by weight, the last of them
 // taking what rounding leaves. A hidden pane gets none.
