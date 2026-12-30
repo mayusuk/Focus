@@ -7,8 +7,8 @@
 │     Asks: Which page?                        ││   Asks:                      │
 │   Working (1)                                ││ ✗ web Failed <1m             │
 │   ◐ Working                #19 Drop the old… ││   Exited                     │
-│   Done (1)                                   ││                              │
-│   ✓ Done                   #21 Bump Go       ││ Enter opens the group to its │
+│   ✓ Done (1)                                 ││                              │
+│                                              ││ Enter opens the group to its │
 │                                              ││ sessions.                    │
 │                                              ││                              │
 │                                              ││                              │

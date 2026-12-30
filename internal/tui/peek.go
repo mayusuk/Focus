@@ -127,8 +127,8 @@ func (v *ProjectView) peekActions() []Action {
 // peekHints are the actions that open, answer and attach to the selected row,
 // where they apply: an action that would be refused never shows in the hints.
 func (v *ProjectView) peekHints() []string {
-	if _, ok := v.selectedGroup(); ok {
-		return []string{"peek"} // Enter, which opens and closes the group
+	if _, ok := v.SelectedGroup(); ok {
+		return []string{"peek"} // Enter, which opens and closes the group or line
 	}
 	if _, ok := v.selectedOutside(); ok {
 		return []string{"peek", "link"}
@@ -161,8 +161,8 @@ func (v *ProjectView) selectedSession() (sessionRow, bool) {
 }
 
 // target is the selected session for action, which verb names in a sentence;
-// when the row is not a session, it says so, on a ticket group's row how to
-// reach the group's sessions, and on an outside session's where that runs.
+// when the row is not a session, it says so, on a ticket group's row or the
+// Done line how to reach the sessions, and on an outside session's where that runs.
 func (v *ProjectView) target(m *Model, action, verb string) (sessionRow, bool) {
 	if v.refuseOutside(m, action) {
 		return sessionRow{}, false
@@ -297,11 +297,15 @@ func (v *ProjectView) refuse(m *Model, action string, r sessionRow) bool {
 	return false
 }
 
-// enter is Enter: on a ticket group's row it opens or closes the group, and
-// on a session's the panel. Anything else has nothing to peek at.
+// enter is Enter: on a ticket group's row it opens or closes the group, on the
+// Done line the line, and on a session's row the panel. Anything else has nothing to peek at.
 func (v *ProjectView) enter(m *Model) tea.Cmd {
 	if g, ok := v.selectedGroup(); ok {
 		v.setGroupOpen(g.g.id, !g.open)
+		return nil
+	}
+	if d, ok := v.selectedDone(); ok {
+		v.setDoneOpen(!d.open)
 		return nil
 	}
 	if !v.peek.open {
@@ -321,8 +325,14 @@ func (v *ProjectView) enter(m *Model) tea.Cmd {
 	return v.togglePeek(m)
 }
 
-// enterHint is Enter's hint on a ticket group's row.
+// enterHint is Enter's hint on a ticket group's row and on the Done line.
 func (v *ProjectView) enterHint() string {
+	if d, ok := v.selectedDone(); ok {
+		if d.open {
+			return closeDoneHint
+		}
+		return "open Done"
+	}
 	g, ok := v.selectedGroup()
 	switch {
 	case !ok:
@@ -597,7 +607,7 @@ func (v *ProjectView) syncRequests() {
 }
 
 // peekAbove draws the panel above its list of held requests: a ticket
-// group's sessions; or the session's state and ticket, then what it waits on
+// group's sessions; the Done line; or the session's state and ticket, then what it waits on
 // or its latest output, the end of the output when it doesn't all fit.
 func (v *ProjectView) peekAbove(width, height int) string {
 	v.syncRequests()
@@ -606,6 +616,10 @@ func (v *ProjectView) peekAbove(width, height int) string {
 	}
 	if g, ok := v.selectedGroup(); ok {
 		lines := groupPeek(v.keys, g, width)
+		return strings.Join(lines[:min(len(lines), height)], "\n")
+	}
+	if d, ok := v.selectedDone(); ok {
+		lines := donePeek(v.keys, d, width)
 		return strings.Join(lines[:min(len(lines), height)], "\n")
 	}
 	if r, ok := v.selectedOutside(); ok {

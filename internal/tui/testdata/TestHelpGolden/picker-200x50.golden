@@ -17,8 +17,8 @@
 │   ◐ Working                      #19 Drop the old migration│   l  →             picker-next-choice  next choice                         │19  Claude Code  opus  focus                                │
 │   Stopped (1)                                              │   Space            picker-toggle-repo  choose or drop a repo               │                                                            │
 │   ■ Stopped                      #20 Try the other parser  │   i  a             picker-type         type a model or a note              │20  Claude Code  opus  focus                                │
-│   Done (1)                                                 │   Esc  Ctrl-C      picker-cancel       cancel                              │                                                            │
-│   ✓ Done                         #21 Bump Go               │                                                                            │21  Claude Code  opus  focus                                │
+│   ✓ Done (1)                                               │   Esc  Ctrl-C      picker-cancel       cancel                              │                                                            │
+│                                                            │                                                                            │                                                            │
 │                                                            │   Here and in every view                                                   │                                                            │
 │                                                            │   ?                help                help                                │                                                            │
 │                                                            │                                                                            │                                                            │

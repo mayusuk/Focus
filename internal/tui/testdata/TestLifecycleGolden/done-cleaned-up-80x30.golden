@@ -17,7 +17,7 @@
 │   ◐ Working                      #19 closed… ││                              │
 │   Stopped (1)                                ││                              │
 │   ■ Stopped                      #20 Try th… ││                              │
-│   Done (1)                                   ││                              │
+│   ✓ Done (1)                                 ││                              │
 │ › ✓ Done                         #21 Bump Go ││                              │
 │                                              ││                              │
 │                                              ││                              │
@@ -26,5 +26,5 @@
 │                                              ││                              │
 │                                              ││                              │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────╯
-Enter peek  b next blocked  d dispatch  A archive  X remove  2 Outside  ? help
+Enter peek  b next blocked  d dispatch  A archive  X remove  ? help
  NORMAL  api                                     Blocked 5 (1 failed) · Review 1

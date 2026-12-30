@@ -654,7 +654,7 @@ func TestPeekPaneGone(t *testing.T) {
 	if text := peekText(p); !strings.Contains(text, "bye") {
 		t.Errorf("no last output:\n%s", text)
 	}
-	p.keys("j")
+	selectRow(p, v, "session:done")
 	waitScreen(p, "Focus has no pane for this session")
 }
 
@@ -895,9 +895,14 @@ func TestPeekHints(t *testing.T) {
 		{"working", []string{"peek", "attach", "jump-next-blocked", "diff", "mark-done", "stop", "tab-outside", "tab-backlog", "tab-archived"}},
 		{"failed", []string{"peek", "resume", "jump-next-blocked", "diff", "mark-done", "stop", "archive", "remove", "tab-outside", "tab-backlog", "tab-archived"}},
 		{"stopped", []string{"peek", "resume", "jump-next-blocked", "diff", "dispatch", "mark-done", "archive", "remove", "tab-outside", "tab-backlog", "tab-archived"}},
-		{"done", []string{"clean-up", "peek", "jump-next-blocked", "diff", "dispatch", "archive", "remove", "tab-outside", "tab-backlog", "tab-archived"}},
+		{"done", []string{"clean-up", "peek", "jump-next-blocked", "diff", "dispatch", "archive", "remove", "close-group", "tab-outside", "tab-backlog", "tab-archived"}},
+		{"the Done line", []string{"peek", "jump-next-blocked", "tab-outside", "tab-backlog", "tab-archived"}},
 	} {
-		selectRow(p, v, "session:"+tc.row)
+		key := "session:" + tc.row
+		if tc.row == "the Done line" {
+			key = doneKey
+		}
+		selectRow(p, v, key)
 		p.look(func(m *Model) {
 			got := v.Hints()
 			if !slices.Equal(got[:len(tc.want)], tc.want) {

@@ -16,6 +16,7 @@
 80 session:g-api                Enter peek  u resume  b next blocked  D diff  d dispatch  m mark done  ? help
 80 session:g-web                Enter peek  b next blocked  D diff  m mark done  s stop  h close group  ? help
 80 session:stopped              Enter peek  u resume  b next blocked  D diff  d dispatch  m mark done  ? help
+80 done                         Enter close Done  b next blocked  2 Outside  3 Backlog  4 Archived  ? help
 80 session:cleaned              Enter peek  b next blocked  D diff  d dispatch  A archive  X remove  ? help
 80 session:done                 c clean up  Enter peek  b next blocked  D diff  d dispatch  A archive  ? help
 80 ticket:acme/api#3            d dispatch  b next blocked  1 Running  f filter backlog  ? help
@@ -45,6 +46,7 @@
 40 session:g-api                Enter peek  u resume  ? help
 40 session:g-web                Enter peek  b next blocked  ? help
 40 session:stopped              Enter peek  u resume  ? help
+40 done                         Enter close Done  b next blocked  ? help
 40 session:cleaned              Enter peek  b next blocked  ? help
 40 session:done                 c clean up  Enter peek  ? help
 40 ticket:acme/api#3            d dispatch  b next blocked  ? help

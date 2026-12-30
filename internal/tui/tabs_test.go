@@ -117,6 +117,7 @@ func TestTabKeysMoved(t *testing.T) {
 func TestRowsInTheirTab(t *testing.T) {
 	r, _ := tabsRouter(t, nil)
 	v := r.project
+	v.setDoneOpen(true)
 	seen := map[string]int{}
 	for page, l := range v.lists {
 		for _, row := range l.Rows() {
@@ -130,7 +131,7 @@ func TestRowsInTheirTab(t *testing.T) {
 		}
 	}
 	for page, rows := range [numPages][]string{
-		{"session:perm", "session:done", "group:g", linkedKey},
+		{"session:perm", doneKey, "session:done", "group:g", linkedKey},
 		{askKey, permKey, workKey},
 		{"ticket:acme/api#2", "ticket:acme/web#4"},
 		{"session:old", "session:olddone"},

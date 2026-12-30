@@ -26,8 +26,8 @@ In the Running tab, Done sessions and Done ticket groups are behind one line, `â
 
 ## Steps
 
-- [ ] The Done line, with its keys, hints, panel and advice, and the tests.
-- [ ] Snapshots.
+- [x] The Done line, with its keys, hints, panel and advice, and the tests.
+- [x] Snapshots.
 - [ ] End-to-end tests.
 - [ ] `README.md`, the release checks, and the notes on earlier plans.
 
@@ -51,6 +51,7 @@ In the Running tab, Done sessions and Done ticket groups are behind one line, `â
 - **D4** [gap] FR-049: `h` closes the line too, from the line, from a Done session, and from a closed Done ticket group, and selects the line. Why: `h` closes a ticket group from its sessions, and otherwise the developer would have to go back up to the line.
 - **D5** [ambiguity] FR-049, plan D11: `n tickets still open` counts tickets, so two Done groups on one ticket count once. A Done session on its own doesn't count, and the open line leaves the text out. Why: the issue asks how many tickets there are, and only a group's pull requests leave the ticket open.
 - **D6** [gap] FR-017, FR-049: With the panel open, the line shows its text and the key that opens it. Why: the panel follows the selection, as on a ticket group's row.
+- **D8** [gap] FR-047, FR-049: When the last row above the closed line is archived or removed, the selection goes to the line, not to the session before. Why: the line is the neighbouring row, and opening it is one key.
 - **D7** [gap] FR-049: Opening the line scrolls the list, as far as the line can stay in sight, so that its sessions show. Why: the line is the last row, so in a long list they would open below the edge, and Enter would seem to do nothing.
 
 ## Verification

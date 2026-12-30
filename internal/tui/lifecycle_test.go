@@ -107,15 +107,15 @@ func toArchived(p *program, v *ProjectView, id string) {
 
 // TestArchive: A archives a session whose agent has ended at once, says when
 // its ticket is back in the backlog, and moves the selection, with the open
-// panel, to the next session.
+// panel, to the next row, which is the Done line after the last other session.
 func TestArchive(t *testing.T) {
 	p, v, f := startLife(t, peekSetup{})
 	selectRow(p, v, "session:stopped")
 	p.keys("enter", "A")
 	waitMessage(p, "Archived #20; its worktree and branch stay")
 	waitNotListed(p, v, "stopped")
-	waitSelected(p, v, "session:done")
-	if text := peekText(p); !strings.Contains(text, "#21 Bump Go") {
+	waitSelected(p, v, doneKey)
+	if text := peekText(p); !strings.Contains(text, "✓ Done (1)") {
 		t.Errorf("the panel doesn't show the selected row:\n%s", text)
 	}
 	if s := p.screen(); !strings.Contains(s, "Archived (1)") {
@@ -123,6 +123,7 @@ func TestArchive(t *testing.T) {
 	}
 
 	// The last session in the list: the selection stays among the sessions.
+	selectRow(p, v, "session:done")
 	p.keys("A")
 	waitMessage(p, "Archived #21; its ticket is back in the backlog")
 	waitNotListed(p, v, "done")
@@ -241,7 +242,7 @@ func TestArchivedPage(t *testing.T) {
 	waitSelected(p, v, "session:old")
 	wantCalls(p, f, steerCall{"Unarchive", "olddone", ""})
 	p.waitFor(5*time.Second, "#9 on the Running tab", func(m *Model) bool {
-		return slices.Contains(rowKeys(v), "session:olddone")
+		return slices.ContainsFunc(v.data.sessions, func(sd sessionData) bool { return sd.session.ID == "olddone" })
 	})
 	p.keys("tab")
 	waitSelected(p, v, "session:working")
@@ -327,8 +328,8 @@ func TestRemove(t *testing.T) {
 	answer(p, "yes")
 	waitMessage(p, "Removed #20 with its worktree and branch")
 	waitNotListed(p, v, "stopped")
-	waitSelected(p, v, "session:done")
-	if text := peekText(p); !strings.Contains(text, "#21 Bump Go") {
+	waitSelected(p, v, doneKey)
+	if text := peekText(p); !strings.Contains(text, "✓ Done (1)") {
 		t.Errorf("the panel doesn't show the selected row:\n%s", text)
 	}
 	wantCalls(p, f, steerCall{"Remove", "stopped", ""})
@@ -582,6 +583,7 @@ func TestCleanedUpSessionsDiff(t *testing.T) {
 	dv := NewDiffView(DiffOptions{Now: func() time.Time { return tNow }})
 	p := start(t, Options{Store: st, Views: []View{pv, dv}}, 200, 30)
 	p.waitFor(5*time.Second, "the Project view to load", func(*Model) bool { return pv.loaded })
+	selectRow(p, pv, "session:done")
 	p.keys("D")
 	p.waitFor(5*time.Second, "the Diff view with the PR", func(m *Model) bool {
 		return m.Current().ID() == Diff && strings.Contains(stripped(m), "PR #27")

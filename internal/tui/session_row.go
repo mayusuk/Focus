@@ -73,6 +73,20 @@ func (c *sessionColumns) measureGroup(r groupRow) {
 	c.natural[colTicket] = max(c.natural[colTicket], min(lipgloss.Width(r.ticketText()), colCaps[colTicket]))
 }
 
+// measureRows takes in every session's and ticket group's row of rows.
+func (c *sessionColumns) measureRows(rows []Row) {
+	for _, r := range rows {
+		switch r := r.(type) {
+		case sessionRow:
+			c.measure(r)
+		case outsideRow:
+			c.measure(r.row)
+		case groupRow:
+			c.measureGroup(r)
+		}
+	}
+}
+
 // measure takes in a row's cells. A wait is measured at its widest, three
 // characters, so the column holds as the wait grows.
 func (c *sessionColumns) measure(r sessionRow) {

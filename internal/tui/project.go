@@ -154,6 +154,10 @@ type ProjectView struct {
 	peek peekState
 	// openGroups holds the IDs of the ticket groups whose sessions show.
 	openGroups map[string]bool
+	// doneOpen is set while the Done line's sessions show. reopening is set from
+	// when the Projects view opens the project until the read made on opening it
+	// is back: until then the line stays closed when the selected session is Done.
+	doneOpen, reopening bool
 
 	// linker is the open list of tickets to link an outside session to, and gone
 	// what became of the outside session that was selected, for Shown to say.
@@ -381,17 +385,26 @@ func (v *ProjectView) ShowProject(name string) {
 		v.selectKey, v.showKey = "", false
 	}
 	v.closePeek()
+	v.doneOpen, v.reopening = false, true
+	if v.loaded {
+		v.setRows()
+	}
 	v.panes[0].ShowPage(runningPage)
+}
+
+// opening reports whether d is not from before the Projects view last opened a
+// project here.
+func (v *ProjectView) opening(d projectData) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return d.opened == v.opened
 }
 
 // chooseTab shows the first tab of a project just opened, which d was read for:
 // Running, or Backlog when Running is empty (FR-051). It does so once, and not
 // from a read made before the project was opened (plan decision 3).
 func (v *ProjectView) chooseTab(d projectData) {
-	v.mu.Lock()
-	now := d.opened == v.opened
-	v.mu.Unlock()
-	if !v.firstTab || !now {
+	if !v.firstTab || !v.opening(d) {
 		return
 	}
 	v.firstTab = false
@@ -414,6 +427,7 @@ func (v *ProjectView) switchTo(name string) {
 	}
 	v.data, v.loaded, v.filter, v.choosing = projectData{}, false, backlogFilter{}, false
 	v.openGroups, v.gone = nil, ""
+	v.doneOpen, v.reopening = false, false
 	v.selectKey, v.showKey = "", false
 	v.closePeek()
 	for _, l := range v.lists {
@@ -424,7 +438,7 @@ func (v *ProjectView) switchTo(name string) {
 }
 
 // Actions are the view's own: show a tab; dispatch a ticket, or a finished session's
-// ticket again; close a ticket group; filter and refresh the backlog; the
+// ticket again; close a ticket group or the Done line; filter and refresh the backlog; the
 // peek panel's; archive, remove and clean up; attach; link an outside session
 // to a ticket; and b, which jumps to the next blocked session from any view.
 // The dispatch picker's and the link list's come with them, in their own
@@ -436,7 +450,7 @@ func (v *ProjectView) Actions() []Action {
 	return append(actions,
 		Action{Name: "dispatch", Views: in, Keys: []string{"d"}, Hint: "dispatch", Run: v.dispatch},
 		Action{Name: "dispatch-again", Views: in, Keys: []string{"ctrl+d"}, Hint: "dispatch again", Run: v.dispatchAgain},
-		Action{Name: "close-group", Views: in, Keys: []string{"h", "left"}, Hint: "close group", Run: v.closeGroup},
+		Action{Name: "close-group", Views: in, Keys: []string{"h", "left"}, Hint: "close group", HintNow: v.closeHint, Run: v.closeGroup},
 		Action{Name: "filter", Views: in, Keys: []string{"f"}, Hint: "filter backlog", Run: v.openFilter},
 		Action{Name: "refresh", Views: in, Keys: []string{"R"}, Hint: "refresh backlog", Run: v.refresh},
 	)
@@ -446,7 +460,7 @@ func (v *ProjectView) Actions() []Action {
 // columns (SC-008): on a session's row, clean up when it is Done and has a
 // worktree, the peek panel's answers and attach when they apply to its state;
 // on a ticket group's row, Enter, and dispatch once every session is Stopped
-// or Done; on a ticket, dispatch; on a tab with nothing to select, the other
+// or Done; on the Done line, Enter; on a ticket, dispatch; on a tab with nothing to select, the other
 // tabs. The jump to the next blocked session follows on every row, and then
 // what else applies: diff, dispatch once the session is Stopped or Done, mark
 // done and stop, and archive and remove, which come early once the agent has
@@ -475,6 +489,12 @@ func (v *ProjectView) Hints() []string {
 		if r.g.finished() {
 			out = append(out, "dispatch")
 		}
+		out = append(out, "jump-next-blocked")
+		if v.underDone() && !r.open {
+			out = append(out, "close-group")
+		}
+		out = append(out, v.tabHints()...)
+	case doneRow:
 		out = append(append(out, "jump-next-blocked"), v.tabHints()...)
 	case outsideRow:
 		out = append(append(out, "jump-next-blocked", "diff"), v.tabHints()...)
@@ -496,6 +516,9 @@ func (v *ProjectView) Hints() []string {
 			out = append(out, "close-group")
 		}
 		ends := []string{"archive", "remove"}
+		if v.underDone() && r.member == "" {
+			ends = append(ends, "close-group")
+		}
 		switch st, _ := r.status(); st.State {
 		case rules.Stopped, rules.Failed, rules.Done:
 			out = append(append(out, ends...), v.tabHints()...)
@@ -648,6 +671,9 @@ func (v *ProjectView) Show(data any) {
 		}
 	}
 	v.setRows()
+	if v.opening(d) {
+		v.reopening = false
+	}
 	// A row about to be selected leaves the last one of its tab behind: that is
 	// the tab a jump shows, and Running after a dispatch again.
 	awaited := runningPage
@@ -980,12 +1006,7 @@ func (v *ProjectView) setRows() {
 		return
 	}
 	linked, unlinked := v.outsideEntries()
-	running := v.lists[runningPage]
-	was, had := running.Selected()
-	running.SetRows(v.runningRows(linked))
-	if had {
-		v.selectRelated(was)
-	}
+	v.setRunning(linked)
 	v.lists[outsidePage].SetRows(v.outsideRows(unlinked))
 	v.lists[backlogPage].SetRows(v.backlogRows())
 	v.setArchived()
@@ -1007,23 +1028,16 @@ func (v *ProjectView) setRows() {
 	}
 }
 
-// runningRows are the Running tab's: the project's sessions and ticket groups,
-// and the outside sessions linked to a ticket, in their places.
-func (v *ProjectView) runningRows(linked []listEntry) []Row {
-	entries := append(groupSessions(v.data.sessions, v.repos()), linked...)
-	if len(entries) == 0 {
-		return []Row{NoteRow{ID: "note:sessions", Label: v.emptyText(NoSessionsText, NoSessionsLeftText)}}
-	}
-	return v.entryRows(entries)
-}
-
 // outsideRows are the Outside tab's: the outside sessions with no ticket, in
 // their places.
 func (v *ProjectView) outsideRows(unlinked []listEntry) []Row {
 	if len(unlinked) == 0 {
 		return []Row{NoteRow{ID: "note:outside", Label: v.emptyText(NoOutsideText, NoOutsideLeftText)}}
 	}
-	return v.entryRows(unlinked)
+	cols := &sessionColumns{}
+	rows := v.headedRows(orderEntries(unlinked), cols)
+	cols.measureRows(rows)
+	return rows
 }
 
 // emptyText is an empty tab's text, or for a project that isn't in the config,
@@ -1035,12 +1049,10 @@ func (v *ProjectView) emptyText(text, gone string) string {
 	return v.text(text)
 }
 
-// entryRows are the rows of entries in state order, each place under its
-// heading. An open group's sessions follow its row, whatever their own state.
-func (v *ProjectView) entryRows(entries []listEntry) []Row {
+// headedRows are the rows of entries, which are in state order, each place under
+// its heading. The caller measures them into cols.
+func (v *ProjectView) headedRows(entries []listEntry, cols *sessionColumns) []Row {
 	var rows []Row
-	entries = orderEntries(entries)
-	cols := &sessionColumns{}
 	inPlace := map[group]int{}
 	for _, e := range entries {
 		inPlace[e.place()]++
@@ -1050,24 +1062,25 @@ func (v *ProjectView) entryRows(entries []listEntry) []Row {
 		if i == 0 || entries[i-1].place() != g {
 			rows = append(rows, NoteRow{ID: fmt.Sprint("heading:", g), Label: fmt.Sprintf("%s (%d)", groupNames[g], inPlace[g])})
 		}
-		if e.outside != nil {
-			rows = append(rows, v.outsideRowOf(e, cols))
-			continue
-		}
-		if e.group == nil {
-			r := newSessionRow(e.session, cols, v.opts.Now)
-			cols.measure(r)
-			rows = append(rows, r)
-			continue
-		}
-		r := groupRow{g: *e.group, open: v.groupOpen(*e.group), cols: cols, now: v.opts.Now}
-		cols.measureGroup(r)
-		rows = append(rows, r)
-		if r.open {
-			for _, m := range r.members() {
-				cols.measure(m)
-				rows = append(rows, m)
-			}
+		rows = append(rows, v.rowsOf(e, cols)...)
+	}
+	return rows
+}
+
+// rowsOf are the rows of one entry. An open group's sessions follow its row,
+// whatever their own state.
+func (v *ProjectView) rowsOf(e listEntry, cols *sessionColumns) []Row {
+	switch {
+	case e.outside != nil:
+		return []Row{v.outsideRowOf(e, cols)}
+	case e.group == nil:
+		return []Row{newSessionRow(e.session, cols, v.opts.Now)}
+	}
+	r := groupRow{g: *e.group, open: v.groupOpen(*e.group), cols: cols, now: v.opts.Now}
+	rows := []Row{r}
+	if r.open {
+		for _, m := range r.members() {
+			rows = append(rows, m)
 		}
 	}
 	return rows

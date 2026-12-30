@@ -305,13 +305,15 @@ func sweepSessions() []seeded {
 }
 
 // each selects every row of the Project view, on every tab, with the ticket
-// group open.
+// group and the Done line open.
 func (r *router) each(fn func(key string)) {
 	v := r.project
 	v.setGroupOpen("g", true)
+	v.setDoneOpen(true)
 	for page, l := range v.lists {
 		v.panes[0].ShowPage(page)
 		for i := range l.Rows() {
+			v.setDoneOpen(true) // fn may have closed it
 			row := l.Rows()[i]
 			if !selectable(row) {
 				continue
@@ -380,6 +382,10 @@ func TestTextsFollowTheKeys(t *testing.T) {
 		pick(v, "group:g")
 		s.check("a closed group's panel", v.peekAbove(200, 60), "peek")
 		s.check("a closed group's advice", func() string { a, _ := v.SelectedGroup(); return a }(), "peek")
+		v.setDoneOpen(false)
+		pick(v, doneKey)
+		s.check("the closed Done line's panel", v.peekAbove(200, 60), "peek")
+		s.check("the closed Done line's advice", func() string { a, _ := v.SelectedGroup(); return a }(), "peek")
 	})
 
 	t.Run("refusals", func(t *testing.T) {
