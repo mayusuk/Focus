@@ -1,7 +1,7 @@
 ╭──────────────────────────────────────────────╮╭──────────────────────────────╮
 │ 1 Running │ 2 Out ◆2 │ 3 Back │ 4 Arch       ││ Peek                         │
 │   Working (1)                                ││ ◐ Working · Claude Code      │
-│ › ◐ Working  #3 Show the board's order       ││ #3 Show the board's order    │
+│ › ◐ Working  #3 Show the board's order       ││ #3 Show the board…  t ticket │
 │                                              ││                              │
 │                                              ││ It runs in iTerm2 (ttys004), │
 │                                              ││ in /src/api-board.           │
@@ -20,5 +20,5 @@
 │                                              ││                              │
 │                                              ││                              │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────╯
-Enter peek  L change ticket  b next blocked  D diff  2 Outside  ? help
+Enter peek  L change ticket  b next blocked  D diff  t ticket  2 Outside  ? help
  NORMAL  Projects › api                                     Blocked 3 · Review 0

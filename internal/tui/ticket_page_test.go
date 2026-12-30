@@ -570,7 +570,7 @@ func TestTicketPageClosedSaysNothing(t *testing.T) {
 	if tab := v.newTicketPane().Pages[0].Tab(); tab.Name != "Ticket" || tab.Count != -1 {
 		t.Errorf("its tab is %+v", tab)
 	}
-	for _, a := range v.ticketActions() {
+	for _, a := range v.ticketActions()[1:] { // the first works without the page
 		if hint := a.HintNow(); hint != "" {
 			t.Errorf("%s hints %q", a.Name, hint)
 		}

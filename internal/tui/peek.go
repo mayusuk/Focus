@@ -164,6 +164,10 @@ func (v *ProjectView) selectedSession() (sessionRow, bool) {
 // when the row is not a session, it says so, on a ticket group's row or the
 // Done line how to reach the sessions, and on an outside session's where that runs.
 func (v *ProjectView) target(m *Model, action, verb string) (sessionRow, bool) {
+	if v.onSessionTicket() {
+		m.Inform(v.backToRow())
+		return sessionRow{}, false
+	}
 	if v.refuseOutside(m, action) {
 		return sessionRow{}, false
 	}
@@ -171,11 +175,7 @@ func (v *ProjectView) target(m *Model, action, verb string) (sessionRow, bool) {
 	if advice, isGroup := v.SelectedGroup(); isGroup {
 		m.Inform(advice)
 	} else if !ok {
-		text := "Select a session to " + verb + " it"
-		if !v.onTab(archivedPage) {
-			text = v.there(runningPage, text)
-		}
-		m.Inform(text)
+		m.Inform(v.sessionThere("Select a session to " + verb + " it"))
 	}
 	return r, ok
 }
@@ -219,6 +219,10 @@ func (v *ProjectView) refusal(action string, r sessionRow) string {
 	if r.sd.session.Archived {
 		switch action {
 		case "resume", "reply", "approve", "deny", "stop", "mark-done", "attach", "dispatch":
+			if v.onSessionTicket() {
+				// The key doesn't work on the page.
+				return v.text("%s is archived: {archive} on its row brings it back first", name)
+			}
 			return v.text("%s is archived: {archive} brings it back first", name)
 		}
 	}
@@ -302,7 +306,7 @@ func (v *ProjectView) refuse(m *Model, action string, r sessionRow) bool {
 // Anything else has nothing to peek at.
 func (v *ProjectView) enter(m *Model) tea.Cmd {
 	if v.ticket != nil {
-		m.Inform(v.text("#%d is open already: {back} goes back", v.ticket.t.Number))
+		v.sayTicketOpen(m)
 		return nil
 	}
 	if g, ok := v.selectedGroup(); ok {
@@ -628,13 +632,13 @@ func (v *ProjectView) peekAbove(width, height int) string {
 		return strings.Join(lines[:min(len(lines), height)], "\n")
 	}
 	if r, ok := v.selectedOutside(); ok {
-		return outsidePeek(r, width, height)
+		return outsidePeek(v.keys, r, width, height)
 	}
 	r, ok := v.selectedSession()
 	if !ok {
 		return strings.Join(wrapItem("", styles.muted.Render("Select a session to peek at it."), width), "\n")
 	}
-	head := peekHeader(r, width)
+	head := peekHeader(v.keys, r, width)
 	body, tail := v.peekBody(r, width)
 	room := max(height-len(head), 0)
 	if len(body) > room {
@@ -648,8 +652,8 @@ func (v *ProjectView) peekAbove(width, height int) string {
 }
 
 // peekHeader is the panel's first lines: the session's state with its wait
-// and its agent, its ticket, and a blank line.
-func peekHeader(r sessionRow, width int) []string {
+// and its agent, its ticket with the key that opens it, and a blank line.
+func peekHeader(k Keys, r sessionRow, width int) []string {
 	glyph, style := "◐", styles.working
 	if st, ok := r.status(); ok {
 		glyph, style = stateGlyph(st.State)
@@ -660,9 +664,22 @@ func peekHeader(r sessionRow, width int) []string {
 	}
 	lines := []string{ansi.Truncate(state, width, "…")}
 	if t := r.nameText(); t != "" {
-		lines = append(lines, ansi.Truncate(t, width, "…"))
+		lines = append(lines, peekTicket(k, r, t, width))
 	}
 	return append(lines, "")
+}
+
+// peekTicket is text, which names row r's ticket, with the key that opens it
+// after it. The key keeps its place when text is cut, and goes only when a
+// ticket's number and the start of its title wouldn't fit beside it.
+func peekTicket(k Keys, r Row, text string, width int) string {
+	if hasTicket(r) {
+		key := strings.Repeat(" ", colGap) + hintItem(k.Label(Project, "ticket"), "ticket")
+		if room := width - lipgloss.Width(key); room >= min(ticketMin, lipgloss.Width(text)) {
+			return ansi.Truncate(text, room, "…") + key
+		}
+	}
+	return ansi.Truncate(text, width, "…")
 }
 
 // peekBody is what the panel shows of session r under its header, and

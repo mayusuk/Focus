@@ -889,13 +889,13 @@ func TestPeekHints(t *testing.T) {
 		want []string
 	}{
 		// perm and ask have no tmux target in these tests, so no attach.
-		{"perm", []string{"peek", "approve", "deny", "jump-next-blocked", "diff", "mark-done", "stop", "tab-outside", "tab-backlog", "tab-archived"}},
-		{"ask", []string{"peek", "reply", "jump-next-blocked", "diff", "mark-done", "stop", "tab-outside", "tab-backlog", "tab-archived"}},
-		{"review", []string{"peek", "reply", "attach", "jump-next-blocked", "diff", "mark-done", "stop", "tab-outside", "tab-backlog", "tab-archived"}},
-		{"working", []string{"peek", "attach", "jump-next-blocked", "diff", "mark-done", "stop", "tab-outside", "tab-backlog", "tab-archived"}},
-		{"failed", []string{"peek", "resume", "jump-next-blocked", "diff", "mark-done", "stop", "archive", "remove", "tab-outside", "tab-backlog", "tab-archived"}},
-		{"stopped", []string{"peek", "resume", "jump-next-blocked", "diff", "dispatch", "mark-done", "archive", "remove", "tab-outside", "tab-backlog", "tab-archived"}},
-		{"done", []string{"clean-up", "peek", "jump-next-blocked", "diff", "dispatch", "archive", "remove", "close-group", "tab-outside", "tab-backlog", "tab-archived"}},
+		{"perm", []string{"peek", "approve", "deny", "jump-next-blocked", "diff", "mark-done", "stop", "ticket", "tab-outside", "tab-backlog", "tab-archived"}},
+		{"ask", []string{"peek", "reply", "jump-next-blocked", "diff", "mark-done", "stop", "ticket", "tab-outside", "tab-backlog", "tab-archived"}},
+		{"review", []string{"peek", "reply", "attach", "jump-next-blocked", "diff", "mark-done", "stop", "ticket", "tab-outside", "tab-backlog", "tab-archived"}},
+		{"working", []string{"peek", "attach", "jump-next-blocked", "diff", "mark-done", "stop", "ticket", "tab-outside", "tab-backlog", "tab-archived"}},
+		{"failed", []string{"peek", "resume", "jump-next-blocked", "diff", "mark-done", "stop", "ticket", "archive", "remove", "tab-outside", "tab-backlog", "tab-archived"}},
+		{"stopped", []string{"peek", "resume", "jump-next-blocked", "diff", "dispatch", "mark-done", "ticket", "archive", "remove", "tab-outside", "tab-backlog", "tab-archived"}},
+		{"done", []string{"clean-up", "peek", "jump-next-blocked", "diff", "dispatch", "ticket", "archive", "remove", "close-group", "tab-outside", "tab-backlog", "tab-archived"}},
 		{"the Done line", []string{"peek", "jump-next-blocked", "tab-outside", "tab-backlog", "tab-archived"}},
 	} {
 		key := "session:" + tc.row

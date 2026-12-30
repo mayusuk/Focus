@@ -156,7 +156,7 @@ func outsideRefusal(action string, o store.OutsideSession) string {
 // outsidePeek is the panel on an outside session, in at most height lines:
 // its state and ticket, where it runs, what it waits on, its summary and its
 // latest message, whose end shows when it doesn't fit.
-func outsidePeek(r outsideRow, width, height int) string {
+func outsidePeek(k Keys, r outsideRow, width, height int) string {
 	o, w := r.o, r.row.sd.waiting
 	st, _ := r.row.status()
 	glyph, style := stateGlyph(st.State)
@@ -170,7 +170,7 @@ func outsidePeek(r outsideRow, width, height int) string {
 	lines = append(lines, ansi.Truncate(style.Render(glyph+" "+r.row.stateText())+
 		styles.muted.Render(" · "+oneLine(core.AgentLabel(o.Agent))), width, "…"))
 	if o.TicketNumber != 0 {
-		lines = append(lines, ansi.Truncate(r.row.ticketText(), width, "…"))
+		lines = append(lines, peekTicket(k, r, r.row.ticketText(), width))
 	}
 	lines = append(lines, "")
 
@@ -531,6 +531,10 @@ func (v *ProjectView) link(m *Model) tea.Cmd {
 		}
 		return nil
 	}
+	if v.onSessionTicket() {
+		m.Inform(v.backToRow())
+		return nil
+	}
 	r, ok := v.selectedOutside()
 	if !ok {
 		m.Inform(v.there(outsidePage, LinkOnlyOutsideText))
@@ -784,7 +788,7 @@ func (v *ProjectsView) peekAbove(width, height int) string {
 	if !ok || width <= 0 || height <= 0 {
 		return ""
 	}
-	return outsidePeek(r, width, height)
+	return outsidePeek(v.keys, r, width, height)
 }
 
 // openHint is Enter's hint on one of the Other sessions.

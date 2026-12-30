@@ -356,6 +356,15 @@ func (v *ProjectView) tabHints(first ...int) []string {
 	return out
 }
 
+// sessionThere is text, which says what an action does on a session, with where
+// the sessions are when the tab shown isn't for them.
+func (v *ProjectView) sessionThere(text string) string {
+	if v.onTab(archivedPage) {
+		return text
+	}
+	return v.there(runningPage, text)
+}
+
 // there is text, which says what an action works on, and on another tab than
 // page's, where that is and the key that goes there.
 func (v *ProjectView) there(page int, text string) string {
@@ -477,13 +486,13 @@ func (v *ProjectView) Actions() []Action {
 // or Done; on the Done line, Enter; on a ticket, dispatch and Enter; on a tab with
 // nothing to select, the other tabs. The jump to the next blocked session follows on every row, and then
 // what else applies: diff, dispatch once the session is Stopped or Done, mark
-// done and stop, and archive and remove, which come early once the agent has
+// done and stop, the ticket, which the panel names too, and archive and remove, which come early once the agent has
 // ended. The other tabs come next, but on a ticket Running comes before the
 // filter, since that is where a dispatched ticket goes. Zoom shows only while
 // the panel is open, since it is refused without it. A ticket's page has its own.
 func (v *ProjectView) Hints() []string {
 	if v.ticket != nil {
-		return v.ticketHints()
+		return v.configured(v.ticketHints())
 	}
 	out := v.peekHints()
 	move := []string{"next-page", "down", "up", "search"}
@@ -506,7 +515,7 @@ func (v *ProjectView) Hints() []string {
 		if r.g.finished() {
 			out = append(out, "dispatch")
 		}
-		out = append(out, "jump-next-blocked")
+		out = append(append(out, "jump-next-blocked"), ticketHint(r)...)
 		if v.underDone() && !r.open {
 			out = append(out, "close-group")
 		}
@@ -514,10 +523,12 @@ func (v *ProjectView) Hints() []string {
 	case doneRow:
 		out = append(append(out, "jump-next-blocked"), v.tabHints()...)
 	case outsideRow:
-		out = append(append(out, "jump-next-blocked", "diff"), v.tabHints()...)
+		out = append(append(out, "jump-next-blocked", "diff"), ticketHint(r)...)
+		out = append(out, v.tabHints()...)
 	case sessionRow:
 		if v.onTab(archivedPage) {
-			out = append(append(out, "archive", "remove", "jump-next-blocked", "diff"), v.tabHints()...)
+			out = append(append(out, "archive", "remove", "jump-next-blocked", "diff"), ticketHint(r)...)
+			out = append(out, v.tabHints()...)
 			break
 		}
 		out = append(out, "jump-next-blocked", "diff")
@@ -532,6 +543,7 @@ func (v *ProjectView) Hints() []string {
 		if r.member != "" {
 			out = append(out, "close-group")
 		}
+		out = append(out, ticketHint(r)...)
 		ends := []string{"archive", "remove"}
 		if v.underDone() && r.member == "" {
 			ends = append(ends, "close-group")
@@ -543,11 +555,24 @@ func (v *ProjectView) Hints() []string {
 			out = append(append(out, v.tabHints()...), ends...)
 		}
 	}
-	out = append(out, move...)
-	if v.notInConfig() {
-		out = slices.DeleteFunc(out, func(name string) bool { return name == "dispatch" || name == "filter" || name == "refresh" })
+	return v.configured(append(out, move...))
+}
+
+// configured is hints without those that need the project's config, when it isn't
+// in there.
+func (v *ProjectView) configured(hints []string) []string {
+	if !v.notInConfig() {
+		return hints
 	}
-	return out
+	return slices.DeleteFunc(hints, func(name string) bool { return name == "dispatch" || name == "filter" || name == "refresh" })
+}
+
+// ticketHint is the hint that opens row r's ticket, when it has one.
+func ticketHint(r Row) []string {
+	if hasTicket(r) {
+		return []string{"ticket"}
+	}
+	return nil
 }
 
 // LastConfig implements ConfigKeeper.
@@ -755,7 +780,7 @@ func (v *ProjectView) openFilter(m *Model) tea.Cmd {
 		m.Inform(NoBacklogText)
 		return nil
 	}
-	if v.ticket != nil {
+	if v.ticket != nil && !v.onSessionTicket() {
 		m.Inform(v.text("The filter narrows the list of tickets: {back} goes back to it"))
 		return nil
 	}
@@ -1034,8 +1059,8 @@ func (v *ProjectView) setRows() {
 	v.setRunning(linked)
 	v.lists[outsidePage].SetRows(v.outsideRows(unlinked))
 	v.lists[backlogPage].SetRows(v.backlogRows())
-	v.followTicket()
 	v.setArchived()
+	v.followTicket()
 	if v.selectKey == "" {
 		return
 	}

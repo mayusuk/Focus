@@ -278,7 +278,7 @@ func TestOutsideRowColumns(t *testing.T) {
 // outside session's row. Every other one must refuse.
 var worksOnOutside = []string{"peek", "link", "down", "up", "top", "bottom", "search", "command-line", "help",
 	"next-page", "prev-page", "tab-running", "tab-outside", "tab-backlog", "tab-archived", "next-pane", "zoom", "back", "quit", "jump-next-blocked", "filter", "refresh", "diff",
-	"next-ticket", "prev-ticket"}
+	"next-ticket", "prev-ticket", "ticket"}
 
 // TestOutsideActions goes over the registry: on an outside row each action of
 // the Project view works, or says why not, and none calls a command that steers

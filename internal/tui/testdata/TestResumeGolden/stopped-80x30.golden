@@ -1,7 +1,7 @@
 ╭──────────────────────────────────────────────╮╭──────────────────────────────╮
 │ 1 Running ◆5 │ 2 Out │ 3 Back │ 4 Arch       ││ Peek                         │
 │   Needs you (5)                              ││ ■ Stopped · Claude Code      │
-│   ✗ Failed 2h                    #17 Parse … ││ #20 Try the other parser     │
+│   ✗ Failed 2h                    #17 Parse … ││ #20 Try the other…  t ticket │
 │     Exited (exit status 3): panic: nil map   ││                              │
 │   ◆ Blocked: unclear 30m         #16 Retry … ││ $ go test ./...              │
 │     no hook call from the agent since the p… ││ ok  internal/store           │
@@ -26,5 +26,5 @@
 │                                              ││                              │
 │                                              ││                              │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────╯
-Enter peek  u resume  b next blocked  d dispatch  m mark done  A archive  ? help
+Enter peek  u resume  b next blocked  d dispatch  m mark done  t ticket  ? help
  NORMAL  api                                     Blocked 5 (1 failed) · Review 1

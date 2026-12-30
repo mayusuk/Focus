@@ -26,5 +26,5 @@
 │                                                                                                                      │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-Enter peek  u resume  b next blocked  m mark done  s stop  A archive  X remove  2 Outside  3 Backlog  4 Archived  ? help
+Enter peek  u resume  b next blocked  m mark done  s stop  t ticket  A archive  X remove  2 Outside  3 Backlog  ? help
  NORMAL  api                                                                             Blocked 5 (1 failed) · Review 1

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -24,6 +25,9 @@ const (
 	// CommentsText is the page's last line (FR-052, FR-009).
 	CommentsText = "Comments aren't shown here. The agent gets them at dispatch."
 	NotKnownText = "not known"
+	// NoBodyText stands for the description of a session's ticket that isn't
+	// among the stored ones.
+	NoBodyText = "The description isn't available: Focus has only what the session kept of this ticket."
 )
 
 // ticketPage is the page's state.
@@ -37,6 +41,16 @@ type ticketPage struct {
 	// before are the keys of the tickets above it when the list last had it,
 	// for its place after it has gone.
 	before []string
+
+	// row is the row of the session, or the ticket group, that the page was
+	// opened from, as last read, and tab the tab it is on; row is nil for a page
+	// opened from the backlog. away says that the row has left that tab.
+	row  Row
+	tab  int
+	away bool
+	// kept says that t is only what the session kept of its ticket, which isn't
+	// among the stored ones, and lost that it was among them and has gone.
+	kept, lost bool
 
 	// description is the description as drawn in width columns.
 	description []string
@@ -71,18 +85,157 @@ func (v *ProjectView) newTicketPane() *Pane {
 	}}}
 }
 
-// openTicket opens the page on ticket t, at its top.
-func (v *ProjectView) openTicket(t store.Ticket) {
+// openTicket opens the page on ticket t of the backlog, at its top.
+func (v *ProjectView) openTicket(t store.Ticket) { v.openPage(&ticketPage{t: t}) }
+
+func (v *ProjectView) openPage(p *ticketPage) {
 	if v.slowText == nil {
 		v.slowText = slowText{}
 	}
-	v.ticket = &ticketPage{t: t, slow: v.slowText}
+	p.slow = v.slowText
+	v.ticket = p
 	v.ticketScroll = Scroll{}
 	v.followTicket()
 }
 
-// closeTicket closes the page, if it is open. What was under it shows again.
-func (v *ProjectView) closeTicket() { v.ticket = nil }
+// closeTicket closes the page, if it is open. What was under it shows again, on
+// the row that the page was opened from, also when a new session was selected
+// meanwhile.
+func (v *ProjectView) closeTicket() {
+	p := v.ticket
+	v.ticket = nil
+	if p == nil || p.row == nil {
+		return
+	}
+	l := v.lists[p.tab]
+	if i := relatedRow(l.Rows(), p.row); i >= 0 {
+		l.Select(i)
+	}
+}
+
+// rowSession is the session whose ticket row r stands for: its own, or for a
+// ticket group its first. It is false on any other row.
+func rowSession(r Row) (store.Session, bool) {
+	switch r := r.(type) {
+	case sessionRow:
+		return r.sd.session, true
+	case groupRow:
+		return r.g.first().session, true
+	case outsideRow:
+		return r.row.sd.session, true
+	}
+	return store.Session{}, false
+}
+
+// hasTicket reports whether r is the row of a session, or a group, with a ticket.
+func hasTicket(r Row) bool {
+	s, ok := rowSession(r)
+	return ok && s.TicketNumber != 0
+}
+
+// readTicket is t: it opens the page on the ticket of the selected session or
+// ticket group, and on a ticket's row on that, as Enter does.
+func (v *ProjectView) readTicket(m *Model) tea.Cmd {
+	if v.ticket != nil {
+		v.sayTicketOpen(m)
+		return nil
+	}
+	row, _ := v.shown().Selected()
+	if r, ok := row.(ticketRow); ok {
+		v.openTicket(r.t)
+		return nil
+	}
+	if d, ok := row.(doneRow); ok {
+		m.Inform(d.advice(v.keys))
+		return nil
+	}
+	s, ok := rowSession(row)
+	_, outside := row.(outsideRow)
+	switch {
+	case !ok:
+		m.Inform(v.sessionThere("Select a session to read its ticket"))
+		return nil
+	case s.TicketNumber == 0 && outside:
+		m.Inform(v.text("This session has no ticket: {link} links it to one"))
+		return nil
+	case s.TicketNumber == 0:
+		m.Inform("This session has no ticket")
+		return nil
+	}
+	// The developer is on this tab now, so neither the first tab nor a row still
+	// on its way takes them to another.
+	v.firstTab = false
+	if v.showKey {
+		v.selectKey, v.showKey = "", false
+	}
+	v.openPage(&ticketPage{row: row, tab: v.panes[0].PageIndex(), kept: true,
+		t: store.Ticket{Repo: s.TicketRepoName(), Number: s.TicketNumber, Title: s.TicketTitle}})
+	return nil
+}
+
+func (v *ProjectView) sayTicketOpen(m *Model) {
+	m.Inform(v.text("#%d is open already: {back} goes back", v.ticket.t.Number))
+}
+
+// onSessionTicket reports whether the page shows, opened from a session's row.
+func (v *ProjectView) onSessionTicket() bool { return v.ticket != nil && v.ticket.row != nil }
+
+// backToRow says how to reach the row under such a page, for a key that works on
+// that. Such a key does nothing from the page, which doesn't show the session.
+func (v *ProjectView) backToRow() string {
+	return v.text("Go back with {back} first: this is #%d's ticket", v.ticket.t.Number)
+}
+
+// storedTicket is ticket id as the store has it, nil when it isn't among what
+// was read.
+func (v *ProjectView) storedTicket(id tracker.TicketID) *store.Ticket {
+	is := func(t *store.Ticket) bool {
+		return t != nil && t.Number == id.Number && strings.EqualFold(t.Repo, id.Repo)
+	}
+	for _, sessions := range [][]sessionData{v.data.sessions, v.data.archived} {
+		for _, sd := range sessions {
+			if is(sd.ticket) {
+				return sd.ticket
+			}
+		}
+	}
+	for _, o := range v.data.outside {
+		if is(o.ticket) {
+			return o.ticket
+		}
+	}
+	for i := range v.data.backlog.Tickets {
+		if t := &v.data.backlog.Tickets[i]; is(t) {
+			return t
+		}
+	}
+	return nil
+}
+
+// followSession brings a page opened from a session's row up to date with that
+// row and the ticket, and leaves the list as it is.
+func (v *ProjectView) followSession() {
+	p := v.ticket
+	id := tracker.TicketID{Repo: p.t.Repo, Number: p.t.Number}
+	if t := v.storedTicket(id); t != nil {
+		p.t, p.kept, p.lost = *t, false, false
+	} else {
+		p.lost = !p.kept
+	}
+	p.starting = v.starting[dispatchTicket{id: id}.key()] != nil
+	rows := v.lists[p.tab].Rows()
+	i := relatedRow(rows, p.row)
+	if was, ok := p.row.(outsideRow); ok && i < 0 {
+		// The same process under a new session ID, as after /clear.
+		i = slices.IndexFunc(rows, func(r Row) bool {
+			o, ok := r.(outsideRow)
+			return ok && sameProcess(was.o, o.o)
+		})
+	}
+	if p.away = i < 0; !p.away {
+		p.row = rows[i]
+	}
+}
 
 // backlogList are the tickets of the Backlog tab's list, as filtered, and the
 // index of each one's row.
@@ -101,6 +254,10 @@ func (v *ProjectView) backlogList() (tickets []ticketRow, rows []int) {
 func (v *ProjectView) followTicket() {
 	p := v.ticket
 	if p == nil {
+		return
+	}
+	if p.row != nil {
+		v.followSession()
 		return
 	}
 	tickets, rows := v.backlogList()
@@ -140,7 +297,8 @@ func (p *ticketPage) place(tickets []ticketRow) int {
 	return 0
 }
 
-// ticketActions move from one ticket's page to another's.
+// ticketActions open a session's ticket, and move from one ticket's page to
+// another's.
 func (v *ProjectView) ticketActions() []Action {
 	in := []ViewID{Project}
 	// On the page, whose header names the ticket, the hint line has little room.
@@ -153,6 +311,7 @@ func (v *ProjectView) ticketActions() []Action {
 		}
 	}
 	return []Action{
+		{Name: "ticket", Views: in, Keys: []string{"t"}, Hint: "read the session's ticket", HintNow: func() string { return "ticket" }, Run: v.readTicket},
 		{Name: "next-ticket", Views: in, Keys: []string{"]"}, Hint: "next ticket", HintNow: short("next"), Run: func(m *Model) tea.Cmd { return v.stepTicket(m, 1) }},
 		{Name: "prev-ticket", Views: in, Keys: []string{"["}, Hint: "previous ticket", HintNow: short("previous"), Run: func(m *Model) tea.Cmd { return v.stepTicket(m, -1) }},
 	}
@@ -164,6 +323,10 @@ func (v *ProjectView) stepTicket(m *Model, delta int) tea.Cmd {
 	p := v.ticket
 	if p == nil {
 		m.Inform(v.there(backlogPage, v.text("Open a ticket with {peek} first, to go from one to the next")))
+		return nil
+	}
+	if p.row != nil {
+		m.Inform(v.text("A session has one ticket: {back} goes back"))
 		return nil
 	}
 	tickets, _ := v.backlogList()
@@ -184,8 +347,16 @@ func (v *ProjectView) stepTicket(m *Model, delta int) tea.Cmd {
 
 // dispatchShown opens the dispatch picker on the page's ticket. One that has left
 // the backlog may be closed or have a session, so it isn't dispatched from here.
+// From a session's row it is a dispatch again, as on that row.
 func (v *ProjectView) dispatchShown(m *Model) tea.Cmd {
 	p := v.ticket
+	if p.row != nil {
+		if p.away {
+			m.Inform(fmt.Sprintf("The session of #%d has left the %s tab, so its ticket can't be dispatched from here", p.t.Number, tabs[p.tab].title))
+			return nil
+		}
+		return v.dispatchAgainOn(m, p.row)
+	}
 	if !p.open {
 		m.Inform(fmt.Sprintf("#%d is no longer in the backlog, so it can't be dispatched from here", p.t.Number))
 		return nil
@@ -195,17 +366,26 @@ func (v *ProjectView) dispatchShown(m *Model) tea.Cmd {
 
 // ticketHints are the page's keys, most used first.
 func (v *ProjectView) ticketHints() []string {
+	p := v.ticket
 	var out []string
-	if v.ticket.open && !v.ticket.starting {
+	if p.row == nil && p.open && !p.starting || p.row != nil && !p.away && !p.starting && v.againRefusal(p.row) == "" {
 		out = append(out, "dispatch")
 	}
-	out = append(out, "next-ticket", "prev-ticket", "back", "jump-next-blocked", "down", "up", "top", "bottom")
+	if p.row == nil {
+		out = append(out, "next-ticket", "prev-ticket")
+	}
+	out = append(out, "back", "jump-next-blocked", "down", "up", "top", "bottom")
 	return append(append(out, v.tabHints()...), "refresh", "command-line")
 }
 
-// goneText says that the ticket has left the list, empty while it is there.
+// goneText says that the ticket has left the list, or for a session's that Focus
+// no longer has it, and is empty while it is there.
 func (p *ticketPage) goneText() string {
 	switch {
+	case p.row != nil && p.lost:
+		return fmt.Sprintf("Focus no longer has #%d among its tickets. This is how it was last read.", p.t.Number)
+	case p.row != nil:
+		return ""
 	case p.listed:
 		return ""
 	case p.open:
@@ -214,8 +394,8 @@ func (p *ticketPage) goneText() string {
 	return fmt.Sprintf("#%d has gone from the list: it is no longer in the backlog. This is how it was last read.", p.t.Number)
 }
 
-// ticketStatus is what the page's header says: the ticket's place in the list, and
-// which lines show when not all do.
+// ticketStatus is what the page's header says: the ticket's place in the list,
+// that it is closed, and which lines show when not all do.
 func (v *ProjectView) ticketStatus() string {
 	p := v.ticket
 	if p == nil {
@@ -225,6 +405,9 @@ func (v *ProjectView) ticketStatus() string {
 	if p.listed {
 		tickets, _ := v.backlogList()
 		parts = append(parts, fmt.Sprintf("%d of %d", p.place(tickets)+1, len(tickets)))
+	}
+	if strings.EqualFold(p.t.State, "closed") {
+		parts = append(parts, "closed")
 	}
 	if p.starting {
 		parts = append(parts, "Starting…")
@@ -278,6 +461,11 @@ func (v *ProjectView) ticketFields(width int) []string {
 	for i, l := range t.Labels {
 		labels[i] = field(l)
 	}
+	untitled, unlabelled, unassigned := "Untitled", "none", "nobody"
+	if v.ticket.kept {
+		// None is not the same as not known.
+		untitled, unlabelled, unassigned = "Title "+NotKnownText, NotKnownText, NotKnownText
+	}
 	author, opened := NotKnownText, NotKnownText
 	if a := field(t.Author); a != "" {
 		author = "@" + a
@@ -285,12 +473,12 @@ func (v *ProjectView) ticketFields(width int) []string {
 	if !t.Created.IsZero() {
 		opened = age(max(v.opts.Now().Sub(t.Created), 0)) + " ago"
 	}
-	lines := append(paint(styles.hintKey, wrapText(orDefault(field(t.Title), "Untitled"), width)), "")
+	lines := append(paint(styles.hintKey, wrapText(orDefault(field(t.Title), untitled), width)), "")
 	for _, f := range [][2]string{
 		{"Repository", orDefault(field(t.Repo), NotKnownText)},
-		{"Labels", orDefault(strings.Join(labels, ", "), "none")},
+		{"Labels", orDefault(strings.Join(labels, ", "), unlabelled)},
 		{"Author", author},
-		{"Assignees", orDefault(strings.Join(logins, ", "), "nobody")},
+		{"Assignees", orDefault(strings.Join(logins, ", "), unassigned)},
 		{"Opened", opened},
 	} {
 		lines = append(lines, wrapItem(styles.muted.Render(fmt.Sprintf("%-12s", f[0])), f[1], width)...)
@@ -316,6 +504,9 @@ func paint(style lipgloss.Style, lines []string) []string {
 // describe is the ticket's description, rendered again only when it or the width
 // has changed. One that can't be rendered shows as it is written.
 func (p *ticketPage) describe(width int) []string {
+	if p.kept {
+		return paint(styles.muted, wrapText(NoBodyText, width))
+	}
 	if p.description != nil && p.width == width && p.body == p.t.Body {
 		return p.description
 	}
