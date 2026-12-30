@@ -242,7 +242,15 @@ func TestArchivedPage(t *testing.T) {
 	waitSelected(p, v, "session:old")
 	wantCalls(p, f, steerCall{"Unarchive", "olddone", ""})
 	p.waitFor(5*time.Second, "#9 on the Running tab", func(m *Model) bool {
-		return slices.ContainsFunc(v.data.sessions, func(sd sessionData) bool { return sd.session.ID == "olddone" })
+		page, i, ok := rowOf(v, doneKey)
+		return ok && page == runningPage && v.lists[page].Rows()[i].Text() == "✓ Done (2)"
+	})
+	p.look(func(*Model) {
+		v.setDoneOpen(true)
+		if page, _, ok := rowOf(v, "session:olddone"); !ok || page != runningPage {
+			t.Errorf("below the open line the rows are %v, want session:olddone", rowKeys(v))
+		}
+		v.setDoneOpen(false)
 	})
 	p.keys("tab")
 	waitSelected(p, v, "session:working")

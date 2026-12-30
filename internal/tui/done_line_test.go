@@ -287,6 +287,24 @@ func TestOpeningFoldsDone(t *testing.T) {
 	r.load()
 	r.wantDone("back from Diff", "session:a", true)
 
+	// So do b and a notification, from the Projects view.
+	seedSessions(t, st, everyState[1])
+	r.load()
+	r.m.GoTo(Projects)
+	r.load()
+	r.jump()
+	r.wantDone("b from the Projects view", "session:ask", true)
+	r.m.GoTo(Projects)
+	r.load()
+	s, err := st.GetSession(ctx, "working")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.m.Update(readDone{asked: []asked{{session: s.ID, found: &s}}})
+	r.load()
+	r.wantDone("a notification from the Projects view", "session:working", true)
+	r.on("session:a")
+
 	r.firstOpen("api")
 	r.wantDone("opened again, before it is read", doneKey, false)
 	r.load()
