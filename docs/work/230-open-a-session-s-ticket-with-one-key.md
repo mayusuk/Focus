@@ -15,7 +15,7 @@
 - `internal/tui/ticket_page.go` (#229) is a pane over the others, which keep their tab, selection, panel, focus and zoom under it. `TestTicketPageKeepsThePanel` covers that already.
 - Each session's row has its ticket as stored (`sessionData.ticket`), or only the number, repository and title that the session kept. The poller keeps the tickets of unarchived sessions, also closed ones; an archived session's can go.
 - The session under the page is still the selected row, so every key that acts on the selection has to be stopped there.
-- #229's decisions stand. Its D8 and D9 are about a page opened from the backlog; D4, D6 and D7 here say what differs for a session's. #225 to #228 are unchanged.
+- #229's decisions stand. Its D8 and D9 are about a page opened from the backlog; D4, D6, D7 and D9 here say what differs for a session's. D9 replaces what #229's D9 says of `f`, for such a page only. #225 to #228 are unchanged.
 
 ## Approach
 
@@ -45,11 +45,14 @@
 - **D1** [gap] FR-052, plan T6: The action is called `ticket`. The panel shows `t ticket` after the ticket's title, and cuts the title before the key; under about 21 columns the key goes. Why: the plan gives the key and its place, not the words, and the title is on the row too.
 - **D2** [gap] FR-028: On a session's row the hint comes after what its state calls for (answer, attach, dispatch, mark done, stop, close group), and before archive, remove and the tabs. On other rows it follows the next blocked session, or the diff. Why: at 80 columns the hints that move the work on keep their places, and the open panel names the key too.
 - **D3** [gap] FR-052: On a ticket's row in Backlog `t` opens the ticket, as Enter does. On the Done line it says to open the line first. Why: a key works or says why not.
-- **D4** [gap] FR-052: On a session's ticket page, the keys that work on the session (reply, approve, deny, stop, mark done, resume, attach, archive, remove, clean up, link, diff, close group) do nothing and say to go back first. An attach, or a question about archiving or cleaning up, that was being prepared when `t` was pressed doesn't interrupt the page. Why: the session isn't in sight, so approving or stopping it from there would be blind.
+- **D4** [gap] FR-052: On a session's ticket page, the keys that work on the session (reply, approve, deny, stop, mark done, resume, attach, archive, remove, clean up, link, diff, close group) do nothing and say to go back first. What was being prepared for the session when `t` was pressed doesn't interrupt the page either: an attach, or a question about archiving, removing, cleaning up, or starting over when it couldn't be resumed. Why: the session isn't in sight, so approving or stopping it from there would be blind.
 - **D5** [ambiguity] FR-052: What Focus doesn't have of a ticket shows as `not known`, also its labels and assignees, and the description's place says that only what the session kept is there. An outside session keeps no title, so that shows as not known too. Why: "none" would say that the ticket has no labels.
 - **D6** [gap] FR-052, #229 D7: A ticket that leaves the stored ones while its page is open stays as last read, and a line at the top says so. Opened again, it shows what the session kept. Why: the text in front of the developer shouldn't vanish while they read it.
 - **D7** [gap] FR-052: The page's header says `closed` for a closed ticket, and has no place in a list. Why: a session's ticket is often closed, its row says so, and a backlog's never is.
 - **D8** [ambiguity] plan T6: Esc goes back to the row of the session the page was opened from, also when a dispatch again that was under way has selected its new session meanwhile. When the row has left the tab, as when the session was archived elsewhere, Esc goes to the row that took its place, and `d` says that the session has left. Why: "the same row" is the one the developer left.
+- **D9** [gap] FR-051, FR-052, #229 D9: On a session's ticket page `f` says that the filter is on the Backlog tab and which key goes there. #229's D9, by which `f` says that Esc goes back to the list, holds only for a page opened from the backlog. Why: Esc goes back to the session here, where there is nothing to filter.
+- **D10** [gap] FR-051, FR-038, plan D3: Opening a session's ticket counts as choosing its tab. If the project's first tab isn't chosen yet, it stays the one shown, and a session that the jump key, a notification or `focus open` is still waiting to read doesn't take the developer to it later. Why: Esc has to go back to the same tab, and going to another tab by its key does the same.
+- **D11** [gap] FR-049: While a ticket's page is open, the message that a merge made a session Done says `c on its row cleans up`, also when that session is the selected row under the page. Why: `c` doesn't work on the page (D4).
 
 ## Verification
 
