@@ -1,8 +1,8 @@
 ╭────────────────────────────────────────────────────────────╭────────────────────────────────────────────────────────────────────────────╮────────────────────────────────────────────────────────────╮
-│ 1 Running (9) ◆5 │ 2 Outside (0) │ 3 Backlog (4) │ 4 Archiv│ Help                                                                  1/41 │                                                            │
+│ 1 Running (9) ◆5 │ 2 Outside (0) │ 3 Backlog (4) │ 4 Archiv│ Help                                                                  1/43 │                                                            │
 │   Needs you (5)                                            │   Project view                                                             │                                                            │
 │ › ✗ Failed 2h                    #17 Parse the new hook pay│ › Esc           back               back                                    │17  Claude Code  opus  focus                                │
-│     Exited (exit status 3): panic: nil map                 │   Enter         peek               peek                                    │                                                            │
+│     Exited (exit status 3): panic: nil map                 │   Enter         peek               peek, or read a ticket                  │                                                            │
 │   ◆ Blocked: unclear 30m         #16 Retry gh on a 502     │   u             resume             resume                                  │16  Claude Code  opus  focus                                │
 │     no hook call from the agent since the prompt; run focus│   r             reply              reply                                   │                                                            │
 │   ◆ Blocked: question 12m        #14 Rename the config key │   y             approve            approve                                 │14  Claude Code  opus  focus                                │
@@ -17,7 +17,9 @@
 │   ◐ Working                      #19 Drop the old migration│   2             tab-outside        the Outside tab                         │19  Claude Code  opus  focus                                │
 │   Stopped (1)                                              │   3             tab-backlog        the Backlog tab                         │                                                            │
 │   ■ Stopped                      #20 Try the other parser  │   4             tab-archived       the Archived tab                        │20  Claude Code  opus  focus                                │
-│   ✓ Done (1)                                               │   L             link               link to a ticket                        │                                                            │
+│   ✓ Done (1)                                               │   ]             next-ticket        next ticket                             │                                                            │
+│                                                            │   [             prev-ticket        previous ticket                         │                                                            │
+│                                                            │   L             link               link to a ticket                        │                                                            │
 │                                                            │   d             dispatch           dispatch                                │                                                            │
 │                                                            │   Ctrl-D        dispatch-again     dispatch again                          │                                                            │
 │                                                            │   h  ←          close-group        close group                             │                                                            │
@@ -41,8 +43,6 @@
 │                                                            │   z             zoom               zoom                                    │                                                            │
 │                                                            │   :quit         quit               quit                                    │                                                            │
 │                                                            │   b             jump-next-blocked  next blocked                            │                                                            │
-│                                                            │                                                                            │                                                            │
-│                                                            │   While attached to a session                                              │                                                            │
 │                                                            ╰────────────────────────────────────────────────────────────────────────────╯                                                            │
 │                                                                                                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

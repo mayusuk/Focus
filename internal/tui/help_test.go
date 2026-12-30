@@ -670,6 +670,10 @@ func TestHintLinesGolden(t *testing.T) {
 				t.Errorf("%s: %q leaves out b", key, line)
 			}
 		})
+		r.on("ticket:acme/web#4")
+		r.press("enter")
+		add("a ticket's page")
+		r.project.closeTicket()
 		pk := r.openPicker()
 		add("picker")
 		pk.field = fieldRepo

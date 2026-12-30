@@ -119,6 +119,8 @@ type repoSpec struct {
 type ticketSpec struct {
 	number int
 	title  string
+	// body is its description; empty for one made from the title.
+	body string
 	// author is the login that opened it; empty for ana, who isn't the
 	// developer.
 	author    string
@@ -524,6 +526,10 @@ func issueJSON(repo string, tk ticketSpec, created time.Time) map[string]any {
 	if author == "" {
 		author = "ana"
 	}
+	body := tk.body
+	if body == "" {
+		body = "Please " + strings.ToLower(tk.title) + "."
+	}
 	labels, assignees := []any{}, []any{}
 	for _, l := range tk.labels {
 		labels = append(labels, map[string]any{"name": l})
@@ -532,7 +538,7 @@ func issueJSON(repo string, tk ticketSpec, created time.Time) map[string]any {
 		assignees = append(assignees, map[string]any{"login": a})
 	}
 	return map[string]any{
-		"number": tk.number, "title": tk.title, "body": "Please " + strings.ToLower(tk.title) + ".",
+		"number": tk.number, "title": tk.title, "body": body,
 		"state": "OPEN", "url": fmt.Sprintf("https://github.com/%s/issues/%d", repo, tk.number),
 		"createdAt": created.Format(time.RFC3339), "author": map[string]any{"login": author},
 		"labels": labels, "assignees": assignees,

@@ -1,0 +1,40 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Ticket #2  2 of 3 · lines 1–33 of 43                                                                                                                                                                 │
+│ Handle a closed board                                                                                                                                                                                │
+│                                                                                                                                                                                                      │
+│ Repository  acme/api                                                                                                                                                                                 │
+│ Labels      bug, good first issue                                                                                                                                                                    │
+│ Author      @dev3                                                                                                                                                                                    │
+│ Assignees   @dev1, @dev2                                                                                                                                                                             │
+│ Opened      3d ago                                                                                                                                                                                   │
+│                                                                                                                                                                                                      │
+│ Intro with emphasis, strong, gone and code.                                                                                                                                                          │
+│ The next line of the ticket.                                                                                                                                                                         │
+│                                                                                                                                                                                                      │
+│ # First heading                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│ ## Second heading                                                                                                                                                                                    │
+│                                                                                                                                                                                                      │
+│ • a list item that is long enough to go around the edge of a page of eighty columns                                                                                                                  │
+│   • nested                                                                                                                                                                                           │
+│ • another                                                                                                                                                                                            │
+│                                                                                                                                                                                                      │
+│ 1. first                                                                                                                                                                                             │
+│ 2. second                                                                                                                                                                                            │
+│                                                                                                                                                                                                      │
+│ [x] ticked                                                                                                                                                                                           │
+│ [ ] open                                                                                                                                                                                             │
+│                                                                                                                                                                                                      │
+│ │ quoted                                                                                                                                                                                             │
+│ │ twice                                                                                                                                                                                              │
+│                                                                                                                                                                                                      │
+│ a link https://example.com/docs, https://example.com/bare and me@example.com.                                                                                                                        │
+│                                                                                                                                                                                                      │
+│ Image: a screenshot https://example.com/shot.png                                                                                                                                                     │
+│                                                                                                                                                                                                      │
+│  Name                                                            │                                                           Count │ 日本語                                                          │
+│                                                                                                                                                                                                      │
+│ Comments aren't shown here. The agent gets them at dispatch.                                                                                                                                         │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+d dispatch  ] next  [ previous  Esc back  b next blocked  j down  k up  gg top  G bottom  1 Running  2 Outside  4 Archived  R refresh backlog  : command  ? help
+ NORMAL  Projects › api                                                                                                                                                 Blocked 12 (1 failed) · Review 1

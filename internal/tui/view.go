@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -105,7 +106,7 @@ type Pane struct {
 	// Weight is the pane's share of the view's width; zero counts as one.
 	Weight int
 	// Hidden leaves the pane out of the layout while it returns true, as a panel
-	// that is closed; nil always shows it. A view's first pane always shows.
+	// that is closed; nil always shows it. One pane of a view always shows.
 	Hidden func() bool
 	page   int
 }
@@ -142,6 +143,11 @@ func (p *Pane) weight() int {
 	return max(p.Weight, 1)
 }
 
+// firstShown is the index of the first of panes that isn't hidden.
+func firstShown(panes []*Pane) int {
+	return max(slices.IndexFunc(panes, func(p *Pane) bool { return !p.hidden() }), 0)
+}
+
 // shownPanes is how many of panes aren't hidden.
 func shownPanes(panes []*Pane) int {
 	n := 0
@@ -167,10 +173,28 @@ type Page struct {
 	Above func(width, height int) string
 	// Content draws the page when it has no list.
 	Content func(width, height int) string
+	// Scroll is where Content is scrolled to, which the motions and the mouse
+	// wheel move; nil for content that doesn't scroll.
+	Scroll *Scroll
 	// Status is what the pane's header shows after the page titles while
 	// the page is shown, such as an active filter or a stale list, in room
 	// columns; what is wider is cut. Nil or empty shows nothing.
 	Status func(room int) string
+}
+
+// Scroll is the part of a long text that shows: height of its total lines, from
+// offset on, as last drawn.
+type Scroll struct{ offset, height, total int }
+
+// Move scrolls by delta lines, stopping at either end.
+func (s *Scroll) Move(delta int) { s.offset = max(0, min(s.offset+delta, s.total-s.height)) }
+
+// window is the part of lines that shows in height lines, with the end of a text
+// that got shorter still in sight.
+func (s *Scroll) window(lines []string, height int) []string {
+	s.height, s.total = max(height, 0), len(lines)
+	s.Move(0)
+	return lines[s.offset:min(s.offset+s.height, s.total)]
 }
 
 // Tab is a page's place in its pane's header: "1 Running (9) ◆5".

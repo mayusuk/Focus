@@ -1,8 +1,8 @@
 ╭─╭──────────────────────────────────────────────────────────────────────────╮─╮
-│ │ Help                                                                1/41 │ │
+│ │ Help                                                                1/43 │ │
 │ │   Project view                                                           │ │
 │ │ › Esc           back               back                                  │ │
-│ │   Enter         peek               peek                                  │ │
+│ │   Enter         peek               peek, or read a ticket                │ │
 │ │   u             resume             resume                                │ │
 │ │   r             reply              reply                                 │ │
 │ │   y             approve            approve                               │ │

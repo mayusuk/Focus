@@ -331,13 +331,13 @@ func (m *Model) GoTo(id ViewID) tea.Cmd {
 	return m.Open(id)
 }
 
-// focused is the index of view v's focused pane: its first when the one that
-// had the focus is hidden.
+// focused is the index of view v's focused pane: the first that shows when the
+// one that had the focus is hidden.
 func (m *Model) focused(v View) int {
 	panes := v.Panes()
 	i := min(m.focus[v.ID()], len(panes)-1)
 	if panes[i].hidden() {
-		return 0
+		return firstShown(panes)
 	}
 	return i
 }
@@ -357,6 +357,15 @@ func (m *Model) FocusedList() *List {
 	}
 	if pg := m.FocusedPane().Page(); pg != nil {
 		return pg.List
+	}
+	return nil
+}
+
+// focusedScroll is the text on the focused pane's page that scrolls, nil when
+// there is none or an overlay is open.
+func (m *Model) focusedScroll() *Scroll {
+	if pg := m.FocusedPane().Page(); m.overlay == nil && pg != nil {
+		return pg.Scroll
 	}
 	return nil
 }
@@ -784,7 +793,8 @@ func (m *Model) click(ms tea.Mouse) {
 	}
 }
 
-// wheel scrolls the list under the mouse by moving its selection.
+// wheel scrolls the list under the mouse by moving its selection, or the text
+// there by a line.
 func (m *Model) wheel(ms tea.Mouse) {
 	if m.overlay != nil {
 		return
@@ -801,8 +811,12 @@ func (m *Model) wheel(ms tea.Mouse) {
 	v := m.Current()
 	for i, r := range m.layout() {
 		if r.contains(ms.X, ms.Y) {
-			if pg := v.Panes()[i].Page(); pg != nil && pg.List != nil {
+			switch pg := v.Panes()[i].Page(); {
+			case pg == nil:
+			case pg.List != nil:
 				pg.List.Move(delta)
+			case pg.Scroll != nil:
+				pg.Scroll.Move(delta)
 			}
 			return
 		}

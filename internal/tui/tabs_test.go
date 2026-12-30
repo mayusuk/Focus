@@ -196,7 +196,6 @@ func TestWrongTabSays(t *testing.T) {
 	for _, tc := range []struct {
 		row, key, want string
 	}{
-		{tabRow[backlogPage], "enter", "#2 has no session to peek at yet: d dispatches it"},
 		{tabRow[backlogPage], "s", "Select a session to stop it, on the Running tab: 1 goes there"},
 		{tabRow[backlogPage], "ctrl+d", "Select a Stopped or Done session to dispatch its ticket again, on the Running tab: 1 goes there"},
 		{tabRow[backlogPage], "L", LinkOnlyOutsideText + ", on the Outside tab: 2 goes there"},
@@ -232,19 +231,22 @@ func TestDispatchNotInTheConfig(t *testing.T) {
 	}
 }
 
-// TestEnterOnAStartingTicket: while a ticket is being dispatched, Enter says so,
-// as d does, rather than naming d.
-func TestEnterOnAStartingTicket(t *testing.T) {
+// TestStartingTicketIsRead: while a ticket is being dispatched, Enter opens its
+// page, which says so, and d says it too, on the row and on the page.
+func TestStartingTicketIsRead(t *testing.T) {
 	r, _ := tabsRouter(t, nil)
 	id := tracker.TicketID{Repo: "acme/api", Number: 2}
 	r.project.startDispatch(r.m, core.DispatchRequest{Project: apiConfig().Projects[0], Ticket: id}, dispatchTicket{id: id})
 	r.on(tabRow[backlogPage])
-	for _, key := range []string{"enter", "d"} {
+	for _, keys := range [][]string{{"d"}, {"enter", "d"}} {
 		r.settle()
-		r.press(key)
-		if want := "#2 is already starting"; r.said() != want || r.project.PeekOpen() || r.m.Overlay() != nil {
-			t.Errorf("%s says %q, the panel open: %v; want %q", key, r.said(), r.project.PeekOpen(), want)
+		r.press(keys...)
+		if want := "#2 is already starting"; r.said() != want || r.m.Overlay() != nil {
+			t.Errorf("%v says %q, want %q", keys, r.said(), want)
 		}
+	}
+	if s := stripped(r.m); !strings.Contains(s, "Ticket #2") || !strings.Contains(s, "Starting…") || slices.Contains(r.project.Hints(), "dispatch") {
+		t.Errorf("the page doesn't say Starting…, or offers dispatch:\n%s", s)
 	}
 }
 

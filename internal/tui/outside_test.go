@@ -118,7 +118,11 @@ func (r *router) on(key string) {
 }
 
 func (r *router) selectedKey() string {
-	row, ok := r.m.FocusedPane().Page().List.Selected()
+	l := r.m.FocusedPane().Page().List
+	if l == nil { // a ticket's page
+		return ""
+	}
+	row, ok := l.Selected()
 	if !ok {
 		return ""
 	}
@@ -273,7 +277,8 @@ func TestOutsideRowColumns(t *testing.T) {
 // worksOnOutside are the actions of the Project view that do something on an
 // outside session's row. Every other one must refuse.
 var worksOnOutside = []string{"peek", "link", "down", "up", "top", "bottom", "search", "command-line", "help",
-	"next-page", "prev-page", "tab-running", "tab-outside", "tab-backlog", "tab-archived", "next-pane", "zoom", "back", "quit", "jump-next-blocked", "filter", "refresh", "diff"}
+	"next-page", "prev-page", "tab-running", "tab-outside", "tab-backlog", "tab-archived", "next-pane", "zoom", "back", "quit", "jump-next-blocked", "filter", "refresh", "diff",
+	"next-ticket", "prev-ticket"}
 
 // TestOutsideActions goes over the registry: on an outside row each action of
 // the Project view works, or says why not, and none calls a command that steers
