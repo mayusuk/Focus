@@ -39,6 +39,14 @@ func TestMain(m *testing.M) {
 		os.RemoveAll(dir)
 		os.Exit(1)
 	}
+	// Tests time what these two do, so their slow first start happens here.
+	for _, c := range [][]string{{focusBin, "--version"}, {fakeagentBin, "--agent", "codex", "--version"}} {
+		if err := runOnce(c[0], c[1:]...); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.RemoveAll(dir)
+			os.Exit(1)
+		}
+	}
 	// The focus processes the tests run must not put real notifications on a
 	// developer's screen, nor ask macOS or a terminal anything.
 	bin := filepath.Join(dir, "bin")
@@ -75,6 +83,16 @@ func goBuild(out, pkg string) error {
 	cmd := exec.Command("go", "build", "-o", out, pkg)
 	if b, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("go build %s: %v\n%s", pkg, err, b)
+	}
+	return nil
+}
+
+// runOnce runs a program to its end, however long it takes. macOS checks a new
+// executable when it first starts, which can take seconds on a busy machine, so
+// a test that times one runs it once before.
+func runOnce(path string, args ...string) error {
+	if b, err := exec.Command(path, args...).CombinedOutput(); err != nil {
+		return fmt.Errorf("first run of %s: %v\n%s", path, err, b)
 	}
 	return nil
 }
