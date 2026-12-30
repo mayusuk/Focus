@@ -292,21 +292,23 @@ func TestMarkdownWideTables(t *testing.T) {
 		written bool
 		want    []string
 	}{
-		"12 columns":        {wideTable(12), 76, false, []string{"h00", "h11", "000", "011"}},
-		"14 columns":        {wideTable(14), 76, true, []string{"| h00 |", "h13", "| 000 |", "013"}},
-		"20 columns":        {wideTable(20), 76, true, []string{"| h00 |", "h19", "| 000 |", "019"}},
-		"20 columns, wider": {wideTable(20), 196, false, []string{"h00", "h19", "000", "019"}},
-		"30 columns":        {wideTable(30), 76, true, []string{"h29", "029"}},
-		"a long header":     {"| " + long + "last | b |\n|--|--|\n| x | y |", 76, true, []string{"last | b |", "| x | y |"}},
-		"a long cell":       {"| a | b |\n|--|--|\n| " + long + "last | y |", 76, false, []string{"last", "y"}},
-		"a list of cells":   {"| a |\n|--|\n| … |\n| " + long + "|", 40, false, []string{"…", "word"}},
-		"a reference":       {"| [a][r] " + long + "| b |\n|--|--|\n| x | y |\n\n[r]: http://e.example/r", 76, true, []string{"[a][r]", "http://e.example/r"}},
-		"no pipes outside":  {strings.Trim(long, " ") + " | b\n--|--\nx | ~~~~ y", 40, true, []string{"x | ~~~~ y"}},
-		"an HTML link":      {"| <a href='http://e.example/h'>a</a> " + long + "| b |\n|--|--|\n| x | y |", 76, true, []string{"<a href='http://e.example/h'>a</a>"}},
-		"in a quote":        {inside("> text\n>\n> ", "> ", wideTable(20)) + "\n\nafter", 76, true, []string{"│   | h00", "019", "\nafter"}},
-		"in a list":         {inside("1. ", "   ", wideTable(20)) + "\n2. next", 76, true, []string{"| h00", "019", "\n2. next"}},
-		"in a quoted list":  {inside("> - ", ">   ", wideTable(20)) + "\n> - next", 76, true, []string{"| h00", "019", "│ • next"}},
-		"two":               {wideTable(3) + "\n\nbetween\n\n" + wideTable(20) + "\n\nafter", 76, true, []string{"┼", "\nbetween\n", "h19", "\nafter"}},
+		"12 columns":         {wideTable(12), 76, false, []string{"h00", "h11", "000", "011"}},
+		"14 columns":         {wideTable(14), 76, true, []string{"| h00 |", "h13", "| 000 |", "013"}},
+		"20 columns":         {wideTable(20), 76, true, []string{"| h00 |", "h19", "| 000 |", "019"}},
+		"20 columns, wider":  {wideTable(20), 196, false, []string{"h00", "h19", "000", "019"}},
+		"30 columns":         {wideTable(30), 76, true, []string{"h29", "029"}},
+		"a long header":      {"| " + long + "last | b |\n|--|--|\n| x | y |", 76, true, []string{"last | b |", "| x | y |"}},
+		"a long cell":        {"| a | b |\n|--|--|\n| " + long + "last | y |", 76, false, []string{"last", "y"}},
+		"a list of cells":    {"| a |\n|--|\n| … |\n| " + long + "|", 40, false, []string{"…", "word"}},
+		"a reference":        {"| [a][r] " + long + "| b |\n|--|--|\n| x | y |\n\n[r]: http://e.example/r", 76, true, []string{"[a][r]", "http://e.example/r"}},
+		"no pipes outside":   {strings.Trim(long, " ") + " | b\n--|--\nx | ~~~~ y", 40, true, []string{"x | ~~~~ y"}},
+		"a row's own >":      {strings.Trim(long, " ") + " | b\n--|--\n    > x | y", 40, true, []string{"> x | y"}},
+		"a row like a fence": {"text\n| hh0 | www.example.comh1 | [li](http://e.example/x)h2 |\n|--|--|--|\n     ~~~r0 | yes and no and so on for longr1 | xr2", 61, true, []string{"text\n", "[li](http://e.example/x)h2 |", "~~~r0 | yes"}},
+		"an HTML link":       {"| <a href='http://e.example/h'>a</a> " + long + "| b |\n|--|--|\n| x | y |", 76, true, []string{"<a href='http://e.example/h'>a</a>"}},
+		"in a quote":         {inside("> text\n>\n> ", "> ", wideTable(20)) + "\n\nafter", 76, true, []string{"│   | h00", "019", "\nafter"}},
+		"in a list":          {inside("1. ", "   ", wideTable(20)) + "\n2. next", 76, true, []string{"| h00", "019", "\n2. next"}},
+		"in a quoted list":   {inside("> - ", ">   ", wideTable(20)) + "\n> - next", 76, true, []string{"| h00", "019", "│ • next"}},
+		"two":                {wideTable(3) + "\n\nbetween\n\n" + wideTable(20) + "\n\nafter", 76, true, []string{"┼", "\nbetween\n", "h19", "\nafter"}},
 	} {
 		out := rendered(t, tc.s, tc.width)
 		checkSafe(t, what, out)
@@ -320,19 +322,21 @@ func TestMarkdownWideTables(t *testing.T) {
 			}
 		}
 	}
-	// The lines after a mark's own needn't have its indent or marks. What is after
-	// the table is still rendered.
+	// The lines after a mark's own needn't have its indent or marks, also when the
+	// table's header is one of them. What is after the table is still rendered.
 	table := "| " + long + "last | b |\n|--|--|\n| x | y |"
 	for _, first := range []string{"- ", "1. ", "10. ", "> ", "> - ", "- > ", "> > ", "- - ", "  - ", "text\n: "} {
 		for _, rest := range []string{"", " ", "> ", "  "} {
-			out := rendered(t, inside(first, rest, table)+"\n\nafter *this*", 76)
-			checkSafe(t, first, out)
-			plain := ansi.Strip(out)
 			if rest == "> " && !strings.Contains(first, ">") || rest == "  " && strings.HasSuffix(first, "> - ") {
 				continue // Another element starts there, so there is no table.
 			}
-			if !strings.Contains(plain, "last | b |") || !strings.Contains(plain, "| x | y |") || !strings.HasSuffix(plain, "after this") || strings.Contains(plain, "~") {
-				t.Errorf("after %q, with %q before the other lines:\n%s", first, rest, plain)
+			for _, before := range []string{"", "before\n"} {
+				out := rendered(t, inside(first, rest, before+table)+"\n\nafter *this*", 76)
+				checkSafe(t, first, out)
+				plain := ansi.Strip(out)
+				if !strings.Contains(plain, "last | b |") || !strings.Contains(plain, "| x | y |") || !strings.HasSuffix(plain, "after this") || strings.Contains(plain, "~") {
+					t.Errorf("after %q and %q, with %q before the other lines:\n%s", first, before, rest, plain)
+				}
 			}
 		}
 	}
@@ -375,6 +379,30 @@ func TestMarkdownWideHeaders(t *testing.T) {
 			out := rendered(t, s, width)
 			if !strings.Contains(ansi.Strip(out), "--|") && !bytes.Equal(letters(out), whole) {
 				t.Errorf("%s are cut at %d columns:\n%s", what, width, ansi.Strip(out))
+				break
+			}
+		}
+	}
+}
+
+// TestMarkdownTableRoom: inside any containers, at any width, a table's header
+// isn't cut. It can fit at one width and be cut at the next, so this fails when
+// Focus takes the table for only one column wider or narrower than Glamour does.
+func TestMarkdownTableRoom(t *testing.T) {
+	table := "| hh0 | www.example.comh1 | [li](http://e.example/x)h2 |\n|--|--|--|\n| r0 | yes and no and so on for longr1 | xr2 |"
+	for _, first := range []string{"", "> ", "- ", "1. ", "9. a\n10. ", "- [x] a\n\n  ", "9. a\n10. [ ] a\n\n    ", "- 1. ", "10. - ", "- > ", "- > - ",
+		"> - 1. > ", "- > - - ", "text\n: ", "- text\n  : ", "> text\n> : > ", "8. a\n9. a\n\n   ", "9. "} {
+		last := first[strings.LastIndex(first, "\n")+1:]
+		rest := regexp.MustCompile(`[^> ]`).ReplaceAllString(last, " ")
+		s := first + strings.ReplaceAll(table, "\n", "\n"+rest)
+		if first == "9. " {
+			s += "\n10. next"
+		}
+		whole := letters(rendered(t, s, 400))
+		for width := 30; width <= 120; width++ {
+			out := ansi.Strip(rendered(t, s, width))
+			if !strings.Contains(out, "--|") && !bytes.Equal(letters(out), whole) {
+				t.Errorf("after %q it is cut at %d columns:\n%s", first, width, out)
 				break
 			}
 		}
@@ -427,6 +455,18 @@ func TestMarkdownHTMLLinks(t *testing.T) {
 		"<ul><li><a href=\"https://e.com/a\">one</a></li><li><a href=\"https://e.com/b\">two</a></li></ul>":      "one https://e.com/a two https://e.com/b",
 		"<div>(<a href='/one'>1</a>), <a href='/two'>2</a>. <b><a href='/three'>3</a></b>/4</div>":               "(1 /one), 2 /two. 3 /three /4",
 		"a <a href='/one'>1</a>" + strings.Repeat("<b></b>", 30) + "x":                                           "a 1 /one x",
+		"<a href='/one'>![a](/a)</a>![b](/b)":                                                                    "Image: a /a /one Image: b /b",
+		"<a href='/one'>1</a>!<a href='/two'>2</a>!":                                                             "1 /one !2 /two!",
+		"<a href='/one'>1</a><img src='/b' alt='b'>":                                                             "1 /one Image: b /b",
+		"**<a href='/one'>1</a><img src='/b' alt='b'>** c":                                                       "1 /one Image: b /b c",
+		"<div><a href='/one'>1</a>.<img src='/b' alt='b'></div>":                                                 "1 /one .Image: b /b",
+		"<a href='/one'>1</a><https://e.com>":                                                                    "1 /one https://e.com",
+		"<a href='/one'>1</a>.com, <a href='/two'>2</a>.<b>x</b>":                                                "1 /one .com, 2 /two .x",
+		"**<a href='/one'>1</a>.** <a href='/two'>2</a>?! (<a href='/three'>3</a>).":                             "1 /one. 2 /two?! (3 /three).",
+		"<a href='/one'>1</a><!-- > --><b title='>'>x</b>":                                                       "1 /one x",
+		"(<a href='/one'>1</a>)x <a href='/two'>2</a>'s":                                                         "(1 /one)x 2 /two's",
+		"<a href='/one'>1</a><!--" + strings.Repeat("x", 293) + "-->![b](/b)":                                    "1 /one Image: b /b",
+		"<a href='/one'>1</a>.<br>x <a href='/two'>2</a><!-- x":                                                  "1 /one.\nx 2 /two <!-- x",
 		"<a href='/one'>1</a>**bold**":                                                                           "1 /one bold",
 		"<a href='/one'>1</a>`code` ~~x~~":                                                                       "1 /one code x",
 		"**<b><a href='/one'>1</a></b>**bold":                                                                    "**1 /one **bold",
