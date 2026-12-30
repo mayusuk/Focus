@@ -316,7 +316,7 @@ func (v *ProjectView) outsideEntries() (linked, unlinked []listEntry) {
 	return linked, orderEntries(unlinked)
 }
 
-// outsideRowOf is the row of an outside session's entry.
+// outsideRowOf is the row of an outside session's entry, not measured yet.
 func (v *ProjectView) outsideRowOf(e listEntry, cols *sessionColumns) outsideRow {
 	r := newOutsideRow(v.projects(), *e.outside, e.session, unlinkedName(*e.outside), cols, v.opts.Now)
 	if e.outside.TicketNumber == 0 {
@@ -324,7 +324,6 @@ func (v *ProjectView) outsideRowOf(e listEntry, cols *sessionColumns) outsideRow
 		r.row.sd.waiting.Question = orDefault(r.row.sd.waiting.Question, e.outside.Summary)
 		r.row.sd.session.Summary = ""
 	}
-	cols.measure(r.row)
 	return r
 }
 

@@ -3,12 +3,12 @@
 │   Needs you (2)                                                                                                      ││ ◆ Blocked: question <1m                                                      │
 │ › ◆ Blocked: question <1m  #40 Both repos                                                                            ││ #40 Both repos                                                               │
 │   ▸ api Blocked: question <1m · web Failed <1m                                                                       ││                                                                              │
-│   ◆ Blocked: question <1m  #3 Show the board's order                    acme/api  Reads the board                    ││ ◆ api Blocked: question <1m                                                  │
+│   ◆ Blocked: question <1m  #3 Show the board's order                   acme/api  Reads the board                     ││ ◆ api Blocked: question <1m                                                  │
 │     Asks: Which page?                                                                                                ││   Asks:                                                                      │
 │   Working (1)                                                                                                        ││ ✗ web Failed <1m                                                             │
-│   ◐ Working                #19 Drop the old migration  PR #32 draft …   acme/api  Editing internal/store/schema.go   ││   Exited                                                                     │
-│   Done (1)                                                                                                           ││                                                                              │
-│   ✓ Done                   #21 Bump Go                 PR #27 merged ✓  acme/api                                     ││ Enter opens the group to its sessions.                                       │
+│   ◐ Working                #19 Drop the old migration  PR #32 draft …  acme/api  Editing internal/store/schema.go    ││   Exited                                                                     │
+│   ✓ Done (1)                                                                                                         ││                                                                              │
+│                                                                                                                      ││ Enter opens the group to its sessions.                                       │
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │

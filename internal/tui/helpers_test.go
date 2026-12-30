@@ -100,9 +100,15 @@ func rowOf(v *ProjectView, key string) (page, i int, ok bool) {
 }
 
 // pick shows the tab with the row that has key, and selects the row, leaving
-// the panel as it is.
+// the panel as it is. It opens the Done line for a row that is behind it.
 func pick(v *ProjectView, key string) bool {
 	page, i, ok := rowOf(v, key)
+	if _, _, folded := rowOf(v, doneKey); !ok && folded && !v.doneOpen {
+		v.setDoneOpen(true)
+		if page, i, ok = rowOf(v, key); !ok {
+			v.setDoneOpen(false)
+		}
+	}
 	if ok {
 		v.panes[0].ShowPage(page)
 		v.lists[page].Select(i)

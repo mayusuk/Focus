@@ -17,7 +17,7 @@
 │   ◐ Working                      #19 closed · Drop the old migration  PR #32 draft …   acme/api  Editing internal/s… ││                                                                              │
 │   Stopped (1)                                                                                                        ││                                                                              │
 │   ■ Stopped                      #20 Try the other parser             PR #29 closed ✗  acme/api                      ││                                                                              │
-│   Done (1)                                                                                                           ││                                                                              │
+│   ✓ Done (1)                                                                                                         ││                                                                              │
 │ › ✓ Done                         #21 Bump Go                          PR #27 merged ✓  acme/api                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
@@ -26,5 +26,5 @@
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯
-c clean up  Enter peek  b next blocked  d dispatch  A archive  X remove  2 Outside  3 Backlog  4 Archived  Tab next page  j down  k up  / search  z zoom  Esc back  : command  ? help
+c clean up  Enter peek  b next blocked  d dispatch  A archive  X remove  h close Done  2 Outside  3 Backlog  4 Archived  Tab next page  j down  k up  / search  z zoom  Esc back  : command  ? help
  NORMAL  api                                                                                                                                                             Blocked 5 (1 failed) · Review 1

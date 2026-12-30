@@ -84,6 +84,9 @@ type List struct {
 	// offset is the first row drawn; Render moves it to keep the
 	// selection in sight.
 	offset int
+	// reveal is a row for the next Render to scroll to, as far as the selection
+	// can stay in sight; 0 for none, since the first row is where a list starts.
+	reveal int
 	// Empty is what the list says when it has no rows.
 	Empty string
 }
@@ -144,6 +147,10 @@ func (l *List) Select(i int) {
 		l.sel = j
 	}
 }
+
+// Reveal has the next Render scroll down so that row i shows too, as far as the
+// selection can stay in sight.
+func (l *List) Reveal(i int) { l.reveal = i }
 
 // nextSelectable returns the first row that can be selected after row i,
 // going by step (1 or -1), and false when there is none.
@@ -256,15 +263,25 @@ func (l *List) scroll(width, height int) {
 	// rows down to the selection fit; the selection alone when it doesn't
 	// fit. Walking back from the selection draws only what fits, so a jump
 	// to the end of a long list stays fast.
-	first, used := l.sel, 0
-	for i := l.sel; i >= l.offset; i-- {
+	l.offset = max(l.offset, l.firstFor(l.sel, width, height))
+	if i := min(l.reveal, len(l.rows)-1); i > l.sel {
+		l.offset = max(l.offset, min(l.firstFor(i, width, height), l.sel))
+	}
+	l.reveal = 0
+}
+
+// firstFor is the earliest row, from offset on, from which the rows down to row
+// last fit in height lines.
+func (l *List) firstFor(last, width, height int) int {
+	first, used := last, 0
+	for i := last; i >= l.offset; i-- {
 		used += lipgloss.Height(l.rows[i].Render(max(width-2, 0), l.selected(i)))
 		if used > height {
 			break
 		}
 		first = i
 	}
-	l.offset = max(l.offset, first)
+	return first
 }
 
 // RowAt returns the index of the row drawn on line y of the list as last

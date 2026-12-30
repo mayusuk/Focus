@@ -18,7 +18,7 @@
 │ │   3             tab-backlog        the Backlog tab                       │ │
 │ │   4             tab-archived       the Archived tab                      │ │
 │ ╰──────────────────────────────────────────────────────────────────────────╯ │
-│   ✓ Done                         #21 Bump Go                                 │
+│                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 q close  j/k move  / search  gg/G top/bottom  : command  b next blocked  ? help
  NORMAL  Projects › api                          Blocked 5 (1 failed) · Review 1

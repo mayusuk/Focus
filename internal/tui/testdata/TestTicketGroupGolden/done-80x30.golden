@@ -1,6 +1,6 @@
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ 1 Running (2) │ 2 Outside (0) │ 3 Backlog (7) │ 4 Archived (0)               │
-│   Done (1)                                                                   │
+│   ✓ Done (2)                                                                 │
 │ › ✓ Done  #7 Add rate limits                                                 │
 │   ▸ api Done · web Done                                                      │
 │     acme/api#7 is still open, and no pull request closes it: close it on     │
@@ -26,5 +26,5 @@
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-Enter open group  d dispatch  b next blocked  2 Outside  3 Backlog  ? help
+Enter open group  d dispatch  b next blocked  h close Done  2 Outside  ? help
  NORMAL  api                                                Blocked 0 · Review 0

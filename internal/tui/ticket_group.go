@@ -343,6 +343,9 @@ func (v *ProjectView) selectedGroup() (groupRow, bool) {
 
 // SelectedGroup implements GroupSelector.
 func (v *ProjectView) SelectedGroup() (advice string, ok bool) {
+	if d, ok := v.selectedDone(); ok {
+		return d.advice(v.keys), true
+	}
 	r, ok := v.selectedGroup()
 	if !ok {
 		return "", false
@@ -360,8 +363,13 @@ func (v *ProjectView) setGroupOpen(id string, open bool) {
 }
 
 // closeGroup is h: it closes the selected ticket group, also from one of
-// its sessions, and leaves the group selected.
+// its sessions, and leaves the group selected. In the same way it closes the
+// Done line, also from a session below it or a group that is closed.
 func (v *ProjectView) closeGroup(m *Model) tea.Cmd {
+	if v.closesDone() {
+		v.setDoneOpen(false)
+		return nil
+	}
 	if r, ok := v.selectedGroup(); ok {
 		v.setGroupOpen(r.g.id, false)
 		return nil
@@ -372,6 +380,31 @@ func (v *ProjectView) closeGroup(m *Model) tea.Cmd {
 	}
 	m.Inform(v.there(runningPage, "Select a ticket group, or one of its sessions, to close the group"))
 	return nil
+}
+
+// closesDone reports whether h closes the Done line rather than a ticket group.
+func (v *ProjectView) closesDone() bool {
+	if !v.onTab(runningPage) {
+		return false
+	}
+	if _, ok := v.selectedDone(); ok {
+		return true
+	}
+	if g, ok := v.selectedGroup(); ok && g.open {
+		return false
+	}
+	r, _ := v.selectedSession()
+	return v.underDone() && r.member == ""
+}
+
+const closeDoneHint = "close Done"
+
+// closeHint is the hint of h where it closes the Done line.
+func (v *ProjectView) closeHint() string {
+	if v.closesDone() {
+		return closeDoneHint
+	}
+	return ""
 }
 
 // rowGroup is the group ID of a session's or a ticket group's row.
@@ -385,26 +418,22 @@ func rowGroup(r Row) string {
 	return ""
 }
 
-// selectRelated keeps Running's selection near row was when the list no longer
-// has it: on its ticket group's row, or on the one session left of the
-// group.
-func (v *ProjectView) selectRelated(was Row) {
+// relatedRow is the index in rows of row was, or when it isn't there, of what is
+// near it: its ticket group's row, or the one session left of the group. It is
+// -1 when there is neither.
+func relatedRow(rows []Row, was Row) int {
+	if was == nil {
+		return -1
+	}
+	if i := slices.IndexFunc(rows, func(r Row) bool { return r.Key() == was.Key() }); i >= 0 {
+		return i
+	}
 	id := rowGroup(was)
 	if id == "" {
-		return
+		return -1
 	}
-	at := -1
-	for i, r := range v.lists[runningPage].Rows() {
-		if r.Key() == was.Key() {
-			return
-		}
-		if at < 0 && rowGroup(r) == id {
-			at = i // a group's row comes before its sessions
-		}
-	}
-	if at >= 0 {
-		v.lists[runningPage].Select(at)
-	}
+	// A group's row comes before its sessions.
+	return slices.IndexFunc(rows, func(r Row) bool { return rowGroup(r) == id })
 }
 
 // groupPeek is the panel on a ticket group's row: the group's state and

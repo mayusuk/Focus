@@ -229,6 +229,28 @@ func TestSC004EveryActionByItsKey(t *testing.T) {
 	u.waitStatus("Nothing cleaned up")
 	u.waitSession(waitDeadline, 7, "Add the store", "Done")
 
+	// Done sessions are behind one line, which h closes and Enter opens. It is
+	// closed each time the project is opened from the Projects view, and search
+	// finds none of its sessions then.
+	u.press("h")
+	u.waitText("› ✓ Done (1)")
+	u.waitGone("#7 Add the store")
+	u.press("c")
+	u.waitStatus("open it with Enter first")
+	u.press("enter")
+	u.waitSession(waitDeadline, 7, "Add the store", "Done")
+	u.toProjects()
+	u.openProject("shop")
+	u.waitText("› ✓ Done (1)")
+	u.waitGone("#7 Add the store")
+	u.press("/")
+	u.waitStatus("INSERT")
+	u.typeText("Add the store")
+	u.press("enter")
+	u.waitStatus("No match")
+	u.press("enter")
+	u.waitSession(waitDeadline, 7, "Add the store", "Done")
+
 	// c and X ask before they delete anything, and A before it stops the
 	// agent. An archived session shows on the Archived tab, where A brings
 	// it back.

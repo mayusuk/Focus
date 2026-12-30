@@ -288,7 +288,7 @@ func TestProjectGolden(t *testing.T) {
 
 // TestProjectOrder: Blocked and Failed first, the longest wait first; then
 // Ready for review, Working, Stopped and Done, the newest in its state
-// first; then the backlog in the tracker's order (FR-014, FR-003).
+// first, the Done ones behind their line; then the backlog in the tracker's order (FR-014, FR-003).
 func TestProjectOrder(t *testing.T) {
 	st := newStore(t)
 	more := append(append([]seeded(nil), everyState...),
@@ -301,7 +301,7 @@ func TestProjectOrder(t *testing.T) {
 		"session:failed", "session:unclear", "session:ask", "session:perm", "session:limit",
 		"session:review",
 		"session:working-new", "session:working", "session:working-old",
-		"session:stopped", "session:done",
+		"session:stopped", "done",
 		"ticket:acme/api#3", "ticket:acme/web#1", "ticket:acme/api#2", "ticket:acme/web#4",
 	}
 	if got := keysOf(p, v); strings.Join(got, " ") != strings.Join(want, " ") {
@@ -317,7 +317,7 @@ func TestProjectOrder(t *testing.T) {
 			}
 		}
 	})
-	wantHeadings := []string{"Needs you (5)", "Ready for review (1)", "Working (3)", "Stopped (1)", "Done (1)", "Backlog (4)"}
+	wantHeadings := []string{"Needs you (5)", "Ready for review (1)", "Working (3)", "Stopped (1)", "Backlog (4)"}
 	if strings.Join(headings, "|") != strings.Join(wantHeadings, "|") {
 		t.Errorf("headings %q, want %q", headings, wantHeadings)
 	}
@@ -381,6 +381,7 @@ func TestProjectDispatchedTicket(t *testing.T) {
 			}
 		}
 	}
+	selectRow(p, v, "session:done")
 	screen := p.screen()
 	for _, want := range []string{
 		"#12 Add the dispatch picker",
@@ -416,7 +417,8 @@ func TestProjectRowsKeepStateAndTicket(t *testing.T) {
 			st := newStore(t)
 			seedSessions(t, st, everyState...)
 			seedBacklog(t, st, tNow.Add(-time.Minute), everyState...)
-			p, _ := startProject(t, st, ProjectOptions{}, width, 60)
+			p, v := startProject(t, st, ProjectOptions{}, width, 60)
+			p.look(func(*Model) { v.setDoneOpen(true) })
 			if tc.peek {
 				p.keys("enter")
 			}

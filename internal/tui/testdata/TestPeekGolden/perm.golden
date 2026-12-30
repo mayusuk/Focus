@@ -17,8 +17,8 @@
 │   ◐ Working                      #19 closed · Drop the old migration ││       "new_string": "b"                      │
 │   Stopped (1)                                                        ││     }                                        │
 │   ■ Stopped                      #20 Try the other parser            ││   y approve · n deny                         │
-│   Done (1)                                                           ││                                              │
-│   ✓ Done                         #21 Bump Go                         ││                                              │
+│   ✓ Done (1)                                                         ││                                              │
+│                                                                      ││                                              │
 │                                                                      ││                                              │
 │                                                                      ││                                              │
 │                                                                      ││                                              │

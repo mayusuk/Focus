@@ -78,8 +78,9 @@ type SessionSelector interface {
 	SelectedSession() (store.Session, bool)
 }
 
-// GroupSelector is a view whose selection can be a ticket group's row. While
-// it is, SelectedGroup says how to reach the group's sessions.
+// GroupSelector is a view whose selection can be a ticket group's row, or the
+// line over the Done sessions. While it is, SelectedGroup says how to reach the
+// sessions.
 type GroupSelector interface {
 	SelectedGroup() (advice string, ok bool)
 }

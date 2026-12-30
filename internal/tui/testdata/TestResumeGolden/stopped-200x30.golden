@@ -17,8 +17,8 @@
 │   ◐ Working                      #19 closed · Drop the old migration  PR #32 draft …   acme/api  Editing internal/s… ││                                                                              │
 │   Stopped (1)                                                                                                        ││                                                                              │
 │ › ■ Stopped                      #20 Try the other parser             PR #29 closed ✗  acme/api                      ││                                                                              │
-│   Done (1)                                                                                                           ││                                                                              │
-│   ✓ Done                         #21 Bump Go                          PR #27 merged ✓  acme/api                      ││                                                                              │
+│   ✓ Done (1)                                                                                                         ││                                                                              │
+│                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │
 │                                                                                                                      ││                                                                              │

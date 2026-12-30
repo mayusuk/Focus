@@ -263,7 +263,7 @@ func (v *ProjectView) OpenSession(m *Model, s store.Session) tea.Cmd {
 // that is page, where the row belongs as far as the caller knows.
 func (v *ProjectView) openRow(m *Model, project, key string, page int) tea.Cmd {
 	v.switchTo(project)
-	v.firstTab = false
+	v.firstTab, v.reopening = false, false
 	v.panes[0].ShowPage(page)
 	v.selectKey, v.showKey = key, true
 	if v.loaded {

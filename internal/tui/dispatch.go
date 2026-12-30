@@ -141,7 +141,7 @@ func (v *ProjectView) dispatch(m *Model) tea.Cmd {
 	switch r := r.(type) {
 	case ticketRow:
 		return v.openPicker(m, dispatchTicket{id: tracker.TicketID{Repo: r.t.Repo, Number: r.t.Number}, title: r.t.Title}, "", false)
-	case sessionRow, groupRow, outsideRow:
+	case sessionRow, groupRow, doneRow, outsideRow:
 		return v.dispatchAgain(m)
 	}
 	if v.notInConfig() {
@@ -169,6 +169,10 @@ func (v *ProjectView) dispatchAgain(m *Model) tea.Cmd {
 		return v.askAgain(m, g.g.first())
 	}
 	if v.refuseOutside(m, "dispatch-again") {
+		return nil
+	}
+	if d, ok := v.selectedDone(); ok {
+		m.Inform(d.advice(v.keys))
 		return nil
 	}
 	row, ok := v.selectedSession()

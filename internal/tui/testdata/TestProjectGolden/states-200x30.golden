@@ -17,8 +17,8 @@
 │   ◐ Working                      #19 closed · Drop the old migration  PR #32 draft …   acme/api  Editing internal/store/schema.go         pr-#19  Claude Code  opus  focus                           │
 │   Stopped (1)                                                                                                                                                                                        │
 │   ■ Stopped                      #20 Try the other parser             PR #29 closed ✗  acme/api                                           pr-#20  Claude Code  opus  focus                           │
-│   Done (1)                                                                                                                                                                                           │
-│   ✓ Done                         #21 Bump Go                          PR #27 merged ✓  acme/api                                           pr-#21  Claude Code  opus  focus                           │
+│   ✓ Done (1)                                                                                                                                                                                         │
+│                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │

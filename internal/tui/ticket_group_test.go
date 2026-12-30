@@ -596,7 +596,7 @@ func TestTicketGroupStillOpenNotInPanel(t *testing.T) {
 
 // TestTicketGroupGolden snapshots a closed and an open group, a group with the
 // panel open, a session of it with the panel open, and a Done group, whose
-// ticket is still open. Run with -update to rewrite the snapshots.
+// ticket is still open, below the Done line and behind it. Run with -update to rewrite the snapshots.
 func TestTicketGroupGolden(t *testing.T) {
 	done := []seeded{grouped("api", isDone, time.Hour), grouped("web", isDone, 2*time.Hour)}
 	for _, tc := range []struct {
@@ -617,6 +617,7 @@ func TestTicketGroupGolden(t *testing.T) {
 			selectRow(p, v, "group:g1")
 		}},
 		{"done", done, nil},
+		{"done-closed", done, func(p *program, v *ProjectView) { p.keys("h") }},
 	} {
 		for _, size := range [][2]int{{80, 30}, {200, 30}} {
 			t.Run(fmt.Sprintf("%s-%dx%d", tc.name, size[0], size[1]), func(t *testing.T) {
