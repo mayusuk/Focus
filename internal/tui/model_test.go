@@ -737,6 +737,167 @@ func TestAFailedViewLoadIsRetriedWithoutAChange(t *testing.T) {
 	}
 }
 
+// TestALateReadForAnotherViewHidesNoChange: a read that started before the
+// developer switched views, and finds a change after the switch, doesn't show in
+// the view they are in now. That view loads the change at the next tick.
+func TestALateReadForAnotherViewHidesNoChange(t *testing.T) {
+	for name, tc := range map[string]struct {
+		// failing is whether the load that the switch starts fails.
+		failing bool
+	}{
+		"the view loaded before the change": {},
+		"the view's own load failed":        {failing: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := newStore(t)
+			changes := func() int64 {
+				n, err := st.Changes(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return n
+			}
+			projects, project := newListView(Projects, 0), newListView(Project, 0)
+			failing := false
+			projects.load = func(context.Context, *store.Store) (any, error) {
+				if failing {
+					return nil, errors.New("database is locked")
+				}
+				return changes(), nil
+			}
+			m := newModel(t, Options{Store: st, Views: []View{projects, project}})
+			// read runs a read of the store to its end, and takes in what it found.
+			read := func(cmd tea.Cmd) readDone {
+				t.Helper()
+				r := cmd().(readDone)
+				m.applyRead(r)
+				return r
+			}
+			read(m.reload(false))
+			read(m.Open(Project))
+
+			late := m.readStore(false, true) // a tick's read, which hasn't run yet
+			back, _ := m.Back()
+			failing = tc.failing
+			read(back)
+			failing = false
+			addSession(t, st, "api", rules.Working, 0)
+			before := len(projects.shown)
+			if r := read(late); r.view != Project || r.unchanged {
+				t.Fatalf("the late read is of %q (unchanged %v), want a change found for the Project view", r.view, r.unchanged)
+			}
+			if len(projects.shown) != before {
+				t.Fatal("the Projects view shows what was read for the Project view")
+			}
+
+			read(m.readStore(false, true))
+			if got, want := projects.shown[len(projects.shown)-1], changes(); got != want {
+				t.Errorf("after the next tick the Projects view shows change %v, want %v", got, want)
+			}
+			if r := read(m.readStore(false, true)); !r.unchanged {
+				t.Error("the view loaded again with no change since")
+			}
+		})
+	}
+}
+
+// TestALateReadForAnotherSubjectKeepsTheRetry: a view can go from one project or
+// session to another and stay the current view. When the load for the new one
+// failed, a read still on its way for the last one doesn't cancel the load at
+// the next tick.
+func TestALateReadForAnotherSubjectKeepsTheRetry(t *testing.T) {
+	for name, tc := range map[string]struct {
+		view ViewID
+		// open shows session s's project, or its diff.
+		open func(m *Model, s store.Session)
+		// loaded is whether the view shows what the store has of session w-ask.
+		loaded func(m *Model) bool
+	}{
+		"another project": {Project,
+			func(m *Model, s store.Session) { m.views[Project].(*ProjectView).OpenSession(m, s) },
+			func(m *Model) bool {
+				v := m.views[Project].(*ProjectView)
+				_, _, ok := rowOf(v, "session:w-ask")
+				return v.loaded && ok
+			}},
+		"another session's diff": {Diff,
+			func(m *Model, s store.Session) {
+				if m.Current().ID() == Diff {
+					m.Back()
+				}
+				m.views[Diff].(*DiffView).Open(m, store.Session{ID: s.ID})
+			},
+			func(m *Model) bool { return m.views[Diff].(*DiffView).session.Project == "web" }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := newStore(t)
+			seedProjects(t, st, inProject{id: "a-ask", project: "api", status: isQuestion},
+				inProject{id: "w-ask", project: "web", status: isQuestion})
+			m := newModel(t, Options{Store: st, Views: Views(NewProjectsView(ProjectsOptions{Dir: goldenDir}),
+				NewProjectView(ProjectOptions{}), NewDiffView(DiffOptions{}))})
+			tc.open(m, store.Session{ID: "a-ask", Project: "api"})
+			late := m.reload(false)().(readDone)
+
+			tc.open(m, store.Session{ID: "w-ask", Project: "web"})
+			failed := m.reload(false)().(readDone)
+			failed.data, failed.viewErr = nil, errors.New("database is locked")
+			m.applyRead(failed)
+			if late.view != tc.view || m.Current().ID() != tc.view || late.changes != failed.changes {
+				t.Fatalf("the late read is of %q at change %d, want %q, the current view, at change %d", late.view, late.changes, tc.view, failed.changes)
+			}
+			m.applyRead(late)
+			if tc.loaded(m) {
+				t.Fatal("the view shows web's session before any load of it succeeded")
+			}
+
+			m.applyRead(m.readStore(false, true)().(readDone))
+			if !tc.loaded(m) {
+				t.Error("the next tick didn't load what the view shows now")
+			}
+			if r := m.readStore(false, true)().(readDone); !r.unchanged {
+				t.Error("the view loads again with no change since")
+			}
+		})
+	}
+}
+
+// TestEverySwitchOutdatesTheReadsBeforeIt: whichever way the developer moves, a
+// read asked for before doesn't count as one of what they see now, and the read
+// that the move starts does. A move that goes nowhere outdates nothing.
+func TestEverySwitchOutdatesTheReadsBeforeIt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		move  func(m *Model) tea.Cmd
+		stays bool
+	}{
+		"open":                 {move: func(m *Model) tea.Cmd { return m.Open(Diff) }},
+		"back":                 {move: func(m *Model) tea.Cmd { cmd, _ := m.Back(); return cmd }},
+		"go to a view behind":  {move: func(m *Model) tea.Cmd { return m.GoTo(Projects) }},
+		"go to the same view":  {move: func(m *Model) tea.Cmd { return m.GoTo(Project) }},
+		"go to a new view":     {move: func(m *Model) tea.Cmd { return m.GoTo(Diff) }},
+		"open a missing view":  {move: func(m *Model) tea.Cmd { return m.Open("none") }, stays: true},
+		"go to a missing view": {move: func(m *Model) tea.Cmd { return m.GoTo("none") }, stays: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newModel(t, Options{Store: newStore(t),
+				Views: []View{newListView(Projects, 0), newListView(Project, 0), newListView(Diff, 0)}})
+			m.applyRead(m.Open(Project)().(readDone))
+			late := m.reload(false)().(readDone)
+			cmd := tc.move(m)
+			m.applyRead(late)
+			if m.read != tc.stays {
+				t.Errorf("after a read from before the move, the store counts as read: %v, want %v", m.read, tc.stays)
+			}
+			if cmd == nil {
+				return
+			}
+			m.applyRead(cmd().(readDone))
+			if !m.read {
+				t.Error("after the move's own read, the store doesn't count as read")
+			}
+		})
+	}
+}
+
 // TestTypedLineHints: beside a text for an agent, the line names the keys that
 // send and cancel it (SC-008), also once the text is longer than its room.
 // Short of room Esc goes first, then Enter.
