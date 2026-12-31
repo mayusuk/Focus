@@ -116,6 +116,9 @@ type Model struct {
 	order []ViewID
 	// stack is the router's history: the view shown is the last one.
 	stack []ViewID
+	// switches counts the moves between views, also from one project or
+	// session to another in the same view.
+	switches int
 	// focus is each view's focused pane, and zoom whether it is zoomed.
 	focus map[ViewID]int
 	zoom  map[ViewID]bool
@@ -295,6 +298,7 @@ func (m *Model) Open(id ViewID) tea.Cmd {
 		return nil
 	}
 	m.stack = append(m.stack, id)
+	m.switches++
 	return m.reload(false)
 }
 
@@ -306,6 +310,7 @@ func (m *Model) Back() (tea.Cmd, bool) {
 	}
 	left := m.Current()
 	m.stack = m.stack[:len(m.stack)-1]
+	m.switches++
 	if s, ok := m.Current().(ProjectSelector); ok {
 		if p, ok := left.(ProjectNamer); ok && p.Project() != "" {
 			s.SelectProject(p.Project())
@@ -325,6 +330,7 @@ func (m *Model) GoTo(id ViewID) tea.Cmd {
 	for i, v := range m.stack {
 		if v == id {
 			m.stack = m.stack[:i+1]
+			m.switches++
 			return m.reload(false)
 		}
 	}
@@ -412,8 +418,10 @@ type readDone struct {
 	// countsErr is a failure to read the counter, the counts or active.
 	countsErr error
 	view      ViewID
-	data      any
-	viewErr   error
+	// switches is Model.switches when the read was asked for.
+	switches int
+	data     any
+	viewErr  error
 	// asked is what focus open asked of the TUI, claimed by this read, and
 	// askErr a failure to read it.
 	asked  []asked
@@ -435,11 +443,11 @@ func (m *Model) readStore(force, tick bool) tea.Cmd {
 		return nil
 	}
 	last, known, away, procs := m.changes, m.read, m.away, m.processes
-	v := m.Current()
+	v, switches := m.Current(), m.switches
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
 		defer cancel()
-		out := readDone{tick: tick, view: v.ID()}
+		out := readDone{tick: tick, view: v.ID(), switches: switches}
 		n, err := st.Changes(ctx)
 		if err != nil {
 			out.countsErr = err
@@ -498,10 +506,12 @@ func (m *Model) applyRead(r readDone) tea.Cmd {
 				s.Shown(m)
 			}
 		}
-	} else {
-		// The developer has switched views since this read started. What it
-		// found isn't shown, so its counter must not hide a change from the
-		// view they are in now: load that at the next tick.
+	}
+	if r.switches != m.switches {
+		// The developer has moved on since this read was asked for, so what it
+		// found may be for another view, project or session, and not shown. Its
+		// counter must not hide a change from what they see now: load that at
+		// the next tick.
 		m.read = false
 	}
 	m.announceMerged()

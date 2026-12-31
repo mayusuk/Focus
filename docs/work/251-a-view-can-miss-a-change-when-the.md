@@ -19,12 +19,13 @@ When the developer switched views while the store was being read, the view they 
 
 ## Approach
 
-In `applyRead`, a read for a view that isn't the current one sets `m.read = false`, as a failed load does, so the next tick loads the current view. Its counts are still taken in, as before. The cost is at most one more load after a switch.
+The model counts the switches: each `Open`, `Back` and `GoTo`, which also take a view from one project or session to another. A read keeps the count it was asked for at. In `applyRead`, a read from before the last switch sets `m.read = false`, as a failed load does, so the next tick loads the current view. Its counts are still taken in, as before. The cost is at most one more load after a switch.
 
 ## Steps
 
 - [x] Add a test that puts both ways in order, without timing, and fails.
 - [x] Don't count a read for another view as read.
+- [x] Nor one for another project or session in the same view (review R1).
 
 ## Acceptance criteria
 
@@ -44,7 +45,6 @@ The whole `scripts/check.sh`, without `--unit`, and `TestProjectNotInTheConfig` 
 ## Risks and open questions
 
 - Loading over and over: only a read that started before a switch asks for another, and the next one is for the current view, so it ends there. The test checks it.
-- Left as it is: a late read for one project, when the developer went to another project within the Project view, still counts as read. Its data isn't shown either. That matters only if the new project's own load also failed: a load that succeeds is always at least as new as the late read's counter.
 
 ## Outcome
 
@@ -55,3 +55,5 @@ Done as planned. The issue's cause was right. It names the first way to lose a c
 - The whole `scripts/check.sh`, with the integration tests, passed on its first run.
 
 No follow-up issues.
+
+Review round 1: R1 led to a change. A read from before the last switch no longer counts as read, also when the view stays and only its project or session changes. This work plan had left that case as it was. `TestALateReadForAnotherSubjectKeepsTheRetry` failed before the change for a project and for a diff, and `TestEverySwitchOutdatesTheReadsBeforeIt` checks each way to move. Nothing was pushed back on.
