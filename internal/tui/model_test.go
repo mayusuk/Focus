@@ -737,6 +737,70 @@ func TestAFailedViewLoadIsRetriedWithoutAChange(t *testing.T) {
 	}
 }
 
+// TestALateReadForAnotherViewHidesNoChange: a read that started before the
+// developer switched views, and finds a change after the switch, doesn't show in
+// the view they are in now. That view loads the change at the next tick.
+func TestALateReadForAnotherViewHidesNoChange(t *testing.T) {
+	for name, tc := range map[string]struct {
+		// failing is whether the load that the switch starts fails.
+		failing bool
+	}{
+		"the view loaded before the change": {},
+		"the view's own load failed":        {failing: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := newStore(t)
+			changes := func() int64 {
+				n, err := st.Changes(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return n
+			}
+			projects, project := newListView(Projects, 0), newListView(Project, 0)
+			failing := false
+			projects.load = func(context.Context, *store.Store) (any, error) {
+				if failing {
+					return nil, errors.New("database is locked")
+				}
+				return changes(), nil
+			}
+			m := newModel(t, Options{Store: st, Views: []View{projects, project}})
+			// read runs a read of the store to its end, and takes in what it found.
+			read := func(cmd tea.Cmd) readDone {
+				t.Helper()
+				r := cmd().(readDone)
+				m.applyRead(r)
+				return r
+			}
+			read(m.reload(false))
+			read(m.Open(Project))
+
+			late := m.readStore(false, true) // a tick's read, which hasn't run yet
+			back, _ := m.Back()
+			failing = tc.failing
+			read(back)
+			failing = false
+			addSession(t, st, "api", rules.Working, 0)
+			before := len(projects.shown)
+			if r := read(late); r.view != Project || r.unchanged {
+				t.Fatalf("the late read is of %q (unchanged %v), want a change found for the Project view", r.view, r.unchanged)
+			}
+			if len(projects.shown) != before {
+				t.Fatal("the Projects view shows what was read for the Project view")
+			}
+
+			read(m.readStore(false, true))
+			if got, want := projects.shown[len(projects.shown)-1], changes(); got != want {
+				t.Errorf("after the next tick the Projects view shows change %v, want %v", got, want)
+			}
+			if r := read(m.readStore(false, true)); !r.unchanged {
+				t.Error("the view loaded again with no change since")
+			}
+		})
+	}
+}
+
 // TestTypedLineHints: beside a text for an agent, the line names the keys that
 // send and cancel it (SC-008), also once the text is longer than its room.
 // Short of room Esc goes first, then Enter.

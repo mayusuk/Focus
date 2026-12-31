@@ -23,7 +23,7 @@ In `applyRead`, a read for a view that isn't the current one sets `m.read = fals
 
 ## Steps
 
-- [ ] Add a test that puts both ways in order, without timing, and fails.
+- [x] Add a test that puts both ways in order, without timing, and fails.
 - [ ] Don't count a read for another view as read.
 
 ## Acceptance criteria
