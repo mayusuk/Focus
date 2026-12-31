@@ -3,7 +3,7 @@
 **Issue:** [#251](https://github.com/mayusuk/Focus/issues/251) (bug)
 **Branch:** `issue/251-a-view-can-miss-a-change-when-the`
 **Base:** `origin/main @ 5b3a067` (checked before branching)
-**Status:** In progress
+**Status:** Done
 
 ## Summary
 
@@ -48,4 +48,10 @@ The whole `scripts/check.sh`, without `--unit`, and `TestProjectNotInTheConfig` 
 
 ## Outcome
 
-_Filled in before shipping._
+Done as planned. The issue's cause was right. It names the first way to lose a change; the flaky test took the second, where no change after the switch is needed.
+
+- `TestALateReadForAnotherViewHidesNoChange` puts both ways in order by running each read by hand. Both cases failed before the fix and pass after it.
+- `TestProjectNotInTheConfig`, unchanged, with each read outside the tick delayed by 300 ms (not committed): 20 of 20 runs failed before the fix, at line 436 with CI's message, and 20 of 20 passed after it.
+- The whole `scripts/check.sh`, with the integration tests, passed on its first run.
+
+No follow-up issues.
