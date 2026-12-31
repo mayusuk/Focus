@@ -63,3 +63,9 @@ The generated run is not a test here. Its last run, of a minute, drew 221,117 sh
 Follow-up: #252, the address of an image written in HTML (D4).
 
 The whole `scripts/check.sh` passed, with the integration tests, on its first run.
+
+Review round 1: R1 puts a backslash before a `#` right after the new space, since a `#` after a space at the end of a heading closes it and doesn't show; the generated run above missed it. After an HTML link the `#` was lost before this change too, and now shows. R2 keeps closing quotes such as the German `“`, and `>`, with the address when nothing shows right after them (D1). R3 leaves out the space before a link or image that Glamour starts with one, such as an image without text. R4 tests an image whose address starts with `#`. Two more cases cover the branches that no test ran. Nothing was pushed back on.
+
+A new run of a minute, with headings, `#`, these quotes, `>`, and links and images without text, but without `*`, `_` and `~`, tried 262,736 descriptions. Apart from the `#` that now shows, only blanks changed, no address got two spaces before it that had one, and nothing ran on, leaving out what follows an image written in HTML (#252).
+
+The whole `scripts/check.sh` passed again after the fixes, on its first run.
