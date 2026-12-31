@@ -372,9 +372,10 @@ func gapBefore(s string, at int, in *inline) string {
 
 // closes reports whether r ends an address, whatever follows: a closing bracket or
 // quote, or a mark that ends a sentence or a part of it and is in no address, such
-// as the full stop of Chinese.
+// as the full stop of Chinese. German and Danish open quotes with » and ›, so those
+// don't count.
 func closes(r rune) bool {
-	return strings.ContainsRune("'\"…", r) || unicode.In(r, unicode.Pe, unicode.Pf) ||
+	return strings.ContainsRune("'\"…", r) || unicode.In(r, unicode.Pe, unicode.Pf) && !strings.ContainsRune("»›", r) ||
 		r > unicode.MaxASCII && unicode.Is(unicode.Terminal_Punctuation, r)
 }
 

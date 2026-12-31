@@ -489,6 +489,8 @@ func TestMarkdownHTMLLinks(t *testing.T) {
 		"<div><a href='/one'>1</a>&quot; <a href='/two'>2</a>\\.</div>":                                          "1 /one\" 2 /two \\.",
 		"<div><a href='/one'>1</a><o:p></o:p>.</div>":                                                            "1 /one.",
 		"<a href='/one'>1</a><a href='/two'></a>x":                                                               "1 /one /two x",
+		"<a href='/one'>1</a>»x« «<a href='/two'>2</a>» x":                                                       "1 /one »x« «2 /two» x",
+		"<div><a href='/one'>1</a>›x‹ ‹<a href='/two'>2</a>› x</div>":                                            "1 /one ›x‹ ‹2 /two› x",
 		`<abbr title="x">a</abbr>`:                                                                               "a",
 	} {
 		got := ansi.Strip(rendered(t, in, 60))
@@ -541,6 +543,9 @@ func TestMarkdownLinkAddresses(t *testing.T) {
 		"[a](/a)#1 [a](/a)\\#1": "a /a #1 a /a #1",
 
 		// These can close or open, so they go with the address when nothing follows.
+		"[a](/a)»x« [a](/a)›x‹ [a](/a)&raquo;x&laquo;":                   "a /a »x« a /a ›x‹ a /a »x«",
+		"«[a](/a)» x ‹[a](/a)›, «[a](/a)».":                              "«a /a» x ‹a /a›, «a /a».",
+		"[a](/a)’s ”[a](/a)”x":                                           "a /a’s ”a /a”x",
 		"„[a](/a)“ x ‚[a](/a)‘, »[a](/a)«. ›[a](/a)‹":                    "„a /a“ x ‚a /a‘, »a /a«. ›a /a‹",
 		"&lt;[a](/a)&gt; <[a](/a)>. ＜[a](/a)＞ ＂[a](/a)＂":                 "<a /a> <a /a>. ＜a /a＞ ＂a /a＂",
 		"(„[a](/a)“) **„[a](/a)“** x":                                    "(„a /a“) „a /a“ x",
