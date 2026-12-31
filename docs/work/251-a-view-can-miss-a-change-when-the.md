@@ -24,7 +24,7 @@ In `applyRead`, a read for a view that isn't the current one sets `m.read = fals
 ## Steps
 
 - [x] Add a test that puts both ways in order, without timing, and fails.
-- [ ] Don't count a read for another view as read.
+- [x] Don't count a read for another view as read.
 
 ## Acceptance criteria
 
@@ -44,6 +44,7 @@ The whole `scripts/check.sh`, without `--unit`, and `TestProjectNotInTheConfig` 
 ## Risks and open questions
 
 - Loading over and over: only a read that started before a switch asks for another, and the next one is for the current view, so it ends there. The test checks it.
+- Left as it is: a late read for one project, when the developer went to another project within the Project view, still counts as read. Its data isn't shown either. That matters only if the new project's own load also failed: a load that succeeds is always at least as new as the late read's counter.
 
 ## Outcome
 

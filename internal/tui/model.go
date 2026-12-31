@@ -498,6 +498,11 @@ func (m *Model) applyRead(r readDone) tea.Cmd {
 				s.Shown(m)
 			}
 		}
+	} else {
+		// The developer has switched views since this read started. What it
+		// found isn't shown, so its counter must not hide a change from the
+		// view they are in now: load that at the next tick.
+		m.read = false
 	}
 	m.announceMerged()
 	return next
