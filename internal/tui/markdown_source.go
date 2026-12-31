@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	extast "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
 	"golang.org/x/net/html"
 )
 
@@ -25,9 +27,41 @@ import (
 // in HTML, and the text of a table's columns that don't fit. This file finds both
 // and rewrites the Markdown, so that everything in it shows.
 
-// markdownParser reads Markdown as Glamour does.
-var markdownParser = goldmark.New(goldmark.WithExtensions(extension.Linkify, extension.Table,
-	extension.Strikethrough, extension.TaskList, extension.DefinitionList)).Parser()
+// markdownParser reads Markdown as Glamour does, and keeps where each link ends.
+var markdownParser = func() parser.Parser {
+	inline := parser.DefaultInlineParsers()
+	for i, p := range inline {
+		if p.Value == parser.NewLinkParser() {
+			inline[i].Value = linkParser{parser.NewLinkParser()}
+		}
+	}
+	return goldmark.New(goldmark.WithParser(parser.NewParser(parser.WithBlockParsers(parser.DefaultBlockParsers()...),
+		parser.WithInlineParsers(inline...), parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...))),
+		goldmark.WithExtensions(extension.Linkify, extension.Table,
+			extension.Strikethrough, extension.TaskList, extension.DefinitionList)).Parser()
+}()
+
+// linkParser is goldmark's parser of links and images, which doesn't say where one
+// ends. This one sets it as the attribute linkEnd.
+type linkParser struct{ parser.InlineParser }
+
+const linkEnd = "end"
+
+func (p linkParser) Parse(parent ast.Node, block text.Reader, pc parser.Context) ast.Node {
+	n := p.InlineParser.Parse(parent, block, pc)
+	switch n.(type) {
+	case *ast.Link, *ast.Image:
+		_, after := block.Position()
+		n.SetAttributeString(linkEnd, after.Start)
+	}
+	return n
+}
+
+// CloseBlock is part of goldmark's parser, which would else keep a [ that opens no
+// link.
+func (p linkParser) CloseBlock(parent ast.Node, block text.Reader, pc parser.Context) {
+	p.InlineParser.(parser.CloseBlocker).CloseBlock(parent, block, pc)
+}
 
 // parseMarkdown is s as a tree, and the addresses that it defines for its links.
 func parseMarkdown(s string) (ast.Node, parser.Context) {
@@ -77,45 +111,135 @@ func insertAll(s string, ins []insertion) string {
 }
 
 // showLinks is Markdown s in which the address of each <a href> follows its
-// text, or its tag when nothing closes it.
+// text, or its tag when nothing closes it, and in which a space keeps the address
+// of each link and image apart from what shows after it.
 func showLinks(s string) string {
-	if !strings.Contains(strings.ToLower(s), "<a") {
+	if !strings.ContainsAny(s, "<]") {
 		return s
 	}
 	doc, _ := parseMarkdown(s)
 	src := []byte(s)
 	var out []insertion
+	in := inline{s, map[int]rawTag{}, map[int]bool{}, map[int]bool{}}
+	// ends are the links and images that show their address, and where each ends.
+	type end struct {
+		n  ast.Node
+		at int
+	}
+	var ends []end
 	// open is the link that waits for its </a>, and opened where its tag ends.
 	open, opened := "", 0
 	unclosed := func() {
 		if open != "" {
-			out = append(out, insertion{opened, emptyLink(open) + " "})
+			out = append(out, insertion{opened, emptyLink(open) + space(s, opened)})
+			in.addresses[opened] = true
 		}
 		open = ""
 	}
+	// image is the image that the walk is in. Its text shows without addresses.
+	var image ast.Node
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
+			if n == image {
+				image = nil
+			}
 			return ast.WalkContinue, nil
 		}
 		switch n := n.(type) {
 		case *ast.RawHTML:
-			end := n.Segments.At(n.Segments.Len() - 1).Stop
-			switch address, closes := anchor(string(n.Segments.Value(src))); {
+			at := n.Segments.At(n.Segments.Len() - 1).Stop
+			tag := string(n.Segments.Value(src))
+			name, _ := tagAt(tag)
+			in.tags[n.Segments.At(0).Start] = rawTag{name, at}
+			switch address, closes := anchor(tag); {
 			case closes && open != "":
-				out = append(out, insertion{end, emptyLink(open)}, gapAfter(s, n, end))
+				out = append(out, insertion{at, emptyLink(open)})
+				in.addresses[at] = true
+				ends = append(ends, end{n, at})
 				open = ""
 			case address != "":
 				unclosed()
-				open, opened = address, end
+				open, opened = address, at
 			}
 		case *ast.HTMLBlock:
 			unclosed()
-			out = append(out, blockLinks(src, n)...)
+			out = append(out, blockLinks(s, src, n)...)
+		case *ast.Link, *ast.Image:
+			at, _ := n.AttributeString(linkEnd)
+			if image == nil && showsAddress(n) {
+				ends = append(ends, end{n, at.(int)})
+				in.spaced[n.Pos()] = startsWithSpace(n, src)
+			}
+			if n.Kind() == ast.KindImage && image == nil {
+				image = n
+			}
+		case *ast.AutoLink:
+			// A bare address shows as it is written, with what follows it.
+			if at := n.Pos(); image == nil && s[at] == '<' {
+				ends = append(ends, end{n, at + len("<>") + len(n.Label(src))})
+			}
 		}
 		return ast.WalkContinue, nil
 	})
 	unclosed()
+	for _, e := range ends {
+		out = append(out, in.gapAfter(e.n, e.at))
+	}
 	return insertAll(s, out)
+}
+
+// showsAddress reports whether Glamour shows the address of the link or image n:
+// not an empty one, nor that of a link within the page.
+func showsAddress(n ast.Node) bool {
+	if n, ok := n.(*ast.Image); ok {
+		return len(n.Destination) > 0
+	}
+	address := string(n.(*ast.Link).Destination)
+	if !strings.HasPrefix(address, "#") {
+		return address != ""
+	}
+	u, err := url.Parse(address)
+	return err == nil && "#"+u.Fragment != address
+}
+
+// startsWithSpace reports whether Glamour draws a space first for the link or image
+// n, which shows its address: the one before the address when it has no text, or the
+// one that its text starts with.
+func startsWithSpace(n ast.Node, src []byte) bool {
+	child := n.FirstChild()
+	for child != nil && child.Kind() == ast.KindRawHTML {
+		child = child.NextSibling()
+	}
+	if child == nil {
+		return true
+	}
+	if n.Kind() == ast.KindImage {
+		return false // Its text has Image: before it.
+	}
+	switch child := child.(type) {
+	case *ast.Text:
+		return bytes.HasPrefix(child.Segment.Value(src), []byte(" "))
+	case *ast.Image:
+		return showsAddress(child) && startsWithSpace(child, src)
+	}
+	return false
+}
+
+// bareImage reports whether tag is an <img> of which only the address shows, with
+// the space that Glamour writes before it.
+func bareImage(tag string) bool {
+	z := html.NewTokenizer(strings.NewReader(tag))
+	z.Next()
+	src, alt := "", ""
+	for _, a := range z.Token().Attr {
+		switch a.Key {
+		case "src":
+			src = strings.TrimSpace(a.Val)
+		case "alt":
+			alt = strings.TrimSpace(a.Val)
+		}
+	}
+	return src != "" && alt == ""
 }
 
 // anchor reads an HTML tag: the address of an <a>, or whether it is an </a>. An
@@ -147,7 +271,9 @@ func emptyLink(address string) string {
 }
 
 // tagAt is the name and the size of the HTML tag or comment that s starts with. The
-// size is 0 when s starts with something else.
+// size is 0 when s starts with something else. It is for tags that the Markdown
+// parser found, and for HTML blocks, since it takes more for a tag than Markdown
+// does.
 func tagAt(s string) (name string, size int) {
 	z := html.NewTokenizer(strings.NewReader(s))
 	if t := z.Next(); t == html.TextToken || t == html.ErrorToken || !bytes.HasSuffix(z.Raw(), []byte(">")) {
@@ -155,87 +281,158 @@ func tagAt(s string) (name string, size int) {
 	}
 	size = len(z.Raw())
 	tag, _ := z.TagName()
-	if bytes.ContainsAny(tag, ":@") {
-		return "", 0 // <https://example.com>, which is an address.
-	}
 	return string(tag), size
+}
+
+// rawTag is an HTML tag or comment in running text, and where it ends.
+type rawTag struct {
+	name string
+	end  int
+}
+
+// inline is Markdown whose links are being shown. tags are the tags in its running
+// text, by where they start: Markdown takes fewer things for a tag than HTML does,
+// and shows the < of any other. addresses are the places where the address of an
+// HTML link goes, each with a space before it. spaced are the places where a link or
+// image starts that Glamour draws with a space first.
+type inline struct {
+	s         string
+	tags      map[int]rawTag
+	addresses map[int]bool
+	spaced    map[int]bool
+}
+
+// space is a space to put at the byte at of the running text s. A # that follows
+// gets a backslash, since at the end of a heading a # after a space closes it, and
+// doesn't show.
+func space(s string, at int) string {
+	if strings.HasPrefix(s[at:], "#") {
+		return ` \`
+	}
+	return " "
 }
 
 // gapLook is how many bytes gapBefore looks at, so that thousands of tags take no
 // time.
 const gapLook = 300
 
-// gapBefore is the space that keeps an address apart from s, the source after
-// it, by what of s shows. None is needed before white space, a mark that closes
-// something, or marks such as a full stop that end the sentence or a part of it. A
-// mark with more right after it, as in .com or ![an image](/a), ends nothing.
-func gapBefore[T string | []byte](s T) string {
-	near := string(s[:min(len(s), gapLook)])
+// gapBefore is the space that keeps an address apart from what is at the byte at
+// of s, by what of it shows. None is needed before white space, a mark that closes
+// something, or marks such as a full stop that end the sentence or a part of it, or
+// that close something in some languages and open it in others, such as “ and ». A
+// mark with more right after it, as in .com or ![an image](/a), ends nothing. in is
+// nil in an HTML block.
+func gapBefore(s string, at int, in *inline) string {
+	gap := " "
+	if in != nil {
+		gap = space(s, at)
+	}
+	stop := min(len(s), at+gapLook)
 	marked := false
-	for near != "" {
-		r, size := utf8.DecodeRuneInString(near)
-		switch {
-		case unicode.IsSpace(r) || strings.ContainsRune(")]}'\"", r):
+	for at < stop {
+		if in != nil && in.spaced[at] {
 			return ""
-		case strings.ContainsRune(".,;:!?", r):
-			marked = true
-		case marked && strings.ContainsRune("*_~", r): // may end emphasis after the mark
-		case r == '<':
-			var name string
-			if name, size = tagAt(near); name == "br" {
+		}
+		if s[at] == '<' {
+			var tag rawTag
+			if in != nil {
+				tag = in.tags[at]
+			} else if name, size := tagAt(s[at:stop]); size > 0 {
+				tag = rawTag{name, at + size}
+			}
+			if tag.name == "img" && tag.end <= stop && bareImage(s[at:tag.end]) {
 				return ""
 			}
-			if size == 0 || name == "img" {
-				return " "
+			if tag.name == "br" || in != nil && in.addresses[tag.end] {
+				return ""
 			}
-		default:
-			return " "
+			if tag.end == 0 || tag.end > stop || tag.name == "img" {
+				return gap
+			}
+			at = tag.end
+			continue
 		}
-		near = near[size:]
+		r, size, literal := shownAt(s[at:stop], in != nil)
+		switch {
+		case unicode.IsSpace(r) || closes(r):
+			return ""
+		case strings.ContainsRune(".,;:!?>＞", r) || unicode.Is(unicode.Quotation_Mark, r):
+			marked = true
+		case marked && !literal && strings.ContainsRune("*_~", r): // may end emphasis after the mark
+		default:
+			return gap
+		}
+		at += size
 	}
-	if len(s) > gapLook {
-		return " " // What follows isn't known.
+	if len(s) > stop {
+		return gap // What follows isn't known.
 	}
 	return ""
+}
+
+// closes reports whether r ends an address, whatever follows: a closing bracket or
+// quote, or a mark that ends a sentence or a part of it and is in no address, such
+// as the full stop of Chinese. German and Danish open quotes with » and ›, so those
+// don't count.
+func closes(r rune) bool {
+	return strings.ContainsRune("'\"…", r) || unicode.In(r, unicode.Pe, unicode.Pf) && !strings.ContainsRune("»›", r) ||
+		r > unicode.MaxASCII && unicode.Is(unicode.Terminal_Punctuation, r)
+}
+
+// shownAt is the character that shows for the start of s, and its size in s. It is
+// literal when s has it as a character reference, or after a backslash if escapes.
+func shownAt(s string, escapes bool) (r rune, size int, literal bool) {
+	r, size = utf8.DecodeRuneInString(s)
+	switch {
+	case r == '\\' && escapes && len(s) > 1 && util.IsPunct(s[1]):
+		return rune(s[1]), 2, true
+	case r == '&':
+		if ref := charRef.FindString(s); strings.HasPrefix(s, ref) && html.UnescapeString(ref) != ref {
+			r, _ = utf8.DecodeRuneInString(html.UnescapeString(ref))
+			return r, len(ref), true
+		}
+	}
+	return r, size, false
 }
 
 // strike are the marks that end struck text.
 var strike = regexp.MustCompile(`^~{1,2}`)
 
-// gapAfter is gapBefore for the tag n, which ends at the byte at of s. It goes
-// after the marks that end there with the tag, as in **<a>word</a>**, which a
-// space before them would undo.
-func gapAfter(s string, n ast.Node, at int) insertion {
+// gapAfter is gapBefore for the link, image or tag n, which ends at the byte at. It
+// goes after the marks that end there with n, as in **<a>word</a>**, which a space
+// before them would undo.
+func (in *inline) gapAfter(n ast.Node, at int) insertion {
 	tags, end := 0, at
 	for {
 		for next := n.NextSibling(); next != nil; next = next.NextSibling() {
-			tag, ok := next.(*ast.RawHTML)
+			raw, ok := next.(*ast.RawHTML)
 			// So many tags are no ordinary text, and to go over them for each link
 			// would take long.
 			if tags++; !ok || tags > 20 {
-				return insertion{at, gapBefore(s[at:])}
+				return insertion{at, gapBefore(in.s, at, in)}
 			}
-			end = tag.Segments.At(tag.Segments.Len() - 1).Stop
-			if name, _ := tagAt(s[tag.Segments.At(0).Start:end]); name == "img" || name == "br" {
-				return insertion{at, gapBefore(s[at:])}
+			tag := in.tags[raw.Segments.At(0).Start]
+			if tag.name == "img" || tag.name == "br" || in.addresses[tag.end] {
+				return insertion{at, gapBefore(in.s, at, in)}
 			}
+			end = tag.end
 		}
 		n = n.Parent()
 		switch p := n.(type) {
 		case *ast.Emphasis:
 			end += p.Level
 		case *extast.Strikethrough:
-			end += len(strike.FindString(s[end:]))
+			end += len(strike.FindString(in.s[end:]))
 		default:
-			return insertion{at, gapBefore(s[at:])}
+			return insertion{at, gapBefore(in.s, at, in)}
 		}
 		at = end
 	}
 }
 
 // blockLinks are the addresses of the links in an HTML block, whose text shows as
-// it is, each before its </a> or at the block's end.
-func blockLinks(src []byte, n *ast.HTMLBlock) []insertion {
+// it is, each before its </a> or at the block's end. src is Markdown s.
+func blockLinks(s string, src []byte, n *ast.HTMLBlock) []insertion {
 	lines := slices.Clone(n.Lines().Sliced(0, n.Lines().Len()))
 	if n.HasClosure() {
 		lines = append(lines, n.ClosureLine)
@@ -261,7 +458,7 @@ func blockLinks(src []byte, n *ast.HTMLBlock) []insertion {
 	show := func(at int) {
 		if open != "" {
 			p := place(at)
-			out = append(out, insertion{p, " " + html.EscapeString(open) + gapBefore(src[p:])})
+			out = append(out, insertion{p, " " + html.EscapeString(open) + gapBefore(s, p, nil)})
 		}
 		open = ""
 	}
