@@ -479,6 +479,16 @@ func TestMarkdownHTMLLinks(t *testing.T) {
 		"**<a href='/one'>1</a>**, *<a href='/two'>2</a>*":                                                       "1 /one, 2 /two",
 		"<pre>\n<a href='/p'>1</a>\n</pre>":                                                                      "1 /p",
 		"<pre>\n1\n<a href='/p'>2</pre>":                                                                         "1\n2 /p",
+		"<a href='/one'>1</a><![b](/b)</span>":                                                                   "1 /one <Image: b /b",
+		"<a href='/one'>1</a><x[c](/c)</b>":                                                                      "1 /one <xc /c",
+		"<a href='/one'>1</a>.<x[c](/c)</b>":                                                                     "1 /one .<xc /c",
+		"**<a href='/one'>1</a></b>**<x[c](/c)</b>":                                                              "1 /one <xc /c",
+		"<a href='/one'>1</a>\\<b>":                                                                              "1 /one <b>",
+		"<a href='/one'>1</a>\\. <a href='/two'>2</a>&quot; <a href='/three'>3</a>&nbsp;x":                       "1 /one. 2 /two\" 3 /three\u00a0x",
+		"<a href='/one'>1</a>’s “<a href='/two'>2</a>” <a href='/three'>3</a>…":                                  "1 /one’s “2 /two” 3 /three…",
+		"<div><a href='/one'>1</a>&quot; <a href='/two'>2</a>\\.</div>":                                          "1 /one\" 2 /two \\.",
+		"<div><a href='/one'>1</a><o:p></o:p>.</div>":                                                            "1 /one.",
+		"<a href='/one'>1</a><a href='/two'></a>x":                                                               "1 /one /two x",
 		`<abbr title="x">a</abbr>`:                                                                               "a",
 	} {
 		got := ansi.Strip(rendered(t, in, 60))

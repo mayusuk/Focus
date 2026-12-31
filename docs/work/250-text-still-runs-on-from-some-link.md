@@ -24,7 +24,7 @@ On the ticket page, text right after a link no longer runs on from the link's ad
 
 ## Steps
 
-- [ ] Go by the parser's tags after an HTML link: tests, then the fix.
+- [x] Go by the parser's tags after an HTML link: tests, then the fix.
 - [ ] Keep the address of a Markdown link or image apart from what shows after it: tests, then the fix.
 
 ## Acceptance criteria
