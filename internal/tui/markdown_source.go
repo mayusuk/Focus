@@ -120,7 +120,7 @@ func showLinks(s string) string {
 	doc, _ := parseMarkdown(s)
 	src := []byte(s)
 	var out []insertion
-	in := inline{s, map[int]rawTag{}, map[int]bool{}}
+	in := inline{s, map[int]rawTag{}, map[int]bool{}, map[int]bool{}}
 	// ends are the links and images that show their address, and where each ends.
 	type end struct {
 		n  ast.Node
@@ -168,6 +168,7 @@ func showLinks(s string) string {
 			at, _ := n.AttributeString(linkEnd)
 			if image == nil && showsAddress(n) {
 				ends = append(ends, end{n, at.(int)})
+				in.spaced[n.Pos()] = startsWithSpace(n, src)
 			}
 			if n.Kind() == ast.KindImage && image == nil {
 				image = n
@@ -199,6 +200,46 @@ func showsAddress(n ast.Node) bool {
 	}
 	u, err := url.Parse(address)
 	return err == nil && "#"+u.Fragment != address
+}
+
+// startsWithSpace reports whether Glamour draws a space first for the link or image
+// n, which shows its address: the one before the address when it has no text, or the
+// one that its text starts with.
+func startsWithSpace(n ast.Node, src []byte) bool {
+	child := n.FirstChild()
+	for child != nil && child.Kind() == ast.KindRawHTML {
+		child = child.NextSibling()
+	}
+	if child == nil {
+		return true
+	}
+	if n.Kind() == ast.KindImage {
+		return false // Its text has Image: before it.
+	}
+	switch child := child.(type) {
+	case *ast.Text:
+		return bytes.HasPrefix(child.Segment.Value(src), []byte(" "))
+	case *ast.Image:
+		return showsAddress(child) && startsWithSpace(child, src)
+	}
+	return false
+}
+
+// bareImage reports whether tag is an <img> of which only the address shows, with
+// the space that Glamour writes before it.
+func bareImage(tag string) bool {
+	z := html.NewTokenizer(strings.NewReader(tag))
+	z.Next()
+	src, alt := "", ""
+	for _, a := range z.Token().Attr {
+		switch a.Key {
+		case "src":
+			src = strings.TrimSpace(a.Val)
+		case "alt":
+			alt = strings.TrimSpace(a.Val)
+		}
+	}
+	return src != "" && alt == ""
 }
 
 // anchor reads an HTML tag: the address of an <a>, or whether it is an </a>. An
@@ -252,11 +293,13 @@ type rawTag struct {
 // inline is Markdown whose links are being shown. tags are the tags in its running
 // text, by where they start: Markdown takes fewer things for a tag than HTML does,
 // and shows the < of any other. addresses are the places where the address of an
-// HTML link goes, each with a space before it.
+// HTML link goes, each with a space before it. spaced are the places where a link or
+// image starts that Glamour draws with a space first.
 type inline struct {
 	s         string
 	tags      map[int]rawTag
 	addresses map[int]bool
+	spaced    map[int]bool
 }
 
 // space is a space to put at the byte at of the running text s. A # that follows
@@ -287,12 +330,18 @@ func gapBefore(s string, at int, in *inline) string {
 	stop := min(len(s), at+gapLook)
 	marked := false
 	for at < stop {
+		if in != nil && in.spaced[at] {
+			return ""
+		}
 		if s[at] == '<' {
 			var tag rawTag
 			if in != nil {
 				tag = in.tags[at]
 			} else if name, size := tagAt(s[at:stop]); size > 0 {
 				tag = rawTag{name, at + size}
+			}
+			if tag.name == "img" && tag.end <= stop && bareImage(s[at:tag.end]) {
+				return ""
 			}
 			if tag.name == "br" || in != nil && in.addresses[tag.end] {
 				return ""

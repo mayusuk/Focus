@@ -548,6 +548,16 @@ func TestMarkdownLinkAddresses(t *testing.T) {
 		"„<a href='/one'>1</a>“ x":                                       "„1 /one“ x",
 		"<div>„<a href='/one'>1</a>“ &lt;<a href='/two'>2</a>&gt;</div>": "„1 /one“ <2 /two>",
 
+		// One space is enough where Glamour writes one itself.
+		"[a](/a)![](/b) [a](/a)[](/b) [a](/a)[][r]\n\n[r]: /r": "a /a /b a /a /b a /a /r",
+		"[a](/a)<img src='/b'> [a](/a)<img alt='' src='/b'>":   "a /a /b a /a /b",
+		"[a](/a)<img src='/b' alt='b'> [a](/a)<img alt='b'>":   "a /a Image: b /b a /a Image: b",
+		"[a](/a)[<b></b>](/b) [a](/a)[![](/b)](/c)":            "a /a /b a /a /b /c",
+		"[a](/a)[ b](/b) [a](/a).[](/b)":                       "a /a b /b a /a. /b",
+		"[a](/a)[](#top)b [a](/a)![]()b":                       "a /a b a /a b",
+		"<a href='/a'>a</a>![](/b)":                            "a /a /b",
+		"<div><a href='/a'>a</a><img src='/b'></div>":          "a /a /b",
+
 		// These show no address after their text, or are as the ticket has them.
 		"[a](#top)b ![a]()b `[a](/a)b` \\[a](/a)b": "ab Image: ab [a](/a)b [a](/a)b",
 		"![[a](/a)b <https://e.com>c](/i)":         "Image: ab https://e.comc /i",
