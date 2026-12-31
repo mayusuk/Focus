@@ -531,6 +531,15 @@ func TestMarkdownLinkAddresses(t *testing.T) {
 		"[a](/a)\\. [a](/a)&quot; [a](/a)&rsquo; [a](/a)\\*":             "a /a. a /a\" a /a’ a /a *",
 		"<https://e.com>. (![a](/a)). **[a](/a).**":                      "https://e.com. (Image: a /a). a /a.",
 
+		// A # at the end of a heading, after a space, would be a mark that closes it.
+		"## Port of [C](/c)#":   "## Port of C /c #",
+		"# <https://e.com>##":   "# https://e.com ##",
+		"# ![b](/b)# #":         "# Image: b /b #",
+		"# *[a](/a)*#":          "# a /a #",
+		"# <a href='/a'>a</a>#": "# a /a #",
+		"# x<a href='/a'>#":     "# x /a #",
+		"[a](/a)#1 [a](/a)\\#1": "a /a #1 a /a #1",
+
 		// These show no address after their text, or are as the ticket has them.
 		"[a](#top)b ![a]()b `[a](/a)b` \\[a](/a)b": "ab Image: ab [a](/a)b [a](/a)b",
 		"![[a](/a)b <https://e.com>c](/i)":         "Image: ab https://e.comc /i",

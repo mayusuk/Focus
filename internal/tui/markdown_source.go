@@ -131,7 +131,7 @@ func showLinks(s string) string {
 	open, opened := "", 0
 	unclosed := func() {
 		if open != "" {
-			out = append(out, insertion{opened, emptyLink(open) + " "})
+			out = append(out, insertion{opened, emptyLink(open) + space(s, opened)})
 			in.addresses[opened] = true
 		}
 		open = ""
@@ -259,6 +259,16 @@ type inline struct {
 	addresses map[int]bool
 }
 
+// space is a space to put at the byte at of the running text s. A # that follows
+// gets a backslash, since at the end of a heading a # after a space closes it, and
+// doesn't show.
+func space(s string, at int) string {
+	if strings.HasPrefix(s[at:], "#") {
+		return ` \`
+	}
+	return " "
+}
+
 // gapLook is how many bytes gapBefore looks at, so that thousands of tags take no
 // time.
 const gapLook = 300
@@ -269,6 +279,10 @@ const gapLook = 300
 // mark with more right after it, as in .com or ![an image](/a), ends nothing. in is
 // nil in an HTML block.
 func gapBefore(s string, at int, in *inline) string {
+	gap := " "
+	if in != nil {
+		gap = space(s, at)
+	}
 	stop := min(len(s), at+gapLook)
 	marked := false
 	for at < stop {
@@ -283,7 +297,7 @@ func gapBefore(s string, at int, in *inline) string {
 				return ""
 			}
 			if tag.end == 0 || tag.end > stop || tag.name == "img" {
-				return " "
+				return gap
 			}
 			at = tag.end
 			continue
@@ -296,12 +310,12 @@ func gapBefore(s string, at int, in *inline) string {
 			marked = true
 		case marked && !literal && strings.ContainsRune("*_~", r): // may end emphasis after the mark
 		default:
-			return " "
+			return gap
 		}
 		at += size
 	}
 	if len(s) > stop {
-		return " " // What follows isn't known.
+		return gap // What follows isn't known.
 	}
 	return ""
 }
