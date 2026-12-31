@@ -562,6 +562,7 @@ func TestMarkdownLinkAddresses(t *testing.T) {
 		"[a](#top)b ![a]()b `[a](/a)b` \\[a](/a)b": "ab Image: ab [a](/a)b [a](/a)b",
 		"![[a](/a)b <https://e.com>c](/i)":         "Image: ab https://e.comc /i",
 		"https://e.com/a":                          "https://e.com/a",
+		"![a](#x)b [a](#x)b":                       "Image: a #x b ab", // An image shows any address.
 		"[a](#%zz)b [a](#t%20p)b":                  "ab a #t%20p b",
 	} {
 		if got := ansi.Strip(rendered(t, in, 100)); got != want {
