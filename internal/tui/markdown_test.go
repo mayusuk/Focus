@@ -554,6 +554,8 @@ func TestMarkdownLinkAddresses(t *testing.T) {
 		"[a](/a)<img src='/b' alt='b'> [a](/a)<img alt='b'>":   "a /a Image: b /b a /a Image: b",
 		"[a](/a)[<b></b>](/b) [a](/a)[![](/b)](/c)":            "a /a /b a /a /b /c",
 		"[a](/a)[ b](/b) [a](/a).[](/b)":                       "a /a b /b a /a. /b",
+		"[a](/a)[**b**](/b)":                                   "a /a b /b",
+		"<div><a href='/a'>a</a>< x</div>":                     "a /a < x",
 		"[a](/a)[](#top)b [a](/a)![]()b":                       "a /a b a /a b",
 		"<a href='/a'>a</a>![](/b)":                            "a /a /b",
 		"<div><a href='/a'>a</a><img src='/b'></div>":          "a /a /b",
