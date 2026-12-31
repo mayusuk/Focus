@@ -25,7 +25,7 @@ On the ticket page, text right after a link no longer runs on from the link's ad
 ## Steps
 
 - [x] Go by the parser's tags after an HTML link: tests, then the fix.
-- [ ] Keep the address of a Markdown link or image apart from what shows after it: tests, then the fix.
+- [x] Keep the address of a Markdown link or image apart from what shows after it: tests, then the fix.
 
 ## Acceptance criteria
 
@@ -36,6 +36,9 @@ On the ticket page, text right after a link no longer runs on from the link's ad
 ## Decisions
 
 - **D1** [ambiguity] FR-052, #243 D1: "A closing bracket or quote" and a mark "that ends the sentence" are what shows, so also one written as `&quot;` or `\.`, and also those of other scripts, such as `’`, `”`, `」` and `。`. A mark beyond ASCII ends the address, whatever follows it. Why: the reader sees the mark, not how it is written, and text in Chinese or Japanese has no space after its full stop.
+- **D2** [gap] FR-052, #229 D3: The space after the address of an HTML link, by the rules of #243's D1, also goes after that of a link or image written in Markdown, by reference or in `<>` too, email addresses included. This widens #229's D3, which has it for HTML links only. None goes where no address shows: after a link within the page, an empty address, or a link in an image's alternative text. Why: the issue asks for it, and an address that the ticket doesn't have misleads whichever way the link was written.
+- **D3** [gap] FR-052: A bare address, such as `https://example.com/a`, gets no space, also when a tag that shows nothing follows it. Why: it shows as the ticket has it.
+- **D4** [open] FR-052, #229 D3: Text still runs on from the address of an image written in HTML, as in `<img src='/b'>c`, which shows `/bc`. Why: this issue is about links, and images written in Markdown; the fault is a follow-up issue.
 
 ## Verification
 

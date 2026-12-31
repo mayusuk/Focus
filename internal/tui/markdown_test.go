@@ -498,6 +498,62 @@ func TestMarkdownHTMLLinks(t *testing.T) {
 	}
 }
 
+// TestMarkdownLinkAddresses: the address of a link or image written in Markdown
+// keeps apart from what shows right after it, but not from a mark that ends the
+// sentence, a closing bracket or a closing quote (#250).
+func TestMarkdownLinkAddresses(t *testing.T) {
+	for in, want := range map[string]string{
+		"[a](/a)b":                                            "a /a b",
+		"[![a](/a)](/l)[![b](/b)](/m)":                        "Image: a /a /l Image: b /b /m",
+		"![a](/a)b ![a](/a)![b](/b)":                          "Image: a /a b Image: a /a Image: b /b",
+		"[a][r]b [r]b [r][]b\n\n[r]: /r":                      "a /r b r /r b r /r b",
+		"[a](</a b> 'title')b":                                "a /a b b",
+		"<https://e.com>x <me@e.com>x":                        "https://e.com x me@e.com x",
+		"[a](/a)[b](/b)`c`":                                   "a /a b /b c",
+		"[a ![b](/b)c](/l)d":                                  "a Image: b /b c /l d",
+		"[a](/a).com [a](/a).[b](/b) [a](/a)/b [a](/a)&amp;b": "a /a .com a /a .b /b a /a /b a /a &b",
+		"[a](/a)<b>b</b> [a](/a)<!-- > -->. [a](/a)<x":        "a /a b a /a. a /a <x",
+		"[a](/a)<br>b":                                        "a /a\nb",
+		"[a](/a)<a href='/b'>b</a>c":                          "a /a b /b c",
+		"<a href='/l'>![a](/a)</a>b":                          "Image: a /a /l b",
+		"[a](/a)<a href='/b'>":                                "a /a /b",
+		"**[a](/a)**, *[a](/a)*(b) **[a](/a)<b></b>**“b”":     "a /a, a /a (b) a /a “b”",
+		"~~[a](/a)~~. [a](/a)**b** [a](/a)_b_":                "a /a. a /a b a /a b",
+		"[a](/a)\\\nb":                                        "a /a\nb",
+		"[a](/a)\\":                                           "a /a \\",
+		"> [a](/a)\n> b":                                      "│ a /a\n│ b",
+		"# [a](/a)b":                                          "# a /a b",
+
+		"[a](/a). [a](/a), [a](/a): [a](/a); [a](/a)?! [a](/a)...":       "a /a. a /a, a /a: a /a; a /a?! a /a...",
+		"([a](/a)) [[a](/a)] {[a](/a)} \"[a](/a)\" '[a](/a)' ([a](/a)).": "(a /a) [a /a] {a /a} \"a /a\" 'a /a' (a /a).",
+		"“[a](/a)” ‘[a](/a)’ «[a](/a)» [a](/a)’s [a](/a)…":               "“a /a” ‘a /a’ «a /a» a /a’s a /a…",
+		"（[a](/a)）「[a](/a)」[a](/a)。[a](/a)，b":                            "（a /a）「a /a」a /a。a /a，b",
+		"[a](/a)\\. [a](/a)&quot; [a](/a)&rsquo; [a](/a)\\*":             "a /a. a /a\" a /a’ a /a *",
+		"<https://e.com>. (![a](/a)). **[a](/a).**":                      "https://e.com. (Image: a /a). a /a.",
+
+		// These show no address after their text, or are as the ticket has them.
+		"[a](#top)b ![a]()b `[a](/a)b` \\[a](/a)b": "ab Image: ab [a](/a)b [a](/a)b",
+		"![[a](/a)b <https://e.com>c](/i)":         "Image: ab https://e.comc /i",
+		"https://e.com/a":                          "https://e.com/a",
+		"[a](#%zz)b [a](#t%20p)b":                  "ab a #t%20p b",
+	} {
+		if got := ansi.Strip(rendered(t, in, 100)); got != want {
+			t.Errorf("%q shows %q, want %q", in, got, want)
+		}
+	}
+	// In a table too, also in one that shows as it is written.
+	table := "| [a](/a)b | [![a](/a)](/l)[![b](/b)](/m) |\n|--|--|\n| ![a](/a)c | x |"
+	plain := ansi.Strip(rendered(t, table, 76))
+	for _, want := range []string{" a /a b ", " Image: a /a /l Image: b /b /m", " Image: a /a c "} {
+		if !strings.Contains(plain, want) {
+			t.Errorf("the table lacks %q:\n%s", want, plain)
+		}
+	}
+	if plain = ansi.Strip(rendered(t, table, 20)); !strings.Contains(plain, "[a](/a)b |") {
+		t.Errorf("the narrow table isn't as written:\n%s", plain)
+	}
+}
+
 // TestMarkdownPanics: a panic in Glamour, which would end Focus, is an error.
 func TestMarkdownPanics(t *testing.T) {
 	defer func() { drawMarkdown = glamourDraw }()
