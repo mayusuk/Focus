@@ -275,7 +275,8 @@ const gapLook = 300
 
 // gapBefore is the space that keeps an address apart from what is at the byte at
 // of s, by what of it shows. None is needed before white space, a mark that closes
-// something, or marks such as a full stop that end the sentence or a part of it. A
+// something, or marks such as a full stop that end the sentence or a part of it, or
+// that close something in some languages and open it in others, such as “ and ». A
 // mark with more right after it, as in .com or ![an image](/a), ends nothing. in is
 // nil in an HTML block.
 func gapBefore(s string, at int, in *inline) string {
@@ -306,7 +307,7 @@ func gapBefore(s string, at int, in *inline) string {
 		switch {
 		case unicode.IsSpace(r) || closes(r):
 			return ""
-		case strings.ContainsRune(".,;:!?", r):
+		case strings.ContainsRune(".,;:!?>＞", r) || unicode.Is(unicode.Quotation_Mark, r):
 			marked = true
 		case marked && !literal && strings.ContainsRune("*_~", r): // may end emphasis after the mark
 		default:

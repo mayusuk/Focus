@@ -540,6 +540,14 @@ func TestMarkdownLinkAddresses(t *testing.T) {
 		"# x<a href='/a'>#":     "# x /a #",
 		"[a](/a)#1 [a](/a)\\#1": "a /a #1 a /a #1",
 
+		// These can close or open, so they go with the address when nothing follows.
+		"„[a](/a)“ x ‚[a](/a)‘, »[a](/a)«. ›[a](/a)‹":                    "„a /a“ x ‚a /a‘, »a /a«. ›a /a‹",
+		"&lt;[a](/a)&gt; <[a](/a)>. ＜[a](/a)＞ ＂[a](/a)＂":                 "<a /a> <a /a>. ＜a /a＞ ＂a /a＂",
+		"(„[a](/a)“) **„[a](/a)“** x":                                    "(„a /a“) „a /a“ x",
+		"[a](/a)“x” [a](/a)«x» [a](/a)>x [a](/a)&gt;x":                   "a /a “x” a /a «x» a /a >x a /a >x",
+		"„<a href='/one'>1</a>“ x":                                       "„1 /one“ x",
+		"<div>„<a href='/one'>1</a>“ &lt;<a href='/two'>2</a>&gt;</div>": "„1 /one“ <2 /two>",
+
 		// These show no address after their text, or are as the ticket has them.
 		"[a](#top)b ![a]()b `[a](/a)b` \\[a](/a)b": "ab Image: ab [a](/a)b [a](/a)b",
 		"![[a](/a)b <https://e.com>c](/i)":         "Image: ab https://e.comc /i",
